@@ -64,6 +64,7 @@ class Editor extends HTMLElement {
   #composing = false;
   #lineCount = 0;
   #activeLine = 0;
+  #maxHighlightLength = 20000;
   #style = `
     :host {
       --one-bg: #fafafa;
@@ -404,7 +405,9 @@ class Editor extends HTMLElement {
     const Lexer = this.#lexer;
     const surface = this.#root.querySelector('.surface');
 
-    if (!Lexer) {
+    // Full-document tokenization and DOM generation become expensive on large files.
+    // Keep editing responsive by falling back to native textarea rendering.
+    if (!Lexer || source.length > this.#maxHighlightLength) {
       surface.classList.add('plain');
       return;
     }
@@ -501,14 +504,16 @@ class Editor extends HTMLElement {
 
   #scheduleHighlight() {
     clearTimeout(this.#timer);
-    if (!this.#lexer) {
+    if (this.#composing) return;
+    if (!this.#lexer || this.#textarea.value.length > this.#maxHighlightLength) {
+      this.#renderHighlight();
       this.#renderStatus();
       return;
     }
     this.#timer = setTimeout(() => {
       this.#renderHighlight();
       this.#renderStatus();
-    }, 120);
+    }, 200);
   }
 
   #emitInput(inputType) {
