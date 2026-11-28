@@ -1,8 +1,10 @@
 import { Parser } from './parser.js';
 
 /**
- * Recursive-descent JSON/JSONC parser.
- * JSONC comments are ignored; trailing commas are not accepted.
+ * Recursive-descent JSON/JSONC parser with error recovery.
+ *
+ * JSONC line and block comments are ignored. JSON syntax remains strict:
+ * comments are accepted for JSONC input, but trailing commas are rejected.
  */
 export class JSONParser extends Parser {
   static langMap = ['json', 'jsonc'];
@@ -15,15 +17,37 @@ export class JSONParser extends Parser {
     );
     let index = 0;
 
-    const current = () => stream[index] ?? null;
+    const current = (offset = 0) => stream[index + offset] ?? null;
     const take = () => stream[index++] ?? null;
+    const is = (value, offset = 0) =>
+      current(offset)?.type === 'punctuation' && current(offset)?.value === value;
+    const node = (type, start, end, properties = {}) =>
+      this.createNode(type, start, end, properties);
     const report = (message, token = current(), code = 'json-syntax') => {
       const start = token?.start ?? source.length;
       const end = token?.end ?? start;
+      const previous = diagnostics.at(-1);
+      // Recovery must never emit the same diagnostic twice at the same span.
+      if (previous?.message === message && previous.start === start && previous.end === end) return;
       diagnostics.push(this.createDiagnostic(message, start, end, { code }));
     };
-    const node = (type, start, end, properties = {}) =>
-      this.createNode(type, start, end, properties);
+    const isStringToken = token =>
+      token?.type === 'string' || token?.type === 'property';
+    const isKeyStart = token =>
+      isStringToken(token) || token?.type === 'plain';
+    const isValueStart = token =>
+      isStringToken(token) ||
+      ['number', 'boolean'].includes(token?.type) ||
+      token?.type === 'punctuation' && (token.value === '{' || token.value === '[');
+
+    const makeString = token => {
+      const closed = token.value.length >= 2 && token.value.endsWith('"');
+      if (!closed) report('文字列が閉じられていません。', token, 'json-unclosed-string');
+      const value = token.value.startsWith('"')
+        ? token.value.slice(1, closed ? -1 : undefined)
+        : token.value;
+      return node('String', token.start, token.end, { value });
+    };
 
     const parseValue = () => {
       const token = current();
@@ -32,12 +56,12 @@ export class JSONParser extends Parser {
         return null;
       }
 
-      if (token.type === 'punctuation' && token.value === '{') return parseObject();
-      if (token.type === 'punctuation' && token.value === '[') return parseArray();
+      if (is('{')) return parseObject();
+      if (is('[')) return parseArray();
 
-      if (token.type === 'string') {
+      if (isStringToken(token)) {
         take();
-        return node('String', token.start, token.end, { value: token.value.slice(1, -1) });
+        return makeString(token);
       }
       if (token.type === 'number') {
         take();
@@ -46,7 +70,9 @@ export class JSONParser extends Parser {
       if (token.type === 'boolean') {
         take();
         return node(token.value === 'null' ? 'Null' : 'Boolean',
-          token.start, token.end, { value: token.value === 'null' ? null : token.value === 'true' });
+          token.start, token.end, {
+            value: token.value === 'null' ? null : token.value === 'true'
+          });
       }
 
       report('JSONの値として認識できません。', token);
@@ -57,39 +83,91 @@ export class JSONParser extends Parser {
     const parseObject = () => {
       const open = take();
       const properties = [];
-      while (current() && !(current().type === 'punctuation' && current().value === '}')) {
-        const key = current();
-        if (key.type !== 'property') {
-          report('オブジェクトのキーには文字列が必要です。', key);
+      let lastEnd = open.end;
+
+      while (current() && !is('}')) {
+        if (is(',')) {
+          report('オブジェクト内に余分なカンマがあります。', current(), 'json-unexpected-comma');
           take();
-          if (current()?.value === ',') take();
           continue;
         }
-        take();
-        const keyNode = node('String', key.start, key.end, { value: key.value.slice(1, -1) });
-        if (current()?.value !== ':') {
-          report('キーの後に「:」が必要です。');
-          break;
+
+        const keyToken = current();
+        if (!isKeyStart(keyToken)) {
+          report('オブジェクトのキーには文字列が必要です。', keyToken);
+          take();
+          lastEnd = keyToken.end;
+          continue;
         }
+
         take();
-        const value = parseValue();
-        properties.push(node('Property', key.start, value?.end ?? key.end, {
+        const quoted = isStringToken(keyToken);
+        if (!quoted) report('オブジェクトのキーはダブルクォーテーションで囲む必要があります。', keyToken);
+        const keyNode = quoted
+          ? makeString(keyToken)
+          : node('Invalid', keyToken.start, keyToken.end, { value: keyToken.value });
+
+        if (!is(':')) {
+          report('キーの後に「:」が必要です。');
+          // Keep the key in the partial tree and recover at the next property boundary.
+          properties.push(node('Property', keyToken.start, keyToken.end, {
+            key: keyNode,
+            value: null
+          }));
+          lastEnd = keyToken.end;
+          if (is(',')) take();
+          else if (isKeyStart(current()) && current(1)?.value === ':') {
+            report('プロパティの間に「,」が必要です。');
+          } else {
+            while (current() && !is(',') && !is('}')) take();
+            if (is(',')) take();
+          }
+          continue;
+        }
+
+        take();
+        let value = null;
+        if (!current() || is(',') || is('}')) {
+          report('キーの後に値が必要です。');
+        } else {
+          value = parseValue();
+        }
+
+        const propertyEnd = value?.end ?? keyToken.end;
+        properties.push(node('Property', keyToken.start, propertyEnd, {
           key: keyNode,
           value
         }));
-        if (current()?.value === ',') {
-          take();
-          if (current()?.value === '}') report('末尾のカンマは使用できません。');
+        lastEnd = propertyEnd;
+
+        if (is(',')) {
+          const comma = take();
+          if (is('}')) {
+            report('末尾のカンマは使用できません。', comma);
+            break;
+          }
           continue;
         }
-        if (current()?.value !== '}') {
-          report('プロパティの後に「,」または「}」が必要です。');
-          break;
+
+        if (is('}')) break;
+
+        if (isKeyStart(current()) && (isStringToken(current()) || current(1)?.value === ':')) {
+          report('プロパティの間に「,」が必要です。');
+          continue;
         }
+
+        report('プロパティの後に「,」または「}」が必要です。');
+        // Skip malformed material, but stop before a recognizable next property.
+        while (current() && !is(',') && !is('}') &&
+          !(isKeyStart(current()) && (isStringToken(current()) || current(1)?.value === ':'))) {
+          take();
+        }
+        if (is(',')) take();
       }
-      const close = current()?.value === '}' ? take() : null;
+
+      const close = is('}') ? take() : null;
       if (!close) report('オブジェクトが閉じられていません。', open, 'json-unclosed-object');
-      return node('Object', open.start, close?.end ?? (properties.at(-1)?.end ?? open.end), {
+      return node('Object', open.start, close?.end ?? Math.max(lastEnd, open.end), {
         children: properties
       });
     };
@@ -97,29 +175,55 @@ export class JSONParser extends Parser {
     const parseArray = () => {
       const open = take();
       const elements = [];
-      while (current() && !(current().type === 'punctuation' && current().value === ']')) {
-        const before = index;
-        const value = parseValue();
-        if (value) elements.push(value);
-        if (current()?.value === ',') {
+      let lastEnd = open.end;
+
+      while (current() && !is(']')) {
+        if (is(',')) {
+          report('配列内に余分なカンマがあります。', current(), 'json-unexpected-comma');
           take();
-          if (current()?.value === ']') report('末尾のカンマは使用できません。');
           continue;
         }
-        if (current()?.value !== ']') {
-          report('配列の要素の後に「,」または「]」が必要です。');
-          break;
+
+        const before = index;
+        const value = parseValue();
+        if (value) {
+          elements.push(value);
+          lastEnd = value.end;
         }
-        if (index === before) break;
+
+        if (is(',')) {
+          const comma = take();
+          if (is(']')) {
+            report('末尾のカンマは使用できません。', comma);
+            break;
+          }
+          continue;
+        }
+        if (is(']')) break;
+
+        if (isValueStart(current())) {
+          report('配列の要素の間に「,」が必要です。');
+          continue;
+        }
+
+        report('配列の要素の後に「,」または「]」が必要です。');
+        while (current() && !is(',') && !is(']') && !isValueStart(current())) take();
+        if (is(',')) take();
+        if (index === before) take();
       }
-      const close = current()?.value === ']' ? take() : null;
+
+      const close = is(']') ? take() : null;
       if (!close) report('配列が閉じられていません。', open, 'json-unclosed-array');
-      return node('Array', open.start, close?.end ?? (elements.at(-1)?.end ?? open.end), {
-        children: elements
-      });
+      return node('Array', open.start, close?.end ?? lastEnd, { children: elements });
     };
 
-    const astValue = parseValue();
+    let astValue = null;
+    if (!current()) {
+      report('JSONの値が必要です。', null);
+    } else {
+      astValue = parseValue();
+    }
+
     if (current()) {
       report('JSONの後に余分な内容があります。');
       while (current()) take();
