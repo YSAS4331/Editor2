@@ -2,6 +2,7 @@ import { Lexer } from './lexer.js';
 
 export class JSONLexer extends Lexer {
   static langMap = ['json', 'jsonc'];
+  static keywords = Object.freeze(['true', 'false', 'null']);
   static styles = Object.freeze({
     property: 'var(--one-ident)',
     string: 'var(--one-string)',
