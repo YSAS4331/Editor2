@@ -329,15 +329,10 @@ export class EditorView {
   }
 
   renderGutter(source = this.#textarea.value) {
-    const selectionStart = this.#textarea.selectionStart;
-    let lineCount = 1;
-    let activeLine = 1;
-    for (let i = 0; i < source.length; i++) {
-      if (source.charCodeAt(i) === 10) {
-        lineCount++;
-        if (i < selectionStart) activeLine++;
-      }
-    }
+    const document = this.#core.document;
+    const lineCount = document.lineCount;
+    const selectionStart = Math.min(this.#textarea.selectionStart, document.length);
+    const activeLine = document.getPositionAt(selectionStart).line + 1;
 
     if (lineCount > this.#lineCount) {
       const fragment = document.createDocumentFragment();
