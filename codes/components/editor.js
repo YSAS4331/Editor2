@@ -352,7 +352,7 @@ class Editor extends HTMLElement {
 
   setSelectionRange(start, end, direction) {
     this.#textarea.setSelectionRange(start, end, direction);
-    this.#syncSelectionToCore();
+    this.#view.syncSelectionFromTextarea();
   }
 
   insertText(text) {
@@ -566,15 +566,15 @@ class Editor extends HTMLElement {
 
     this.#textarea.addEventListener('change', () => this.#render());
     this.#textarea.addEventListener('click', () => {
-      this.#syncSelectionToCore();
+      this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
     });
     this.#textarea.addEventListener('keyup', () => {
-      this.#syncSelectionToCore();
+      this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
     });
     this.#textarea.addEventListener('select', () => {
-      this.#syncSelectionToCore();
+      this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
     });
 
@@ -660,7 +660,7 @@ class Editor extends HTMLElement {
         textarea.selectionStart = start + this.#tab.length;
         textarea.selectionEnd = end + this.#tab.length * block.split('\n').length;
       }
-      this.#syncCoreFromTextarea();
+      this.#view.syncFromTextarea();
       this.#render();
       this.#emitInput('insertText');
       return;
@@ -676,7 +676,7 @@ class Editor extends HTMLElement {
     if (pair && value[end] === pair) {
       textarea.setSelectionRange(start + insert.length, start + insert.length);
     }
-    this.#syncCoreFromTextarea();
+    this.#view.syncFromTextarea();
     this.#render();
     this.#emitInput('insertLineBreak');
   }
