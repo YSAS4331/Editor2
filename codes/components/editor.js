@@ -62,8 +62,8 @@ class Editor extends HTMLElement {
   #loadId = 0;
   #connected = false;
   #composing = false;
-  #lineCount = 1;
-  #activeLine = 1;
+  #lineCount = 0;
+  #activeLine = 0;
   #style = `
     :host {
       --one-bg: #fafafa;
