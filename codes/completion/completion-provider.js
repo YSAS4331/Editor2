@@ -137,7 +137,7 @@ export class CompletionProvider {
       for (const keyword of lexer?.keywords ?? []) {
         if (keyword === 'super' && !completionContext.insideClass) continue;
         if (['const', 'let', 'var', 'return', 'break', 'continue'].includes(keyword) &&
-            !completionContext.insideFunction) continue;
+            completionContext.insideClass && !completionContext.insideFunction) continue;
         candidates.push({
           label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
         });
