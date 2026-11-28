@@ -6,7 +6,7 @@
  */
 import { Selection } from '../core/selection.js';
 import { debug } from '../debug.js';
-import { DOMRenderer } from '../renderers/index.js';
+import { rendererRegistry } from '../renderers/index.js';
 
 const STYLE = `
     :host {
@@ -196,6 +196,9 @@ export class EditorView {
   #core;
   #textarea;
   #renderer;
+  #rendererId = null;
+  #renderModel = null;
+  #resizeObserver = null;
   #gutter;
   #status;
   #language;
@@ -206,7 +209,7 @@ export class EditorView {
   #activeLine = 0;
   #onRender;
 
-  constructor({ root, core, onRender = () => {} } = {}) {
+  constructor({ root, core, renderer = 'dom', onRender = () => {} } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
@@ -220,11 +223,15 @@ export class EditorView {
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
-    this.#renderer = new DOMRenderer({ host: root.querySelector('.surface') }).mount();
     this.#gutter = root.querySelector('.gutter');
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
     this.#actions = root.querySelector('.actions');
+    this.setRenderer(renderer);
+    if (typeof ResizeObserver === 'function') {
+      this.#resizeObserver = new ResizeObserver(() => this.#renderer?.resize());
+      this.#resizeObserver.observe(root.querySelector('.surface'));
+    }
     this.#textarea.addEventListener('scroll', () => this.syncScroll());
 
     this.connect();
@@ -233,6 +240,21 @@ export class EditorView {
   get core() { return this.#core; }
   get textarea() { return this.#textarea; }
   get actions() { return this.#actions; }
+  get rendererId() { return this.#rendererId; }
+
+  setRenderer(id = 'dom') {
+    const key = String(id || 'dom').trim().toLowerCase();
+    const RendererClass = rendererRegistry.get(key);
+    if (!RendererClass) throw new Error(`Unknown renderer: ${key}`);
+    if (this.#rendererId === key && this.#renderer) return this;
+    this.#renderer?.dispose();
+    this.#renderer = new RendererClass({ host: this.#root.querySelector('.surface') }).mount();
+    this.#rendererId = key;
+    if (this.#renderModel) this.#renderer.render(this.#renderModel);
+    this.syncScroll();
+    debug.log('EditorView', 'renderer:changed', { renderer: key });
+    return this;
+  }
 
   connect() {
     debug.log('EditorView', 'connect');
@@ -318,12 +340,13 @@ export class EditorView {
   }
 
   renderHighlight(source, tokens, styles = {}) {
-    this.#renderer.render({
+    this.#renderModel = {
       source,
       tokens,
       styles,
       plain: !Array.isArray(tokens)
-    });
+    };
+    this.#renderer.render(this.#renderModel);
     this.syncScroll();
     return this;
   }
@@ -364,8 +387,10 @@ export class EditorView {
   }
 
   syncScroll() {
-    this.#renderer.element.scrollTop = this.#textarea.scrollTop;
-    this.#renderer.element.scrollLeft = this.#textarea.scrollLeft;
+    this.#renderer.setViewport({
+      scrollTop: this.#textarea.scrollTop,
+      scrollLeft: this.#textarea.scrollLeft
+    });
     this.#gutter.scrollTop = this.#textarea.scrollTop;
   }
 
@@ -373,6 +398,8 @@ export class EditorView {
     debug.log('EditorView', 'dispose');
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
   }
 
   #handleCoreChange() {
