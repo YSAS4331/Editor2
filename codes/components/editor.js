@@ -114,7 +114,7 @@ class Editor extends HTMLElement {
       this.value = newValue || '';
     } else if (name === 'placeholder') {
       this.#placeholder = newValue || '';
-      this.#textarea.placeholder = this.#placeholder;
+      this.#view.setPlaceholder(this.#placeholder);
     } else if (name === 'tab') {
       this.#setTab(newValue);
     } else if (name === 'readonly' || name === 'disabled') {
