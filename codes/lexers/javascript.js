@@ -87,6 +87,20 @@ export class JavaScriptLexer extends Lexer {
       ]
     },
     {
+      id: 'class-extends-keyword',
+      priority: 0,
+      match: ({ prefix, significant, position }) => {
+        if (!prefix || !'extends'.startsWith(prefix.toLowerCase())) return false;
+        const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
+        const name = beforePrefix.at(-1);
+        const declaration = beforePrefix.at(-2);
+        return name?.type === 'className' && declaration?.value === 'class';
+      },
+      items: () => [
+        { label: 'extends', insertText: 'extends', kind: 'keyword', detail: 'Class heritage' }
+      ]
+    },
+    {
       id: 'class-extends',
       priority: 0,
       showWithoutPrefix: true,
