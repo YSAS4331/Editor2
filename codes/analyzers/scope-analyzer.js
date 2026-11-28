@@ -207,11 +207,32 @@ export class ScopeAnalyzer {
         if (item.write) report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
         continue;
       }
+      let access = symbol.accessMap.get(item.node);
+      if (!access) {
+        access = {
+          node: item.node,
+          read: false,
+          write: false,
+          operator: item.writeDetail?.operator ?? null,
+          type: item.writeDetail?.type ?? 'read',
+          prefix: item.writeDetail?.prefix ?? null
+        };
+        symbol.accessMap.set(item.node, access);
+        symbol.accesses.push(access);
+      }
       if (item.write) {
         symbol.writes.push(item.node);
-        if (item.writeDetail) symbol.writeDetails.push(Object.freeze({ node: item.node, ...item.writeDetail }));
+        access.write = true;
+        if (item.writeDetail) {
+          access.operator = item.writeDetail.operator;
+          access.type = item.writeDetail.type;
+          access.prefix = item.writeDetail.prefix;
+          symbol.writeDetails.push(Object.freeze({ node: item.node, ...item.writeDetail }));
+        }
       } else {
         symbol.references.push(item.node);
+        access.read = true;
+        if (!access.write) access.type = 'read';
       }
       if (item.write && !symbol.mutable) {
         report(`「${symbol.name}」は再代入できません（${symbol.kind}）。`, item.node, 'constant-assignment');
