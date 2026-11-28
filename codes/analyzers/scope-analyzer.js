@@ -252,7 +252,7 @@ export class ScopeAnalyzer {
         const name = memberName(property.key);
         if (!name) continue;
         const value = property.value;
-        const isFunction = !!(property.method ||
+        const isFunction = property.kind === 'init' && !!(property.method ||
           value?.type === 'FunctionExpression' ||
           value?.type === 'ArrowFunctionExpression');
         members.push(Object.freeze({
