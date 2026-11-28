@@ -1,13 +1,13 @@
 import { Lexer } from './lexer.js';
 
 const KEYWORDS = new Set([
-  'break','case','catch','class','const','continue','debugger','default',
+  'await','break','case','catch','class','const','continue','debugger','default',
   'delete','do','else','export','extends','finally','for','function','if',
   'import','in','instanceof','new','return','super','switch','this','throw',
-  'try','typeof','var','void','while','with'
+  'try','typeof','var','void','while','with','enum','implements','interface','package','private','protected','public','let'
 ]);
 const CONTEXTUAL_KEYWORDS = new Set([
-  'as','async','await','from','get','of','set','static','target','using','yield'
+  'as','async','from','get','of','set','static','target','using','yield'
 ]);
 const LITERALS = new Set(['true','false','null']);
 const OPERATORS = [
@@ -50,7 +50,7 @@ export class JavaScriptLexer extends Lexer {
     comment: 'var(--one-comment)',
     operator: 'var(--one-punc)',
     punctuation: 'var(--one-punc)',
-    boolean: 'var(--one-keyword)',
+    boolean: 'var(--one-keyword)',\n    null: 'var(--one-keyword)',
     identifier: 'var(--one-fg)',
     regex: 'var(--one-string)',
     invalid: 'var(--one-error)'
@@ -156,7 +156,7 @@ export class JavaScriptLexer extends Lexer {
         else if (c === ']') inClass = false;
         else if (c === '/' && !inClass) {
           i++;
-          while (i < source.length && identifierPart.test(source[i])) i++;
+          while (i < source.length && isIdentifierPartAt(source, i)) i += codePointLength(codePointAt(source, i));
           return i;
         }
         i++;
@@ -278,7 +278,7 @@ export class JavaScriptLexer extends Lexer {
           i++;
           while (i < source.length && identifierPart.test(source[i])) i++;
           const word = source.slice(begin, i);
-          const type = LITERALS.has(word) ? 'boolean' :
+          const type = LITERALS.has(word) ? (word === 'null' ? 'null' : 'boolean') :
             KEYWORDS.has(word) ? 'keyword' :
             CONTEXTUAL_KEYWORDS.has(word) ? 'contextualKeyword' : 'identifier';
           push(type, begin, i);
