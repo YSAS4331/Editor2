@@ -33,9 +33,7 @@ export class ScopeAnalyzer {
       else if (pattern.type === 'ObjectPattern') pattern.properties?.forEach(property => {
         if (property.type === 'RestElement') patternNames(property.argument, callback, [...path, { type: 'rest' }]);
         else {
-          const key = property.computed
-            ? null
-            : property.key?.name ?? property.key?.value ?? null;
+          const key = property.computed ? null : property.key?.name ?? property.key?.value ?? null;
           const segment = property.computed
             ? { type: 'computed', key: property.key?.type === 'StringLiteral' || property.key?.type === 'NumericLiteral' ? property.key.value : null }
             : { type: 'property', key };
@@ -75,12 +73,12 @@ export class ScopeAnalyzer {
       }));
       visitPatternDefaults(pattern, lexicalScope);
     };
-    const reference = (node, scope, write = false) => {
-      if (node?.type === 'Identifier') references.push({ node, scope, write });
-      else if (node?.type === 'ArrayPattern' || node?.type === 'ArrayExpression') node.elements?.forEach(item => reference(item?.type === 'RestElement' ? item.argument : item, scope, write));
+    const reference = (node, scope, write = false, writeDetail = null) => {
+      if (node?.type === 'Identifier') references.push({ node, scope, write, writeDetail });
+      else if (node?.type === 'ArrayPattern' || node?.type === 'ArrayExpression') node.elements?.forEach(item => reference(item?.type === 'RestElement' ? item.argument : item, scope, write, writeDetail));
       else if (node?.type === 'ObjectPattern' || node?.type === 'ObjectExpression') node.properties?.forEach(property => {
-        if (property.type === 'RestElement' || property.type === 'SpreadElement') reference(property.argument, scope, write);
-        else reference(property.value, scope, write);
+        if (property.type === 'RestElement' || property.type === 'SpreadElement') reference(property.argument, scope, write, writeDetail);
+        else reference(property.value, scope, write, writeDetail);
       });
       else if (node?.type === 'MemberExpression') {
         visit(node.object, scope, node, 'object');
@@ -158,22 +156,32 @@ export class ScopeAnalyzer {
             if (local) declare(scope, local.name, 'import', local, { initialized: true, mutable: false });
           });
           return;
-        case 'AssignmentExpression':
-          if (node.operator !== '=' && node.left?.type === 'Identifier') {
-            reference(node.left, scope, false);
-          }
-          reference(node.left, scope, true);
+        case 'AssignmentExpression': {
+          const detail = Object.freeze({
+            operator: node.operator,
+            type: 'assignment',
+            prefix: null
+          });
+          if (node.operator !== '=' && node.left?.type === 'Identifier') reference(node.left, scope, false);
+          reference(node.left, scope, true, detail);
           visit(node.right, scope, node, 'right');
           return;
-        case 'UpdateExpression':
+        }
+        case 'UpdateExpression': {
+          const detail = Object.freeze({
+            operator: node.operator,
+            type: 'update',
+            prefix: !!node.prefix
+          });
           if (node.argument?.type === 'Identifier') reference(node.argument, scope, false);
-          reference(node.argument, scope, true);
+          reference(node.argument, scope, true, detail);
           return;
+        }
         case 'Identifier':
           if (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) return;
           if (parent?.type === 'Property' && key === 'key' && !parent.computed && !parent.shorthand) return;
           if (parent?.type === 'VariableDeclarator' && key === 'id') return;
-          references.push({ node, scope, write: false });
+          references.push({ node, scope, write: false, writeDetail: null });
           return;
         case 'Property':
           if (node.computed) visit(node.key, scope, node, 'key');
@@ -199,7 +207,12 @@ export class ScopeAnalyzer {
         if (item.write) report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
         continue;
       }
-      (item.write ? symbol.writes : symbol.references).push(item.node);
+      if (item.write) {
+        symbol.writes.push(item.node);
+        if (item.writeDetail) symbol.writeDetails.push(Object.freeze({ node: item.node, ...item.writeDetail }));
+      } else {
+        symbol.references.push(item.node);
+      }
       if (item.write && !symbol.mutable) {
         report(`「${symbol.name}」は再代入できません（${symbol.kind}）。`, item.node, 'constant-assignment');
       }
@@ -213,6 +226,7 @@ export class ScopeAnalyzer {
       declaration: symbol.declaration,
       references: Object.freeze([...symbol.references]),
       writes: Object.freeze([...symbol.writes]),
+      writeDetails: Object.freeze([...symbol.writeDetails]),
       mutable: symbol.mutable,
       initialValue: symbol.initialValue,
       initializer: symbol.initializer,
