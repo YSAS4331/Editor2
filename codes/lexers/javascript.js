@@ -69,6 +69,50 @@ export class JavaScriptLexer extends Lexer {
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
   static literals = Object.freeze([...LITERALS]);
+  static completionRules = Object.freeze([
+    {
+      id: 'declaration-binding',
+      priority: 0,
+      match: ({ previousWord }) => ['const', 'let', 'var'].includes(previousWord),
+      items: () => [
+        { label: 'name = …', insertText: 'name = ', kind: 'snippet', detail: 'Variable declaration' }
+      ]
+    },
+    {
+      id: 'function-name',
+      priority: 0,
+      match: ({ previousWord }) => previousWord === 'function',
+      items: () => [
+        { label: 'name() {}', insertText: 'name() {}', kind: 'snippet', detail: 'Function declaration' }
+      ]
+    },
+    {
+      id: 'initializer-value',
+      priority: 5,
+      match: ({ previousWord }) => ['=', 'return', '=>'].includes(previousWord),
+      items: ({ symbols }) => [
+        ...[...LITERALS, 'undefined', 'NaN', 'Infinity'].map(value => ({
+          label: value, insertText: value, kind: 'constant', detail: 'JavaScript value'
+        })),
+        ...symbols.map(symbol => ({
+          label: symbol.name, insertText: symbol.name,
+          kind: symbol.kind === 'function' ? 'function' : 'variable',
+          detail: symbol.kind
+        }))
+      ]
+    },
+    {
+      id: 'statement-keywords',
+      priority: 20,
+      match: ({ previousWord, linePrefix }) =>
+        !linePrefix.trim() || [';', '{', '}', ':'].includes(previousWord),
+      items: () => [
+        ...['const', 'let', 'var', 'function', 'class', 'if', 'for', 'while', 'return', 'import', 'export', 'async'].map(value => ({
+          label: value, insertText: value, kind: 'keyword', detail: 'Statement'
+        }))
+      ]
+    }
+  ]);
   static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
     contextualKeyword: 'var(--one-keyword)',
