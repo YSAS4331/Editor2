@@ -250,7 +250,8 @@ export class JavaScriptLexer extends Lexer {
   static autoClosingRules = Object.freeze([
     ...['(', '[', '{'].map(open => Object.freeze({
       open,
-      close: ({ '(': ')', '[': ']', '{': '}' })[open]
+      close: ({ '(': ')', '[': ']', '{': '}' })[open],
+      notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
     })),
     ...['"', "'", '`'].map(open => Object.freeze({
       open,
