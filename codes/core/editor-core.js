@@ -4,6 +4,7 @@ import { Configuration } from './configuration.js';
 import { DecorationManager } from './decoration-manager.js';
 import { Document } from './document.js';
 import { Events } from './events.js';
+import { EditorState } from './editor-state.js';
 import { History } from './history.js';
 import { Keybindings } from './keybindings.js';
 import { MarkerManager } from './marker-manager.js';
@@ -119,7 +120,7 @@ export class EditorCore {
 
   createState() {
     this.#assertActive();
-    return Object.freeze({
+    return new EditorState({
       document: this.#document,
       version: this.#document.version,
       selections: this.#selections.value,
