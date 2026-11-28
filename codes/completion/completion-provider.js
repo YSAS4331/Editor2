@@ -51,9 +51,14 @@ export class CompletionProvider {
     }
 
     if ((prefix || force) && context.previousWord !== 'extends') {
-      for (const keyword of lexer?.keywords ?? []) candidates.push({
-        label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
-      });
+      for (const keyword of lexer?.keywords ?? []) {
+        if (keyword === 'super' && !completionContext.insideClass) continue;
+        if (['const', 'let', 'var', 'return', 'break', 'continue'].includes(keyword) &&
+            !completionContext.insideFunction) continue;
+        candidates.push({
+          label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
+        });
+      }
       for (const keyword of lexer?.contextualKeywords ?? []) candidates.push({
         label: keyword, insertText: keyword, kind: 'keyword', detail: 'Contextual keyword', _priority: 35
       });
