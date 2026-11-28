@@ -1,0 +1,49 @@
+/**
+ * Lexer — shared contract for language tokenizers.
+ *
+ * Subclasses define static langMap, optional static styles, and static tokenize().
+ * Tokens use UTF-16 offsets and half-open [start, end) ranges.
+ */
+export class Lexer {
+  static langMap = [];
+  static styles = Object.freeze({});
+
+  static tokenize() {
+    throw new TypeError(`${this.name} must implement static tokenize(source, context)`);
+  }
+
+  static createToken(source, type, start, end, extra = {}) {
+    return Object.freeze({
+      type: String(type || 'plain'),
+      value: source.slice(start, end),
+      start,
+      end,
+      ...extra
+    });
+  }
+
+  static validateTokens(source, tokens) {
+    if (!Array.isArray(tokens)) {
+      throw new TypeError(`${this.name}.tokenize() must return an array`);
+    }
+
+    let previousEnd = 0;
+    for (const token of tokens) {
+      if (!token || typeof token !== 'object') {
+        throw new TypeError('A token must be an object');
+      }
+      if (!Number.isInteger(token.start) || !Number.isInteger(token.end) ||
+          token.start < previousEnd || token.end <= token.start ||
+          token.end > source.length) {
+        throw new RangeError('Tokens must have ordered, non-empty UTF-16 ranges');
+      }
+      if (source.slice(token.start, token.end) !== token.value) {
+        throw new TypeError('Token value must match its source range');
+      }
+      previousEnd = token.end;
+    }
+    return tokens;
+  }
+}
+
+export default Lexer;
