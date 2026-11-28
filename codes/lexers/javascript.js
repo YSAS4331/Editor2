@@ -471,6 +471,7 @@ export class JavaScriptLexer extends Lexer {
             first = false;
           }
           const type = LITERALS.has(word) ? (word === 'null' ? 'null' : 'boolean') :
+            word === 'super' ? 'identifier' :
             KEYWORDS.has(word) ? 'keyword' :
             CONTEXTUAL_KEYWORDS.has(word) ? 'contextualKeyword' : 'identifier';
           push(type, begin, i);
