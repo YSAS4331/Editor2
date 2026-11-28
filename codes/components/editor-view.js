@@ -4,6 +4,8 @@
  * Keeps the editable textarea synchronized with the language-independent
  * EditorCore. It does not own document state or rendering policy.
  */
+import { Selection } from '../core/selection.js';
+
 export class EditorView {
   #core;
   #textarea;
@@ -70,7 +72,6 @@ export class EditorView {
     const document = this.#core.document;
     const anchor = document.getPositionAt(this.#textarea.selectionStart);
     const active = document.getPositionAt(this.#textarea.selectionEnd);
-    const Selection = this.#core.selections.primary.constructor;
     this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
   }
 
