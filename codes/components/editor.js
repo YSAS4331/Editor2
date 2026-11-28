@@ -12,7 +12,7 @@
  * The editor resolves a language and renders the returned tokens.
  */
 
-import { EditorCore, Position, Selection } from '../core/index.js';
+import { EditorCore, Selection } from '../core/index.js';
 
 class Editor extends HTMLElement {
   static lexers = new Map();
@@ -269,6 +269,8 @@ class Editor extends HTMLElement {
     this.#core.keybindings.register('ctrl+z', 'history.undo', { source: 'core' });
     this.#core.keybindings.register('ctrl+y', 'history.redo', { source: 'core' });
     this.#core.keybindings.register('ctrl+shift+z', 'history.redo', { source: 'core' });
+    this.#core.keybindings.register('meta+z', 'history.undo', { source: 'core' });
+    this.#core.keybindings.register('meta+shift+z', 'history.redo', { source: 'core' });
     this.#coreUnsubscribe = this.#core.on('change', () => this.#syncFromCore());
     this.#bindEvents();
   }
@@ -338,10 +340,14 @@ class Editor extends HTMLElement {
   get selectionEnd() { return this.#textarea.selectionEnd; }
 
   focus(options) { this.#textarea.focus(options); }
-  select() { this.#textarea.select(); }
+  select() {
+    this.#textarea.select();
+    this.#syncSelectionToCore();
+  }
 
   setSelectionRange(start, end, direction) {
     this.#textarea.setSelectionRange(start, end, direction);
+    this.#syncSelectionToCore();
   }
 
   insertText(text) {
