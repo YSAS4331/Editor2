@@ -62,7 +62,14 @@ export class Document {
 
     const line = this.#rope.getLineNumberAt(offset);
     const lineStart = this.#rope.getLineStart(line);
-    return new Position(line, offset - lineStart);
+    const lineEnd = line + 1 < this.lineCount
+      ? this.#rope.getLineStart(line + 1) - 1
+      : this.length;
+    const hasCarriageReturn = lineEnd > lineStart &&
+      lineEnd < this.length &&
+      this.#rope.getText(lineEnd - 1, lineEnd) === '\r';
+    const lineLength = lineEnd - lineStart - (hasCarriageReturn ? 1 : 0);
+    return new Position(line, Math.min(offset - lineStart, lineLength));
   }
 
   getOffsetAt(position) {
