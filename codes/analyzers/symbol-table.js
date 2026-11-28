@@ -32,6 +32,8 @@ export class SymbolTable {
       references: [],
       writes: [],
       writeDetails: [],
+      accesses: [],
+      accessMap: new Map(),
       initialized: options.initialized ?? false,
       initializer: options.initializer ?? null,
       initialValue: options.initialValue ?? null,
@@ -68,6 +70,7 @@ export class SymbolTable {
         references: [...symbol.references],
         writes: [...symbol.writes],
         writeDetails: [...symbol.writeDetails],
+        accesses: symbol.accesses.map(access => ({ ...access })),
         initialValue: symbol.initialValue,
         bindingPath: symbol.bindingPath,
         mutable: symbol.mutable
