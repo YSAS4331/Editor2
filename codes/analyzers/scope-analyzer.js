@@ -248,6 +248,7 @@ export class ScopeAnalyzer {
       references: Object.freeze([...symbol.references]),
       writes: Object.freeze([...symbol.writes]),
       writeDetails: Object.freeze([...symbol.writeDetails]),
+      accesses: Object.freeze(symbol.accesses.map(access => Object.freeze({ ...access }))),
       mutable: symbol.mutable,
       initialValue: symbol.initialValue,
       initializer: symbol.initializer,
