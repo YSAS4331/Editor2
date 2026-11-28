@@ -60,6 +60,7 @@ export class CompletionProvider {
     if (dot) {
       const receiver = hasMemberPrefix ? significant.at(-3) : significant.at(-2);
       let memberNames = [];
+      const functionMembers = new Set();
       if (receiver?.value === 'this') {
         // "this" completion is only meaningful in an instance method body.
         if (!completionContext.insideClass || !completionContext.insideFunction) {
@@ -84,6 +85,7 @@ export class CompletionProvider {
           memberNames.push(...current.instance.filter(name =>
             name !== 'constructor' && (current.name === className || !name.startsWith('#'))
           ));
+          for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
           current = memberIndex?.classes?.find(item => item.name === current.superClass);
         }
         }
@@ -97,6 +99,7 @@ export class CompletionProvider {
           while (current && !seen.has(current.name)) {
             seen.add(current.name);
             memberNames.push(...current.static.filter(name => !name.startsWith('#')));
+            for (const name of current.staticFunctions ?? []) functionMembers.add(name);
             current = memberIndex?.classes?.find(item => item.name === current.superClass);
           }
         } else if (instanceClass) {
@@ -105,6 +108,7 @@ export class CompletionProvider {
           while (current && !seen.has(current.name)) {
             seen.add(current.name);
             memberNames.push(...current.instance.filter(name => name !== 'constructor' && !name.startsWith('#')));
+            for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
             current = memberIndex?.classes?.find(item => item.name === current.superClass);
           }
         } else {
@@ -112,7 +116,11 @@ export class CompletionProvider {
         }
       }
       for (const name of [...new Set(memberNames)]) {
-        candidates.push({ label: name, insertText: name, kind: 'property', detail: 'Member', _priority: -10 });
+        candidates.push({
+          label: name, insertText: name,
+          kind: functionMembers.has(name) ? 'function' : 'property',
+          detail: functionMembers.has(name) ? 'Method' : 'Member', _priority: -10
+        });
       }
     }
     let contextMatched = false;
