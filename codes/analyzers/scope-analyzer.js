@@ -24,15 +24,23 @@ export class ScopeAnalyzer {
       if (result.duplicate) report(`「${name}」はこのスコープですでに宣言されています。`, node, 'duplicate-declaration');
       return result.symbol;
     };
-    const patternNames = (pattern, callback) => {
+    const patternNames = (pattern, callback, path = []) => {
       if (!pattern) return;
-      if (pattern.type === 'Identifier') callback(pattern.name, pattern);
-      else if (pattern.type === 'RestElement') patternNames(pattern.argument, callback);
-      else if (pattern.type === 'AssignmentPattern') patternNames(pattern.left, callback);
-      else if (pattern.type === 'ArrayPattern') pattern.elements?.forEach(item => patternNames(item, callback));
+      if (pattern.type === 'Identifier') callback(pattern.name, pattern, path);
+      else if (pattern.type === 'RestElement') patternNames(pattern.argument, callback, [...path, { type: 'rest' }]);
+      else if (pattern.type === 'AssignmentPattern') patternNames(pattern.left, callback, path);
+      else if (pattern.type === 'ArrayPattern') pattern.elements?.forEach((item, index) => patternNames(item, callback, [...path, { type: 'index', index }]));
       else if (pattern.type === 'ObjectPattern') pattern.properties?.forEach(property => {
-        if (property.type === 'RestElement') patternNames(property.argument, callback);
-        else patternNames(property.value, callback);
+        if (property.type === 'RestElement') patternNames(property.argument, callback, [...path, { type: 'rest' }]);
+        else {
+          const key = property.computed
+            ? null
+            : property.key?.name ?? property.key?.value ?? null;
+          const segment = property.computed
+            ? { type: 'computed', key: property.key?.type === 'StringLiteral' || property.key?.type === 'NumericLiteral' ? property.key.value : null }
+            : { type: 'property', key };
+          patternNames(property.value, callback, [...path, segment]);
+        }
       });
     };
     const visitPatternDefaults = (pattern, scope) => {
@@ -52,9 +60,20 @@ export class ScopeAnalyzer {
         });
       } else if (pattern.type === 'RestElement') visitPatternDefaults(pattern.argument, scope);
     };
-    const bindPattern = (pattern, scope, kind, initialized = false, initializer = null) => {
-      patternNames(pattern, (name, node) => declare(scope, name, kind, node, { initialized, initializer, initialValue: initializer ? source.slice(initializer.start, initializer.end) : null, mutable: kind !== 'const' && kind !== 'class' && kind !== 'import' }));
-      visitPatternDefaults(pattern, scope);
+    const getVarScope = scope => {
+      let current = scope;
+      while (current?.parent && current.type !== 'function' && current.type !== 'global') current = current.parent;
+      return current ?? scope;
+    };
+    const bindPattern = (pattern, scope, kind, initialized = false, initializer = null, lexicalScope = scope) => {
+      patternNames(pattern, (name, node, bindingPath) => declare(scope, name, kind, node, {
+        initialized,
+        initializer,
+        initialValue: initializer ? source.slice(initializer.start, initializer.end) : null,
+        bindingPath,
+        mutable: kind !== 'const' && kind !== 'import' && kind !== 'function-name'
+      }));
+      visitPatternDefaults(pattern, lexicalScope);
     };
     const reference = (node, scope, write = false) => {
       if (node?.type === 'Identifier') references.push({ node, scope, write });
@@ -82,14 +101,15 @@ export class ScopeAnalyzer {
         }
         case 'VariableDeclaration':
           node.declarations?.forEach(declarator => {
-            bindPattern(declarator.id, scope, node.kind, !!declarator.init, declarator.init);
+            const declarationScope = node.kind === 'var' ? getVarScope(scope) : scope;
+            bindPattern(declarator.id, declarationScope, node.kind, !!declarator.init, declarator.init, scope);
             if (declarator.init) visit(declarator.init, scope, declarator, 'init');
           });
           return;
         case 'FunctionDeclaration':
         case 'FunctionExpression':
         case 'ArrowFunctionExpression': {
-          if (node.type === 'FunctionDeclaration' && node.id) declare(scope, node.id.name, 'function', node.id, { initialized: true, mutable: false });
+          if (node.type === 'FunctionDeclaration' && node.id) declare(scope, node.id.name, 'function', node.id, { initialized: true, mutable: true });
           const fnScope = table.createScope('function', scope, node);
           if (node.type === 'FunctionExpression' && node.id) declare(fnScope, node.id.name, 'function-name', node.id, { initialized: true, mutable: false });
           node.params?.forEach(param => bindPattern(param, fnScope, 'param', true));
@@ -99,7 +119,7 @@ export class ScopeAnalyzer {
         }
         case 'ClassDeclaration':
         case 'ClassExpression': {
-          if (node.type === 'ClassDeclaration' && node.id) declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: false });
+          if (node.type === 'ClassDeclaration' && node.id) declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: true });
           if (node.superClass) visit(node.superClass, scope, node, 'superClass');
           const classScope = table.createScope('class', scope, node);
           node.body?.body?.forEach(method => visit(method, classScope, node.body, 'body'));
