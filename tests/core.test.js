@@ -110,3 +110,42 @@ test('Position, Range and Selection retain immutable semantics', () => {
   assert.equal(selection.direction, 'backward');
   assert.deepEqual(selection.range.toJSON(), range.toJSON());
 });
+
+test('PositionMap maps offsets through a multi-edit change set', () => {
+  const map = new PositionMap([
+    { start: 1, end: 2, deletedText: 'b', insertedText: 'XYZ' },
+    { start: 4, end: 6, deletedText: 'ef', insertedText: '!' }
+  ]);
+
+  assert.equal(map.mapOffset(0), 0);
+  assert.equal(map.mapOffset(1, -1), 1);
+  assert.equal(map.mapOffset(1, 1), 4);
+  assert.equal(map.mapOffset(2), 4);
+  assert.equal(map.mapOffset(4, -1), 6);
+  assert.equal(map.mapOffset(6), 7);
+  assert.deepEqual(map.mapRange([2, 4]), [4, 6]);
+});
+
+test('PositionMap inversion restores original offsets', () => {
+  const map = new PositionMap([
+    { start: 1, end: 3, deletedText: 'bc', insertedText: 'WXYZ' },
+    { start: 5, end: 6, deletedText: 'f', insertedText: '' }
+  ]);
+  const inverse = map.invert();
+
+  assert.equal(inverse.mapOffset(map.mapOffset(0)), 0);
+  assert.equal(inverse.mapOffset(map.mapOffset(1, -1), -1), 1);
+  assert.equal(inverse.mapOffset(map.mapOffset(3), -1), 3);
+  assert.equal(inverse.mapOffset(map.mapOffset(4)), 4);
+  assert.equal(inverse.mapOffset(map.mapOffset(6)), 6);
+});
+
+test('PositionMap validates changes and associations', () => {
+  assert.throws(() => new PositionMap([
+    { start: 0, end: 2, deletedText: 'ab', insertedText: '' },
+    { start: 1, end: 3, deletedText: 'bc', insertedText: '' }
+  ]), /overlap/i);
+
+  const map = new PositionMap();
+  assert.throws(() => map.mapOffset(0, 0), /association/i);
+});
