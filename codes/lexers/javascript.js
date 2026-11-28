@@ -37,7 +37,12 @@ export class JavaScriptLexer extends Lexer {
       const char = source[i];
       const next = source[i + 1];
 
-      if (/\s/.test(char)) { i++; continue; }
+      if (/\s/.test(char)) {
+        i++;
+        while (i < source.length && /\s/.test(source[i])) i++;
+        push('plain', start, i);
+        continue;
+      }
 
       if (char === '/' && next === '/') {
         i += 2;
