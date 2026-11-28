@@ -634,9 +634,6 @@ class Editor extends HTMLElement {
         continue;
       }
 
-      if (typeof rule.when === 'function' && !rule.when(context)) continue;
-      if (rule.notIn?.includes(token?.type)) continue;
-
       const open = typeof result.open === 'string' ? result.open : '';
       const close = typeof result.close === 'string' ? result.close : '';
       const insert = typeof result.insert === 'string'
@@ -644,6 +641,8 @@ class Editor extends HTMLElement {
         : open + context.selection + close;
       if (!insert) continue;
 
+      // Skipping an existing closer must work even when the caret is inside
+      // a string token (notIn applies to creating a new pair, not skipping one).
       if (start === end && (result.skipIfNext ?? rule.skipIfNext) &&
           close && source.startsWith(close, start)) {
         event.preventDefault();
@@ -652,13 +651,16 @@ class Editor extends HTMLElement {
         return true;
       }
 
+      if (typeof rule.when === 'function' && !rule.when(context)) continue;
+      if (rule.notIn?.includes(token?.type)) continue;
+
       event.preventDefault();
       textarea.setRangeText(insert, start, end, 'end');
       const cursorOffset = Number.isInteger(result.cursorOffset)
         ? Math.max(0, Math.min(insert.length, result.cursorOffset))
-        : open.length;
+        : (open ? open.length : insert.length);
       const cursor = start + cursorOffset;
-      if (context.selection && result.wrapSelection !== false) {
+      if (open && close && context.selection && result.wrapSelection !== false) {
         textarea.setSelectionRange(cursor, cursor + context.selection.length);
       } else {
         textarea.setSelectionRange(cursor, cursor);
