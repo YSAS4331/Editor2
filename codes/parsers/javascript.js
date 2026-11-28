@@ -406,7 +406,7 @@ export class JavaScriptParser extends Parser {
             params=flatten(params[0]);
           }
           const body=val()==='{'?block():assignment();
-          e=node('ArrowFunctionExpression',e.start,body.end,{params,body});
+          e=node('ArrowFunctionExpression',e.start,body.end,{params,body,async:false,expression:body.type!=='BlockStatement'});
           continue;
         }
         break;
