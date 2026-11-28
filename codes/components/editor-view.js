@@ -337,7 +337,7 @@ export class EditorView {
     if (lineCount > this.#lineCount) {
       const fragment = this.#gutter.ownerDocument.createDocumentFragment();
       for (let line = this.#lineCount + 1; line <= lineCount; line++) {
-        const element = document.createElement('div');
+        const element = this.#gutter.ownerDocument.createElement('div');
         element.className = 'gutter-line';
         element.textContent = line;
         fragment.append(element);
