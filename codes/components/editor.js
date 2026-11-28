@@ -224,7 +224,8 @@ class Editor extends HTMLElement {
       symbol.declaration?.start <= position
     );
     return CompletionProvider.complete({
-      lexer: this.#lexer, symbols, source, position, limit, force
+      lexer: this.#lexer, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      source, position, limit, force
     });
   }
 
