@@ -10,3 +10,5 @@ export { Edit } from './edit.js';
 export { Transaction } from './transaction.js';
 export { PositionMap } from './position-map.js';
 export { SelectionSet } from './selection-set.js';
+export { Decoration } from './decoration.js';
+export { DecorationSet } from './decoration-set.js';
