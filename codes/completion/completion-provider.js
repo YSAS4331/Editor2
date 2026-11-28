@@ -9,6 +9,25 @@ export class CompletionProvider {
     const match = before.match(/[$_\p{ID_Continue}]+$/u);
     const prefix = match?.[0] ?? '';
     const tokens = lexer?.tokenize?.(source) ?? [];
+
+    // Never offer code completions inside strings, templates, or comments.
+    const insideLiteralOrComment = tokens.some(token => {
+      if (token.type === 'comment') {
+        return token.start <= position && position <= token.end;
+      }
+      if (['string', 'template', 'invalid'].includes(token.type)) {
+        return token.start <= position && position < token.end;
+      }
+      return false;
+    });
+    if (insideLiteralOrComment) {
+      return Object.freeze({
+        items: Object.freeze([]), prefix,
+        from: position - prefix.length, to: position,
+        shouldShow: false
+      });
+    }
+
     const significant = tokens.filter(token =>
       token.type !== 'plain' && token.type !== 'comment' && token.end <= position
     );
@@ -68,7 +87,9 @@ export class CompletionProvider {
     return Object.freeze({
       items: Object.freeze(result), prefix,
       from: position - prefix.length, to: position,
-      shouldShow: result.length > 0 && (Boolean(prefix) || contextMatched || force)
+      // Automatic completion requires actual typed text. Empty-prefix
+      // suggestions are reserved for an explicit Ctrl+Space request.
+      shouldShow: result.length > 0 && (Boolean(prefix) || force)
     });
   }
 }
