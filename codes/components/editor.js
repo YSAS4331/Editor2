@@ -8,31 +8,42 @@
  *   editor.insertText(text), editor.setSelectionRange(start, end)
  *   editor.textarea
  *
- * Lexer modules currently reuse the mature tokenizer collection from Editor.
- * They can be moved into this repository without changing the component API.
+ * Language aliases and token styles are declared by Lexer modules.
+ * The editor resolves a language and renders the returned tokens.
  */
 
-const EDITOR_LEXER_BASE =
-  'https://ysas4331.github.io/Editor/lexers/';
-
 class Editor extends HTMLElement {
-  static tokenizers = new Map();
-  static lexerBase = EDITOR_LEXER_BASE;
+  static lexers = new Map();
+  static lexerModule = '../lexers/index.js';
+  static lexerLoadPromise = null;
 
-  static langMap = new Map([
-    ['javascript', 'js'], ['js', 'js'], ['node', 'js'], ['nodejs', 'js'],
-    ['jsx', 'js'], ['tsx', 'js'],
-    ['json', 'json'], ['jsonc', 'json'],
-    ['html', 'html'], ['htm', 'html'], ['xml', 'html'],
-    ['css', 'css'], ['scss', 'css'], ['less', 'css'],
-    ['markdown', 'markdown'], ['md', 'markdown'],
-    ['python', 'python'], ['py', 'python'],
-    ['lua', 'lua'], ['luau', 'lua'],
-    ['mc', 'mccommand'], ['minecraft', 'mccommand'],
-    ['minecraftcommand', 'mccommand'], ['minecraftcommands', 'mccommand'],
-    ['mccommand', 'mccommand'],
-    ['text', 'plain'], ['plaintext', 'plain'], ['plain', 'plain']
-  ]);
+  static registerLexer(Lexer) {
+    if (typeof Lexer !== 'function' || !Array.isArray(Lexer.langs)) {
+      throw new TypeError('A Lexer must declare static langs');
+    }
+    for (const lang of Lexer.langs) {
+      const name = String(lang).trim().toLowerCase();
+      if (name) Editor.lexers.set(name, Lexer);
+    }
+    return Lexer;
+  }
+
+  static async loadLexers() {
+    if (!Editor.lexerLoadPromise) {
+      Editor.lexerLoadPromise = import(Editor.lexerModule).then(module => {
+        const exported = module.default ?? Object.values(module);
+        const lexers = Array.isArray(exported) ? exported : [exported];
+        for (const Lexer of lexers) {
+          if (typeof Lexer === 'function') Editor.registerLexer(Lexer);
+        }
+        return Editor.lexers;
+      }).catch(error => {
+        Editor.lexerLoadPromise = null;
+        throw error;
+      });
+    }
+    return Editor.lexerLoadPromise;
+  }
 
   static get observedAttributes() {
     return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled'];
@@ -46,7 +57,7 @@ class Editor extends HTMLElement {
   #lang = 'plain';
   #placeholder = '';
   #tab = '  ';
-  #tokenize = value => [{ type: 'plain', value }];
+  #lexer = null;
   #timer = 0;
   #loadId = 0;
   #connected = false;
@@ -201,55 +212,6 @@ class Editor extends HTMLElement {
       font: 11px/1.4 system-ui, sans-serif;
       text-align: right;
     }
-    .html-doctype, .html-comment, .css-comment, .js-comment,
-    .json-comment, .python-comment, .lua-comment, .lua-comment-long,
-    .mccommand-comment { color: var(--one-comment); font-style: italic; }
-    .html-tagopen, .html-tagclose, .html-selfclose { color: var(--one-error-fg); }
-    .html-tagname { color: var(--one-number); }
-    .html-attrname, .css-identifier, .css-class, .css-hash,
-    .css-property, .js-identifier, .json-identifier,
-    .python-identifier, .lua-identifier, .lua-function,
-    .mccommand-selector, .mccommand-selector-value,
-    .mccommand-selector-identifier, .mccommand-argument,
-    .mccommand-identifier, .mccommand-nbt { color: var(--one-ident); }
-    .html-equals, .css-punctuator, .css-combinator, .js-punctuator,
-    .json-punctuator, .python-punctuator, .lua-punctuator,
-    .lua-operator, .mccommand-operator, .mccommand-punctuator,
-    .mccommand-selector-operator { color: var(--one-punc); }
-    .html-attrvalue, .html-scriptcontent, .html-stylecontent,
-    .css-string, .css-value, .js-string, .json-string,
-    .python-string, .lua-string, .lua-longstring,
-    .mccommand-string, .mccommand-selector-string { color: var(--one-string); }
-    .css-atrule, .css-keyword, .css-pseudo, .css-nesting,
-    .js-keyword, .json-keyword, .python-keyword,
-    .lua-keyword, .lua-boolean, .lua-nil,
-    .mccommand-command, .mccommand-subcommand, .mccommand-keyword,
-    .mccommand-selector-key { color: var(--one-keyword); }
-    .css-number, .js-number, .json-number, .python-number,
-    .lua-number, .lua-hex, .mccommand-coordinate,
-    .mccommand-number, .mccommand-selector-number { color: var(--one-number); }
-    .js-regex, .json-regex, .python-regex { color: var(--one-regex); }
-    .js-templatestart, .js-templateend, .js-templatechunk,
-    .python-fstring_prefix, .python-fstring_start, .python-fstring_end,
-    .python-fstring_chunk, .python-template_chunk,
-    .lua-templatestart, .lua-templateend, .lua-templatechunk { color: var(--one-template); }
-    .js-templateexprstart, .js-templateexprend,
-    .python-fstring_expr_start, .python-fstring_expr_end,
-    .lua-templateexprstart, .lua-templateexprend { color: var(--one-template-expr); }
-    .markdown-text, .markdown-punct, .markdown-whitespace,
-    .markdown-newline, .plain-plain, .plain-text { color: var(--one-fg); }
-    .markdown-heading, .markdown-link_label { color: var(--one-ident); }
-    .markdown-emphasis, .markdown-strong { color: var(--one-number); }
-    .markdown-link_url, .markdown-image_url { color: #0184bc; }
-    .markdown-image_label { color: var(--one-string); }
-    .js-error, .json-error, .python-error, .lua-error, .mccommand-error {
-      color: var(--one-error-fg);
-      background: var(--one-error-bg);
-      border-bottom: 1px dashed var(--one-error-fg);
-    }
-    .python-indent, .python-dedent { color: #6c6f72; font-style: italic; }
-    .python-eof { display: none; }
-    .mccommand-whitespace, .mccommand-newline { color: var(--one-fg); }
     :host([disabled]) { opacity: .65; }
     :host([disabled]) textarea { cursor: not-allowed; }
   `;
@@ -383,8 +345,7 @@ class Editor extends HTMLElement {
   }
 
   #normalizeLang(value) {
-    const name = String(value || 'plain').trim().toLowerCase();
-    return Editor.langMap.get(name) || name || 'plain';
+    return String(value || 'plain').trim().toLowerCase() || 'plain';
   }
 
   #setTab(value) {
@@ -396,34 +357,28 @@ class Editor extends HTMLElement {
   async #loadLexer() {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
+    this.#lexer = null;
 
     if (lang === 'plain') {
-      this.#tokenize = value => [{ type: 'plain', value }];
-      this.#render();
-      return;
-    }
-
-    if (Editor.tokenizers.has(lang)) {
-      this.#tokenize = Editor.tokenizers.get(lang);
       this.#render();
       return;
     }
 
     try {
-      const module = await import(`${Editor.lexerBase}${encodeURIComponent(lang)}.min.js`);
-      const tokenize = module.tokenize;
-      if (typeof tokenize !== 'function') throw new TypeError('Lexer must export tokenize()');
-
-      Editor.tokenizers.set(lang, tokenize);
+      await Editor.loadLexers();
+      const Lexer = Editor.lexers.get(lang);
+      if (!Lexer) throw new Error(`No Lexer registered for "${lang}"`);
+      if (typeof Lexer.tokenize !== 'function') {
+        throw new TypeError(`Lexer "${lang}" must implement static tokenize()`);
+      }
       if (requestId !== this.#loadId || !this.#connected) return;
-      this.#tokenize = tokenize;
+      this.#lexer = Lexer;
+      this.#status.textContent = '';
     } catch (error) {
       if (requestId !== this.#loadId || !this.#connected) return;
       console.warn(`[Editor2] Lexer "${lang}" could not be loaded; using plain text.`, error);
-      this.#tokenize = value => [{ type: 'plain', value }];
       this.#status.textContent = `Lexer unavailable: ${lang}`;
     }
-
     this.#render();
   }
 
@@ -435,27 +390,42 @@ class Editor extends HTMLElement {
 
   #renderHighlight() {
     const source = this.#textarea.value;
-    let tokens;
+    let tokens = [{ type: 'plain', value: source }];
+    const Lexer = this.#lexer;
 
-    try {
-      tokens = this.#tokenize(source, {
-        tokenizeStyle: Editor.tokenizers.get('css'),
-        tokenizeScript: Editor.tokenizers.get('js'),
-        tokenizeMarkup: Editor.tokenizers.get('html')
-      });
-      if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
-    } catch (error) {
-      console.error('[Editor2] Highlighting failed:', error);
-      tokens = [{ type: 'plain', value: source }];
+    if (Lexer) {
+      try {
+        tokens = Lexer.tokenize(source, {
+          tokenizeStyle: Editor.lexers.get('css')?.tokenize,
+          tokenizeScript: Editor.lexers.get('js')?.tokenize,
+          tokenizeMarkup: Editor.lexers.get('html')?.tokenize
+        });
+        if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+      } catch (error) {
+        console.error('[Editor2] Highlighting failed:', error);
+        tokens = [{ type: 'plain', value: source }];
+      }
     }
 
-    this.#highlight.innerHTML = tokens.map(token => {
-      const value = this.#escapeHTML(token.value ?? '');
-      const type = String(token.type || 'plain').replace(/[^a-zA-Z0-9_-]/g, '');
-      const lang = String(token.lang || this.#lang).replace(/[^a-zA-Z0-9_-]/g, '');
-      return `<span class="${lang}-${type}">${value}</span>`;
-    }).join('') + (source.endsWith('\n') ? ' ' : '');
+    const styles = Lexer?.styles ?? {};
+    const fragment = document.createDocumentFragment();
 
+    for (const token of tokens) {
+      const span = document.createElement('span');
+      const type = String(token.type || 'plain').replace(/[^a-zA-Z0-9_-]/g, '');
+      const styleValue = styles[type];
+      span.className = `token-${type}`;
+      span.textContent = String(token.value ?? '');
+
+      if (typeof styleValue === 'string' && styleValue.trim()) {
+        const value = styleValue.trim();
+        span.style.color = value.startsWith('--') ? `var(${value})` : value;
+      }
+      fragment.append(span);
+    }
+
+    this.#highlight.replaceChildren(fragment);
+    if (source.endsWith('\\n')) this.#highlight.append(' ');
     this.#highlight.scrollTop = this.#textarea.scrollTop;
     this.#highlight.scrollLeft = this.#textarea.scrollLeft;
   }
