@@ -16,6 +16,7 @@ import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
+import { debug } from '../debug.js';
 
 class Editor extends HTMLElement {
   static lexers = lexerRegistry.languages;
@@ -26,10 +27,12 @@ class Editor extends HTMLElement {
   static parserLoadPromise = null;
 
   static registerLexer(Lexer) {
+    debug.log('LexerRegistry', 'register', { name: Lexer?.name, langMap: Lexer?.langMap });
     return lexerRegistry.register(Lexer);
   }
 
   static registerParser(Parser) {
+    debug.log('ParserRegistry', 'register', { name: Parser?.name, langMap: Parser?.langMap });
     return parserRegistry.register(Parser);
   }
 
@@ -111,6 +114,7 @@ class Editor extends HTMLElement {
   }
 
   connectedCallback() {
+    debug.log('Editor', 'connected', { lang: this.#lang });
     this.#connected = true;
     this.#view.connect();
     this.#syncAttributes();
@@ -121,6 +125,7 @@ class Editor extends HTMLElement {
   }
 
   disconnectedCallback() {
+    debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
     clearTimeout(this.#timer);
@@ -159,13 +164,16 @@ class Editor extends HTMLElement {
   get parser() { return this.#parser; }
 
   async parse() {
+    debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
     await Editor.loadParsers();
     const Parser = Editor.parsers.get(this.#lang);
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#lexer ? this.#lexer.tokenize(source) : [];
     if (this.#lexer?.validateTokens) this.#lexer.validateTokens(source, tokens);
-    return Parser.parse(tokens, source, { language: this.#lang, editor: this });
+    const result = Parser.parse(tokens, source, { language: this.#lang, editor: this });
+    debug.log('Editor', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
+    return result;
   }
 
   get lang() { return this.#lang; }
@@ -259,10 +267,11 @@ class Editor extends HTMLElement {
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
       this.#parser = Parser;
+      debug.log('Editor', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
       this.#view.setStatusText('');
     } catch (error) {
       if (requestId !== this.#loadId || !this.#connected) return;
-      console.warn(`[Editor2] Language modules for "${lang}" could not be loaded.`, error);
+      debug.error('Editor', 'language:load-failed (' + lang + ')', error);
       this.#view.setStatusText(`Language support unavailable: ${lang}`);
     }
     this.#render();
@@ -282,7 +291,7 @@ class Editor extends HTMLElement {
       else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
       return tokens;
     } catch (error) {
-      console.error('[Editor2] Highlighting failed:', error);
+      debug.error('Editor', 'highlighting:failed', error);
       return null;
     }
   }
@@ -302,6 +311,7 @@ class Editor extends HTMLElement {
 
   #render() {
     const source = this.#core.document.getText();
+    debug.log('Editor', 'render', { length: source.length, language: this.#lang });
     this.#view.render({
       source,
       language: this.#lang,
@@ -335,7 +345,8 @@ class Editor extends HTMLElement {
   }
 
   #bindEvents() {
-    this.#textarea.addEventListener('input', () => {
+    this.#textarea.addEventListener('input', event => {
+      debug.log('Editor', 'input', { inputType: event.inputType, length: this.#textarea.value.length });
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
@@ -363,7 +374,10 @@ class Editor extends HTMLElement {
       this.#scheduleHighlight();
     });
 
-    this.#textarea.addEventListener('keydown', event => this.#handleKeydown(event));
+    this.#textarea.addEventListener('keydown', event => {
+      debug.log('Editor', 'keydown', { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
+      this.#handleKeydown(event);
+    });
 
     this.#view.actions.addEventListener('click', async event => {
       const button = event.target.closest('button[data-action]');
