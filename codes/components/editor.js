@@ -186,6 +186,11 @@ class Editor extends HTMLElement {
       pointer-events: none;
       background: transparent;
     }
+    .surface.plain .highlight { display: none; }
+    .surface.plain textarea {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+    }
     textarea {
       z-index: 1;
       resize: none;
@@ -393,12 +398,14 @@ class Editor extends HTMLElement {
   #renderHighlight() {
     const source = this.#textarea.value;
     const Lexer = this.#lexer;
+    const surface = this.#root.querySelector('.surface');
 
     if (!Lexer) {
-      this.#highlight.textContent = source + (source.endsWith('\n') ? ' ' : '');
-      this.#syncHighlightScroll();
+      surface.classList.add('plain');
       return;
     }
+
+    surface.classList.remove('plain');
 
     let tokens;
     try {
@@ -410,8 +417,7 @@ class Editor extends HTMLElement {
       if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
     } catch (error) {
       console.error('[Editor2] Highlighting failed:', error);
-      this.#highlight.textContent = source + (source.endsWith('\n') ? ' ' : '');
-      this.#syncHighlightScroll();
+      surface.classList.add('plain');
       return;
     }
 
@@ -444,20 +450,32 @@ class Editor extends HTMLElement {
 
   #renderGutter() {
     const value = this.#textarea.value;
-    const lineCount = (value.match(/\n/g)?.length ?? 0) + 1;
+    const selectionStart = this.#textarea.selectionStart;
+    let lineCount = 1;
     let activeLine = 1;
 
-    for (let i = 0; i < this.#textarea.selectionStart; i++) {
-      if (value.charCodeAt(i) === 10) activeLine++;
+    for (let i = 0; i < value.length; i++) {
+      if (value.charCodeAt(i) === 10) {
+        lineCount++;
+        if (i < selectionStart) activeLine++;
+      }
     }
 
-    if (lineCount !== this.#lineCount) {
-      this.#lineCount = lineCount;
-      this.#gutter.innerHTML = Array.from({ length: lineCount }, (_, index) =>
-        `<div class="gutter-line">${index + 1}</div>`
-      ).join('');
-      this.#activeLine = 0;
+    if (lineCount > this.#lineCount) {
+      const fragment = document.createDocumentFragment();
+      for (let line = this.#lineCount + 1; line <= lineCount; line++) {
+        const element = document.createElement('div');
+        element.className = 'gutter-line';
+        element.textContent = line;
+        fragment.append(element);
+      }
+      this.#gutter.append(fragment);
+    } else if (lineCount < this.#lineCount) {
+      for (let i = this.#lineCount; i > lineCount; i--) {
+        this.#gutter.lastElementChild?.remove();
+      }
     }
+    this.#lineCount = lineCount;
 
     if (activeLine !== this.#activeLine) {
       this.#gutter.children[this.#activeLine - 1]?.classList.remove('active');
@@ -479,6 +497,10 @@ class Editor extends HTMLElement {
 
   #scheduleHighlight() {
     clearTimeout(this.#timer);
+    if (!this.#lexer) {
+      this.#renderStatus();
+      return;
+    }
     this.#timer = setTimeout(() => {
       this.#renderHighlight();
       this.#renderStatus();
