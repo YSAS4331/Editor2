@@ -239,11 +239,32 @@ export class ScopeAnalyzer {
       }
     }
 
-    // Build a lightweight member index for dot completion.
+    // Build recursive member metadata for dot completion.
     const classes = new Map();
     const instances = new Map();
     const objects = new Map();
     const memberName = key => key?.name ?? key?.value ?? null;
+    const objectShape = expression => {
+      if (!expression || expression.type !== 'ObjectExpression') return null;
+      const members = [];
+      for (const property of expression.properties ?? []) {
+        if (property.type === 'SpreadElement') continue;
+        const name = memberName(property.key);
+        if (!name) continue;
+        const value = property.value;
+        const isFunction = !!(property.method ||
+          value?.type === 'FunctionExpression' ||
+          value?.type === 'ArrowFunctionExpression');
+        members.push(Object.freeze({
+          name,
+          kind: isFunction ? 'function' : 'property',
+          object: objectShape(value),
+          className: value?.type === 'NewExpression' && value.callee?.type === 'Identifier'
+            ? value.callee.name : null
+        }));
+      }
+      return Object.freeze(members);
+    };
     const collectThisMembers = (node, members) => {
       if (!node || typeof node !== 'object') return;
       if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' &&
@@ -257,55 +278,45 @@ export class ScopeAnalyzer {
         else if (value && typeof value === 'object') collectThisMembers(value, members);
       }
     };
+    const classShape = (node, name) => {
+      const instance = new Set(), statics = new Set(), instanceFields = new Set();
+      const instanceFunctions = new Set(), staticFunctions = new Set();
+      for (const member of node.body?.body ?? []) {
+        const key = memberName(member.key);
+        if (!key) continue;
+        const target = member.static ? statics : instance;
+        const functions = member.static ? staticFunctions : instanceFunctions;
+        if (member.type === 'PropertyDefinition') {
+          (member.static ? statics : instanceFields).add(key);
+        } else {
+          target.add(key);
+          // Getters/setters are properties. Only ordinary methods get () on accept.
+          if (member.kind === 'method') functions.add(key);
+        }
+        if (!member.static && member.body) collectThisMembers(member.body, instanceFields);
+      }
+      return {
+        name, superClass: node.superClass?.name ?? null,
+        instance: [...instance], static: [...statics],
+        instanceFields: [...instanceFields],
+        instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions]
+      };
+    };
     const indexNode = node => {
       if (!node || typeof node !== 'object') return;
       if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
         const name = node.id?.name;
-        if (name) {
-          const instance = new Set(), statics = new Set();
-          const instanceFunctions = new Set(), staticFunctions = new Set();
-          for (const member of node.body?.body ?? []) {
-            const key = memberName(member.key);
-            const target = member.static ? statics : instance;
-            const functions = member.static ? staticFunctions : instanceFunctions;
-            if (key) target.add(key);
-            if (key && (member.body || member.value?.type === 'FunctionExpression' ||
-                member.value?.type === 'ArrowFunctionExpression' || /Method/.test(member.type ?? ''))) {
-              functions.add(key);
-            }
-            if (!member.static && member.body) collectThisMembers(member.body, instance);
-          }
-          classes.set(name, {
-            name, superClass: node.superClass?.name ?? null,
-            instance: [...instance], static: [...statics],
-            instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions]
-          });
-        }
+        if (name) classes.set(name, classShape(node, name));
       }
       if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
         const name = node.id.name;
         if (node.init.type === 'NewExpression' && node.init.callee?.type === 'Identifier') {
           instances.set(name, node.init.callee.name);
         } else if (node.init.type === 'ObjectExpression') {
-          objects.set(name, node.init.properties.map(property =>
-            memberName(property.key) ?? (property.value?.type === 'Identifier' ? property.value.name : null)
-          ).filter(Boolean));
+          objects.set(name, objectShape(node.init));
         } else if (node.init.type === 'ClassExpression') {
           const className = node.init.id?.name ?? name;
-          const instance = new Set(), statics = new Set();
-          const instanceFunctions = new Set(), staticFunctions = new Set();
-          for (const member of node.init.body?.body ?? []) {
-            const key = memberName(member.key);
-            (member.static ? statics : instance).add(key);
-            if (key && (member.body || member.value?.type === 'FunctionExpression' ||
-                member.value?.type === 'ArrowFunctionExpression' || /Method/.test(member.type ?? ''))) {
-              (member.static ? staticFunctions : instanceFunctions).add(key);
-            }
-            if (!member.static && member.body) collectThisMembers(member.body, instance);
-          }
-          classes.set(className, { name: className, superClass: node.init.superClass?.name ?? null,
-            instance: [...instance].filter(Boolean), static: [...statics].filter(Boolean),
-            instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions] });
+          classes.set(className, classShape(node.init, className));
           instances.set(name, className);
         }
       }
@@ -319,13 +330,13 @@ export class ScopeAnalyzer {
     const memberIndex = Object.freeze({
       classes: Object.freeze([...classes.values()].map(item => Object.freeze({
         ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static),
+        instanceFields: Object.freeze(item.instanceFields ?? []),
         instanceFunctions: Object.freeze(item.instanceFunctions ?? []),
         staticFunctions: Object.freeze(item.staticFunctions ?? [])
       }))),
       instances: Object.freeze(Object.fromEntries(instances)),
       objects: Object.freeze(Object.fromEntries(objects))
     });
-
     const symbols = table.symbols.map(symbol => Object.freeze({
       name: symbol.name,
       kind: symbol.kind,
