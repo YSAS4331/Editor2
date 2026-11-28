@@ -62,14 +62,51 @@ export class CompletionProvider {
     const dot = hasMemberPrefix ? significant.at(-2) :
       lastSignificant?.value === '.' ? lastSignificant : null;
     if (dot) {
-      const receiver = hasMemberPrefix ? significant.at(-3) : significant.at(-2);
-      let memberNames = [];
+      // Read the complete dotted receiver (a.b.c), not just its final token.
+      const path = [];
+      let cursor = significant.length - (hasMemberPrefix ? 2 : 1);
+      while (cursor >= 0 && memberTokenTypes.has(significant[cursor]?.type)) {
+        path.unshift(significant[cursor].value);
+        if (cursor < 2 || significant[cursor - 1]?.value !== '.') break;
+        cursor -= 2;
+      }
+      const baseName = path.shift();
+      const memberNames = [];
       const functionMembers = new Set();
-      if (receiver?.value === 'this' || receiver?.value === 'super') {
-        // Resolve the enclosing class from the token stream.
-        if (!completionContext.insideClass || !completionContext.insideFunction) {
-          memberNames = [];
-        } else {
+      const classInfo = name => memberIndex?.classes?.find(item => item.name === name) ?? null;
+      const addClassMembers = (info, mode = 'instance', includeInherited = true) => {
+        const seen = new Set();
+        let current = info;
+        while (current && !seen.has(current.name)) {
+          seen.add(current.name);
+          const names = mode === 'static' ? current.static : current.instance;
+          const functions = mode === 'static' ? current.staticFunctions : current.instanceFunctions;
+          memberNames.push(...(names ?? []));
+          for (const name of functions ?? []) functionMembers.add(name);
+          if (mode === 'instance' && current === info) memberNames.push(...(current.instanceFields ?? []));
+          if (!includeInherited) break;
+          current = classInfo(current.superClass);
+        }
+      };
+      const resolveShape = (name, segments = []) => {
+        let shape = memberIndex?.objects?.[name] ?? null;
+        let className = memberIndex?.instances?.[name] ?? null;
+        for (const segment of segments) {
+          if (shape) {
+            const item = shape.find(member => member.name === segment);
+            shape = item?.object ?? null;
+            className = item?.className ?? null;
+          } else if (className) {
+            const info = classInfo(className);
+            // Class members may themselves be initialized to object literals only
+            // when represented by a known field; no speculative shape is inferred.
+            className = null;
+          } else return null;
+        }
+        return { shape, className };
+      };
+      if (baseName === 'this' || baseName === 'super') {
+        if (completionContext.insideClass && completionContext.insideFunction) {
           const stack = [];
           for (let i = 0; i < significant.length - 2; i++) {
             const token = significant[i];
@@ -82,51 +119,37 @@ export class CompletionProvider {
             } else if (token.value === '}') stack.pop();
           }
           const className = [...stack].reverse().find(Boolean);
-          const currentClass = memberIndex?.classes?.find(item => item.name === className);
-          let current = receiver.value === 'super'
-            ? memberIndex?.classes?.find(item => item.name === currentClass?.superClass)
-            : currentClass;
-          const seen = new Set();
-          while (current && !seen.has(current.name)) {
-            seen.add(current.name);
-            memberNames.push(...current.instance.filter(name =>
-              name !== 'constructor' && !name.startsWith('#')
-            ));
-            for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
-            current = memberIndex?.classes?.find(item => item.name === current.superClass);
+          const currentClass = classInfo(className);
+          if (baseName === 'this') {
+            addClassMembers(currentClass, 'instance');
+          } else {
+            // super resolves against the superclass prototype, not instance fields.
+            addClassMembers(classInfo(currentClass?.superClass), 'instance');
+            for (const name of currentClass?.instanceFields ?? []) {
+              const index = memberNames.indexOf(name);
+              if (index >= 0) memberNames.splice(index, 1);
+            }
           }
         }
-      } else if (receiver && memberTokenTypes.has(receiver.type)) {
-        const name = receiver.value;
-        const classInfo = memberIndex?.classes?.find(item => item.name === name);
-        const instanceClass = memberIndex?.instances?.[name];
-        if (classInfo) {
-          let current = classInfo;
-          const seen = new Set();
-          while (current && !seen.has(current.name)) {
-            seen.add(current.name);
-            memberNames.push(...current.static.filter(name => !name.startsWith('#')));
-            for (const name of current.staticFunctions ?? []) functionMembers.add(name);
-            current = memberIndex?.classes?.find(item => item.name === current.superClass);
+      } else if (baseName) {
+        const resolved = resolveShape(baseName, path);
+        if (resolved?.shape) {
+          for (const member of resolved.shape) {
+            memberNames.push(member.name);
+            if (member.kind === 'function') functionMembers.add(member.name);
           }
-        } else if (instanceClass) {
-          let current = memberIndex?.classes?.find(item => item.name === instanceClass);
-          const seen = new Set();
-          while (current && !seen.has(current.name)) {
-            seen.add(current.name);
-            memberNames.push(...current.instance.filter(name => name !== 'constructor' && !name.startsWith('#')));
-            for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
-            current = memberIndex?.classes?.find(item => item.name === current.superClass);
-          }
-        } else {
-          memberNames = memberIndex?.objects?.[name] ?? [];
+        } else if (resolved?.className) {
+          addClassMembers(classInfo(resolved.className), 'instance');
+        } else if (!path.length) {
+          const info = classInfo(baseName);
+          if (info) addClassMembers(info, 'static');
         }
       }
       for (const name of [...new Set(memberNames)]) {
         candidates.push({
           label: name, insertText: name,
           kind: functionMembers.has(name) ? 'function' : 'property',
-          detail: functionMembers.has(name) ? 'Method' : 'Member', _priority: -10
+          detail: functionMembers.has(name) ? 'Method' : 'Property', _priority: -10
         });
       }
     }
