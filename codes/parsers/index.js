@@ -4,13 +4,15 @@
 import { parserRegistry } from './registry.js';
 import { PlainParser } from './plain.js';
 import { JSONParser } from './json.js';
+import { JavaScriptParser } from './javascript.js';
 
 export { Parser } from './parser.js';
 export { ParserRegistry, parserRegistry } from './registry.js';
 export { PlainParser } from './plain.js';
 export { JSONParser } from './json.js';
+export { JavaScriptParser } from './javascript.js';
 
-export const parsers = [PlainParser, JSONParser];
+export const parsers = [PlainParser, JSONParser, JavaScriptParser];
 
 for (const ParserClass of parsers) {
   if (!parserRegistry.has(ParserClass.langMap[0])) parserRegistry.register(ParserClass);
