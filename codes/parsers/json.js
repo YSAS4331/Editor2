@@ -9,7 +9,7 @@ import { Parser } from './parser.js';
 export class JSONParser extends Parser {
   static langMap = ['json', 'jsonc'];
 
-  static parse(tokens, source) {
+  static parse(tokens, source, context = {}) {
     const diagnostics = [];
     const stream = tokens.filter(token =>
       !(token.type === 'plain' && /^\s*$/.test(token.value)) &&
@@ -43,6 +43,9 @@ export class JSONParser extends Parser {
     const makeString = token => {
       const closed = token.value.length >= 2 && token.value.endsWith('"');
       if (!closed) report('文字列が閉じられていません。', token, 'json-unclosed-string');
+      else if (!/^"(?:[^"\\\\\\u0000-\\u001F]|\\\\(?:["\\\\/bfnrt]|u[0-9a-fA-F]{4}))*"$/.test(token.value)) {
+        report('文字列に不正なエスケープまたは制御文字があります。', token, 'json-invalid-string');
+      }
       const value = token.value.startsWith('"')
         ? token.value.slice(1, closed ? -1 : undefined)
         : token.value;
