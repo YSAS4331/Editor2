@@ -8,6 +8,7 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import Editor from './editor.js';
+import { debug } from '../debug.js';
 
 class Viewer extends HTMLElement {
   static get observedAttributes() {
@@ -41,6 +42,7 @@ class Viewer extends HTMLElement {
   }
 
   connectedCallback() {
+    debug.log('Viewer', 'connected', { lang: this.#lang });
     this.#connected = true;
     this.#view.connect();
     this.#lang = this.#normalizeLang(this.getAttribute('lang') || 'plain');
@@ -56,6 +58,7 @@ class Viewer extends HTMLElement {
   }
 
   disconnectedCallback() {
+    debug.log('Viewer', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
     this.#loadId++;
@@ -100,13 +103,16 @@ class Viewer extends HTMLElement {
   get parser() { return this.#parser; }
 
   async parse() {
+    debug.log('Viewer', 'parse:start', { language: this.#lang, length: this.value.length });
     await Editor.loadParsers();
     const Parser = Editor.parsers.get(this.#lang);
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#lexer ? this.#lexer.tokenize(source) : [];
     if (this.#lexer?.validateTokens) this.#lexer.validateTokens(source, tokens);
-    return Parser.parse(tokens, source, { language: this.#lang, viewer: this });
+    const result = Parser.parse(tokens, source, { language: this.#lang, viewer: this });
+    debug.log('Viewer', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
+    return result;
   }
   get document() { return this.#core.document; }
   get textarea() { return this.#view.textarea; }
@@ -144,10 +150,11 @@ class Viewer extends HTMLElement {
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
       this.#parser = Parser;
+      debug.log('Viewer', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
       this.#view.setStatusText('');
     } catch (error) {
       if (requestId !== this.#loadId || !this.#connected) return;
-      console.warn(`[Editor2] Viewer language modules for "${lang}" could not be loaded.`, error);
+      debug.error('Viewer', 'language:load-failed (' + lang + ')', error);
       this.#view.setStatusText(`Language support unavailable: ${lang}`);
     }
     this.#render();
@@ -165,13 +172,14 @@ class Viewer extends HTMLElement {
       else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
       return tokens;
     } catch (error) {
-      console.error('[Editor2] Viewer highlighting failed:', error);
+      debug.error('Viewer', 'highlighting:failed', error);
       return null;
     }
   }
 
   #render() {
     const source = this.#core.document.getText();
+    debug.log('Viewer', 'render', { length: source.length, language: this.#lang });
     this.#view.render({
       source,
       language: this.#lang,
