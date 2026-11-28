@@ -1,0 +1,203 @@
+import { SymbolTable } from './symbol-table.js';
+
+/**
+ * Builds lexical scopes and resolves declarations/references from an ESTree-style AST.
+ * This is a semantic analysis pass, separate from parsing.
+ */
+export class ScopeAnalyzer {
+  static analyze(ast, source = '') {
+    const table = new SymbolTable();
+    const diagnostics = [];
+    const references = [];
+    const root = table.createScope('global', null, ast);
+
+    const report = (message, node, code) => diagnostics.push(Object.freeze({
+      message,
+      start: node?.start ?? 0,
+      end: node?.end ?? node?.start ?? 0,
+      severity: 'error',
+      code,
+      source: 'ScopeAnalyzer'
+    }));
+    const declare = (scope, name, kind, node, options) => {
+      const result = table.declare(scope, name, kind, node, options);
+      if (result.duplicate) report(`「${name}」はこのスコープですでに宣言されています。`, node, 'duplicate-declaration');
+      return result.symbol;
+    };
+    const patternNames = (pattern, callback) => {
+      if (!pattern) return;
+      if (pattern.type === 'Identifier') callback(pattern.name, pattern);
+      else if (pattern.type === 'RestElement') patternNames(pattern.argument, callback);
+      else if (pattern.type === 'AssignmentPattern') patternNames(pattern.left, callback);
+      else if (pattern.type === 'ArrayPattern') pattern.elements?.forEach(item => patternNames(item, callback));
+      else if (pattern.type === 'ObjectPattern') pattern.properties?.forEach(property => {
+        if (property.type === 'RestElement') patternNames(property.argument, callback);
+        else patternNames(property.value, callback);
+      });
+    };
+    const visitPatternDefaults = (pattern, scope) => {
+      if (!pattern) return;
+      if (pattern.type === 'AssignmentPattern') {
+        visit(pattern.right, scope, pattern, 'right');
+        visitPatternDefaults(pattern.left, scope);
+      } else if (pattern.type === 'ArrayPattern') {
+        pattern.elements?.forEach(item => visitPatternDefaults(item, scope));
+      } else if (pattern.type === 'ObjectPattern') {
+        pattern.properties?.forEach(property => {
+          if (property.type === 'RestElement') visitPatternDefaults(property.argument, scope);
+          else {
+            if (property.computed) visit(property.key, scope, property, 'key');
+            visitPatternDefaults(property.value, scope);
+          }
+        });
+      } else if (pattern.type === 'RestElement') visitPatternDefaults(pattern.argument, scope);
+    };
+    const bindPattern = (pattern, scope, kind, initialized = false) => {
+      patternNames(pattern, (name, node) => declare(scope, name, kind, node, { initialized, mutable: kind !== 'const' && kind !== 'class' && kind !== 'import' }));
+      visitPatternDefaults(pattern, scope);
+    };
+    const reference = (node, scope, write = false) => {
+      if (node?.type === 'Identifier') references.push({ node, scope, write });
+      else if (node?.type === 'ArrayPattern' || node?.type === 'ArrayExpression') node.elements?.forEach(item => reference(item?.type === 'RestElement' ? item.argument : item, scope, write));
+      else if (node?.type === 'ObjectPattern' || node?.type === 'ObjectExpression') node.properties?.forEach(property => {
+        if (property.type === 'RestElement' || property.type === 'SpreadElement') reference(property.argument, scope, write);
+        else reference(property.value, scope, write);
+      });
+      else if (node?.type === 'MemberExpression') {
+        visit(node.object, scope, node, 'object');
+        if (node.computed) visit(node.property, scope, node, 'property');
+      }
+    };
+
+    const visit = (node, scope, parent = null, key = '') => {
+      if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
+      switch (node.type) {
+        case 'Program':
+          node.body?.forEach(child => visit(child, scope, node, 'body'));
+          return;
+        case 'BlockStatement': {
+          const blockScope = table.createScope('block', scope, node);
+          node.body?.forEach(child => visit(child, blockScope, node, 'body'));
+          return;
+        }
+        case 'VariableDeclaration':
+          node.declarations?.forEach(declarator => {
+            bindPattern(declarator.id, scope, node.kind, !!declarator.init);
+            if (declarator.init) visit(declarator.init, scope, declarator, 'init');
+          });
+          return;
+        case 'FunctionDeclaration':
+        case 'FunctionExpression':
+        case 'ArrowFunctionExpression': {
+          if (node.type === 'FunctionDeclaration' && node.id) declare(scope, node.id.name, 'function', node.id, { initialized: true, mutable: false });
+          const fnScope = table.createScope('function', scope, node);
+          if (node.type === 'FunctionExpression' && node.id) declare(fnScope, node.id.name, 'function-name', node.id, { initialized: true, mutable: false });
+          node.params?.forEach(param => bindPattern(param, fnScope, 'param', true));
+          if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, fnScope, node.body, 'body'));
+          else visit(node.body, fnScope, node, 'body');
+          return;
+        }
+        case 'ClassDeclaration':
+        case 'ClassExpression': {
+          if (node.type === 'ClassDeclaration' && node.id) declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: false });
+          if (node.superClass) visit(node.superClass, scope, node, 'superClass');
+          const classScope = table.createScope('class', scope, node);
+          node.body?.body?.forEach(method => visit(method, classScope, node.body, 'body'));
+          return;
+        }
+        case 'CatchClause': {
+          const catchScope = table.createScope('catch', scope, node);
+          bindPattern(node.param, catchScope, 'catch', true);
+          visit(node.body, catchScope, node, 'body');
+          return;
+        }
+        case 'ForStatement':
+        case 'ForInStatement':
+        case 'ForOfStatement': {
+          const loopScope = table.createScope('block', scope, node);
+          visit(node.init ?? node.left, loopScope, node, node.init ? 'init' : 'left');
+          if (node.right) visit(node.right, loopScope, node, 'right');
+          if (node.test) visit(node.test, loopScope, node, 'test');
+          if (node.update) visit(node.update, loopScope, node, 'update');
+          visit(node.body, loopScope, node, 'body');
+          return;
+        }
+        case 'ClassMethod':
+        case 'MethodDefinition':
+          if (node.computed) visit(node.key, scope, node, 'key');
+          if (node.value) visit(node.value, scope, node, 'value');
+          else {
+            const methodScope = table.createScope('function', scope, node);
+            node.params?.forEach(param => bindPattern(param, methodScope, 'param', true));
+            if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, methodScope, node.body, 'body'));
+          }
+          return;
+        case 'ImportDeclaration':
+          node.specifiers?.forEach(specifier => {
+            const local = specifier.local;
+            if (local) declare(scope, local.name, 'import', local, { initialized: true, mutable: false });
+          });
+          return;
+        case 'AssignmentExpression':
+          reference(node.left, scope, true);
+          visit(node.right, scope, node, 'right');
+          return;
+        case 'UpdateExpression':
+          reference(node.argument, scope, true);
+          return;
+        case 'Identifier':
+          if (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) return;
+          if (parent?.type === 'Property' && key === 'key' && !parent.computed && !parent.shorthand) return;
+          if (parent?.type === 'VariableDeclarator' && key === 'id') return;
+          references.push({ node, scope, write: false });
+          return;
+        case 'Property':
+          if (node.computed) visit(node.key, scope, node, 'key');
+          visit(node.value, scope, node, 'value');
+          return;
+        case 'MemberExpression':
+          visit(node.object, scope, node, 'object');
+          if (node.computed) visit(node.property, scope, node, 'property');
+          return;
+        default:
+          for (const [childKey, value] of Object.entries(node)) {
+            if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+            if (Array.isArray(value)) value.forEach(child => visit(child, scope, node, childKey));
+            else if (value && typeof value === 'object') visit(value, scope, node, childKey);
+          }
+      }
+    };
+
+    visit(ast, root);
+    for (const item of references) {
+      const symbol = table.resolve(item.scope, item.node.name);
+      if (!symbol) {
+        if (item.write) report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
+        continue;
+      }
+      (item.write ? symbol.writes : symbol.references).push(item.node);
+      if (item.write && !symbol.mutable) {
+        report(`「${symbol.name}」は再代入できません（${symbol.kind}）。`, item.node, 'constant-assignment');
+      }
+    }
+
+    const symbols = table.symbols.map(symbol => Object.freeze({
+      name: symbol.name,
+      kind: symbol.kind,
+      scope: symbol.scope.type,
+      scopeId: symbol.scope.id,
+      declaration: symbol.declaration,
+      references: Object.freeze([...symbol.references]),
+      writes: Object.freeze([...symbol.writes]),
+      mutable: symbol.mutable
+    }));
+    return Object.freeze({
+      symbols: Object.freeze(symbols),
+      scopes: Object.freeze(table.toJSON()),
+      diagnostics: Object.freeze(diagnostics),
+      table
+    });
+  }
+}
+
+export default ScopeAnalyzer;
