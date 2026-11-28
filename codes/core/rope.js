@@ -158,6 +158,17 @@ function getText(node, start, end, output) {
   }
 }
 
+function countBreaksBefore(node, offset) {
+  if (!node || offset <= 0) return 0;
+  if (offset >= node.length) return node.lineBreaks;
+  if (node.text !== null) return countLineBreaks(node.text.slice(0, offset));
+
+  const leftLength = node.left.length;
+  if (offset <= leftLength) return countBreaksBefore(node.left, offset);
+  return node.left.lineBreaks +
+    countBreaksBefore(node.right, offset - leftLength);
+}
+
 function findLineStart(node, line) {
   if (!node || line <= 0) return 0;
   if (line > node.lineBreaks) return node.length;
@@ -235,6 +246,13 @@ export class Rope {
     const [left, rest] = split(this.#root, start);
     const [, right] = split(rest, end - start);
     return new Rope('', join(join(left, fromString(value)), right));
+  }
+
+  getLineNumberAt(offset) {
+    if (!Number.isInteger(offset) || offset < 0 || offset > this.length) {
+      throw new RangeError('Offset is out of range');
+    }
+    return countBreaksBefore(this.#root, offset);
   }
 
   getLineStart(line) {
