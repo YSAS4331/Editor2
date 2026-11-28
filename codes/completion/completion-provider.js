@@ -40,6 +40,7 @@ export class CompletionProvider {
     const visibleSymbols = symbols.filter(symbol =>
       !(completionContext.insideClass && !completionContext.insideFunction && symbol.kind === 'param')
     );
+    const classDirectBody = completionContext.insideClass && !completionContext.insideFunction;
     const context = Object.freeze({
       source, before, position, prefix, tokens, significant, previous,
       previousWord: previous?.value ?? '',
@@ -129,6 +130,7 @@ export class CompletionProvider {
     let contextMatched = false;
     let showWithoutPrefix = false;
     for (const rule of lexer?.completionRules ?? []) {
+      if (classDirectBody && rule.id !== 'class-constructor') continue;
       if (typeof rule.match !== 'function' || !rule.match(context)) continue;
       contextMatched = true;
       if (rule.showWithoutPrefix) showWithoutPrefix = true;
@@ -136,7 +138,15 @@ export class CompletionProvider {
       for (const item of values ?? []) candidates.push({ ...item, _priority: rule.priority ?? 0 });
     }
 
-    if ((prefix || force) && !dot && context.previousWord !== 'extends') {
+    if (classDirectBody && !dot && (prefix || force) &&
+        'this'.startsWith(prefix.toLowerCase())) {
+      candidates.push({
+        label: 'this', insertText: 'this', kind: 'keyword',
+        detail: 'Current instance', _priority: 0
+      });
+    }
+
+    if ((prefix || force) && !dot && !classDirectBody && context.previousWord !== 'extends') {
       for (const keyword of lexer?.keywords ?? []) {
         if (keyword === 'super' && !completionContext.insideClass) continue;
         if (['const', 'let', 'var', 'return', 'break', 'continue'].includes(keyword) &&
