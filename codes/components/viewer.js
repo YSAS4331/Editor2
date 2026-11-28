@@ -153,7 +153,8 @@ class Viewer extends HTMLElement {
         tokenizeScript: Editor.lexers.get('js')?.tokenize,
         tokenizeMarkup: Editor.lexers.get('html')?.tokenize
       });
-      if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+      if (typeof this.#lexer.validateTokens === 'function') this.#lexer.validateTokens(source, tokens);
+      else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
       return tokens;
     } catch (error) {
       console.error('[Editor2] Viewer highlighting failed:', error);
