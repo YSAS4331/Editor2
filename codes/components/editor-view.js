@@ -131,6 +131,16 @@ const STYLE = `
       background: transparent;
     }
     .surface.plain .highlight { display: none; }
+    .surface.composing .highlight { visibility: hidden; }
+    .surface.composing textarea {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+    }
+    .surface.composing textarea::selection {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+      background: rgba(75,145,220,.28);
+    }
     .surface.plain textarea {
       color: var(--one-fg);
       -webkit-text-fill-color: var(--one-fg);
@@ -195,6 +205,7 @@ export class EditorView {
   #root;
   #core;
   #textarea;
+  #surface;
   #renderer;
   #rendererId = null;
   #renderModel = null;
@@ -223,6 +234,7 @@ export class EditorView {
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
+    this.#surface = root.querySelector('.surface');
     this.#gutter = root.querySelector('.gutter');
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
@@ -321,6 +333,10 @@ export class EditorView {
 
   setLanguage(value) { this.#language.textContent = String(value ?? ''); }
   setPlaceholder(value) { this.#textarea.placeholder = String(value ?? ''); }
+  setComposing(value) {
+    this.#surface.classList.toggle('composing', Boolean(value));
+    return this;
+  }
   setTabSize(value) { this.#textarea.style.setProperty('tab-size', String(value)); }
 
   setReadOnly(readOnly, disabled) {
