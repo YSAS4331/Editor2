@@ -178,14 +178,9 @@ export class JavaScriptLexer extends Lexer {
       match: ({ prefix, completionContext }) =>
         Boolean(prefix) && 'super'.startsWith(prefix.toLowerCase()) &&
         completionContext.insideClass && completionContext.insideFunction,
-      items: ({ completionContext }) => completionContext.insideConstructor
-        ? [
-            { label: 'super()', insertText: 'super()', kind: 'snippet', detail: 'Constructor super call' },
-            { label: 'super', insertText: 'super', kind: 'keyword', detail: 'Superclass access' }
-          ]
-        : [
-            { label: 'super', insertText: 'super', kind: 'keyword', detail: 'Superclass property access' }
-          ]
+      items: () => [
+        { label: 'super', insertText: 'super', kind: 'keyword', detail: 'Superclass access' }
+      ]
     },
     {
       id: 'initializer-value',
