@@ -5,6 +5,7 @@
  * the DOM input control and the language-independent EditorCore.
  */
 import { Selection } from '../core/selection.js';
+import { debug } from '../debug.js';
 
 const STYLE = `
     :host {
@@ -233,6 +234,7 @@ export class EditorView {
   get actions() { return this.#actions; }
 
   connect() {
+    debug.log('EditorView', 'connect');
     if (!this.#unsubscribe) {
       this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
     }
@@ -241,6 +243,7 @@ export class EditorView {
 
   syncFromTextarea() {
     if (this.#syncing) return false;
+    debug.log('EditorView', 'sync-from-textarea', { length: this.#textarea.value.length });
     const value = this.#textarea.value;
     const document = this.#core.document;
     const previous = document.getText();
@@ -272,6 +275,7 @@ export class EditorView {
 
   syncSelectionFromTextarea() {
     const document = this.#core.document;
+    debug.log('EditorView', 'sync-selection', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
     const start = this.#textarea.selectionStart;
     const end = this.#textarea.selectionEnd;
     const backward = this.#textarea.selectionDirection === 'backward';
@@ -304,6 +308,7 @@ export class EditorView {
   setStatusText(value) { this.#status.textContent = String(value ?? ''); }
 
   render({ source = this.#textarea.value, language = '', tokens = null, styles = {} } = {}) {
+    debug.log('EditorView', 'render', { length: source.length, language, tokenCount: tokens?.length ?? null });
     this.setLanguage(language);
     this.renderHighlight(source, tokens, styles);
     this.renderGutter(source);
@@ -386,12 +391,14 @@ export class EditorView {
   }
 
   dispose() {
+    debug.log('EditorView', 'dispose');
     this.#unsubscribe?.();
     this.#unsubscribe = null;
   }
 
   #handleCoreChange() {
     if (this.#syncing) return;
+    debug.log('EditorView', 'core-change');
     this.syncToTextarea();
     this.#onRender();
   }
