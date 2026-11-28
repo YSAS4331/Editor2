@@ -13,7 +13,8 @@
  */
 
 import { EditorCore } from '../core/index.js';
-import { EditorView } from './editor-view.js';\nimport { lexerRegistry } from '../lexers/registry.js';
+import { EditorView } from './editor-view.js';
+import { lexerRegistry } from '../lexers/registry.js';
 
 class Editor extends HTMLElement {
   static lexers = lexerRegistry.languages;
