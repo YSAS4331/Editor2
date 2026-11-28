@@ -64,7 +64,7 @@ export class CompletionProvider {
     if (dot) {
       // Read the complete dotted receiver (a.b.c), not just its final token.
       const path = [];
-      let cursor = significant.length - (hasMemberPrefix ? 2 : 1);
+      let cursor = significant.length - (hasMemberPrefix ? 3 : 2);
       while (cursor >= 0 && memberTokenTypes.has(significant[cursor]?.type)) {
         path.unshift(significant[cursor].value);
         if (cursor < 2 || significant[cursor - 1]?.value !== '.') break;
@@ -74,7 +74,7 @@ export class CompletionProvider {
       const memberNames = [];
       const functionMembers = new Set();
       const classInfo = name => memberIndex?.classes?.find(item => item.name === name) ?? null;
-      const addClassMembers = (info, mode = 'instance', includeInherited = true) => {
+      const addClassMembers = (info, mode = 'instance', includeInherited = true, includeFields = true) => {
         const seen = new Set();
         let current = info;
         while (current && !seen.has(current.name)) {
@@ -83,7 +83,7 @@ export class CompletionProvider {
           const functions = mode === 'static' ? current.staticFunctions : current.instanceFunctions;
           memberNames.push(...(names ?? []));
           for (const name of functions ?? []) functionMembers.add(name);
-          if (mode === 'instance' && current === info) memberNames.push(...(current.instanceFields ?? []));
+          if (includeFields && mode === 'instance' && current === info) memberNames.push(...(current.instanceFields ?? []));
           if (!includeInherited) break;
           current = classInfo(current.superClass);
         }
@@ -124,11 +124,7 @@ export class CompletionProvider {
             addClassMembers(currentClass, 'instance');
           } else {
             // super resolves against the superclass prototype, not instance fields.
-            addClassMembers(classInfo(currentClass?.superClass), 'instance');
-            for (const name of currentClass?.instanceFields ?? []) {
-              const index = memberNames.indexOf(name);
-              if (index >= 0) memberNames.splice(index, 1);
-            }
+            addClassMembers(classInfo(currentClass?.superClass), 'instance', true, false);
           }
         }
       } else if (baseName) {
