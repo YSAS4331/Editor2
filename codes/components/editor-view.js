@@ -314,7 +314,7 @@ export class EditorView {
 
   syncSelectionFromTextarea() {
     const document = this.#core.document;
-    debug.log('EditorView', 'sync-selection', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
+    debug.log('IME Trace', 'core:syncSelectionFromTextarea', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, valueLength: this.#textarea.value.length });
     const start = this.#textarea.selectionStart;
     const end = this.#textarea.selectionEnd;
     const backward = this.#textarea.selectionDirection === 'backward';
@@ -334,6 +334,7 @@ export class EditorView {
   syncToTextarea() {
     const value = this.#core.document.getText();
     const selection = this.#core.selections.primary;
+    debug.log('IME Trace', 'core:syncToTextarea', { beforeStart: this.#textarea.selectionStart, beforeEnd: this.#textarea.selectionEnd, coreAnchor: selection.anchor, coreActive: selection.active, valueChanged: this.#textarea.value !== value });
     if (this.#textarea.value !== value) this.#textarea.value = value;
     const start = this.#core.document.getOffsetAt(selection.anchor);
     const end = this.#core.document.getOffsetAt(selection.active);
