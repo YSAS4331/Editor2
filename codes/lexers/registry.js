@@ -1,3 +1,5 @@
+import { debug } from '../debug.js';
+
 /**
  * LexerRegistry — resolves language IDs and aliases to Lexer classes.
  */
@@ -31,6 +33,7 @@ export class LexerRegistry {
     }
 
     this.#classes.add(LexerClass);
+    debug.log('LexerRegistry', 'registered', { name: LexerClass.name, aliases });
     return LexerClass;
   }
 
