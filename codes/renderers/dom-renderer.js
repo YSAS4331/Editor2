@@ -57,6 +57,14 @@ export class DOMRenderer extends Renderer {
     return this;
   }
 
+  setViewport({ scrollTop = 0, scrollLeft = 0 } = {}) {
+    if (this.#element) {
+      this.#element.scrollTop = scrollTop;
+      this.#element.scrollLeft = scrollLeft;
+    }
+    return this;
+  }
+
   clear() {
     if (this.#element) this.#element.replaceChildren();
     return this;
