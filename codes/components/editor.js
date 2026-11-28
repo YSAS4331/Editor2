@@ -8,8 +8,8 @@
  *   editor.insertText(text), editor.setSelectionRange(start, end)
  *   editor.textarea
  *
- * Language aliases and token styles are declared by Lexer modules.
- * The editor resolves a language and renders the returned tokens.
+ * Language aliases, token styles, and parsers are registered independently.
+ * The editor resolves language services without embedding language grammar.
  */
 
 import { EditorCore } from '../core/index.js';
@@ -29,6 +29,10 @@ class Editor extends HTMLElement {
     return lexerRegistry.register(Lexer);
   }
 
+  static registerParser(Parser) {
+    return parserRegistry.register(Parser);
+  }
+
   static async loadParsers() {
     if (!Editor.parserLoadPromise) {
       Editor.parserLoadPromise = import(Editor.parserModule).then(module => {
@@ -37,7 +41,7 @@ class Editor extends HTMLElement {
         for (const Parser of parsers) {
           if (typeof Parser === 'function' &&
               ((Array.isArray(Parser.langMap) && Parser.langMap.length) || Array.isArray(Parser.langs))) {
-            parserRegistry.register(Parser);
+            Editor.registerParser(Parser);
           }
         }
         return Editor.parsers;
