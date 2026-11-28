@@ -113,6 +113,12 @@ export class CanvasRenderer extends Renderer {
     const paddingLeft = Number.parseFloat(textStyle.paddingLeft) || 12;
     const tabSize = Math.max(1, Number.parseInt(textStyle.tabSize, 10) || 2);
     const defaultColor = hostStyle.color || '#383a42';
+    const metrics = context.measureText('Mg');
+    const glyphHeight = (metrics.actualBoundingBoxAscent || 10) +
+      (metrics.actualBoundingBoxDescent || 3);
+    const baselineOffset = (lineHeight - glyphHeight) / 2 +
+      (metrics.actualBoundingBoxAscent || 10);
+    const tabWidth = context.measureText(' '.repeat(tabSize)).width;
 
     const resolveColor = type => {
       let color = this.#model.styles[type] || defaultColor;
@@ -122,13 +128,27 @@ export class CanvasRenderer extends Renderer {
     };
 
     let x = paddingLeft - this.#scrollLeft;
-    let y = paddingTop + lineHeight - this.#scrollTop;
+    let y = paddingTop + baselineOffset - this.#scrollTop;
     const drawText = (text, color) => {
       if (!text) return;
-      const expanded = text.replace(/\t/g, ' '.repeat(tabSize));
       context.fillStyle = color;
-      context.fillText(expanded, x, y);
-      x += context.measureText(expanded).width;
+      let start = 0;
+      for (let index = 0; index < text.length; index++) {
+        if (text[index] !== '\\t') continue;
+        const segment = text.slice(start, index);
+        if (segment) {
+          context.fillText(segment, x, y);
+          x += context.measureText(segment).width;
+        }
+        const nextStop = (Math.floor((x - paddingLeft + this.#scrollLeft) / tabWidth) + 1) * tabWidth;
+        x = paddingLeft - this.#scrollLeft + nextStop;
+        start = index + 1;
+      }
+      const tail = text.slice(start);
+      if (tail) {
+        context.fillText(tail, x, y);
+        x += context.measureText(tail).width;
+      }
     };
 
     const tokens = this.#model.tokens || [{ type: 'plain', value: this.#model.source }];
