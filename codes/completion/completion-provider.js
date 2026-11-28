@@ -4,7 +4,7 @@
  * the editor UI to a particular programming language.
  */
 export class CompletionProvider {
-  static complete({ lexer = null, symbols = [], source = '', position = source.length, limit = 30, force = false } = {}) {
+  static complete({ lexer = null, symbols = [], memberIndex = null, source = '', position = source.length, limit = 30, force = false } = {}) {
     const before = source.slice(0, position);
     const match = before.match(/[$_\p{ID_Continue}]+$/u);
     const prefix = match?.[0] ?? '';
@@ -46,6 +46,47 @@ export class CompletionProvider {
     });
 
     const candidates = [];
+    const dot = significant.at(-1)?.value === '.' ? significant.at(-1) : null;
+    if (dot) {
+      const receiver = significant.at(-2);
+      let memberNames = [];
+      if (receiver?.value === 'this') {
+        const stack = [];
+        for (let i = 0; i < significant.length - 2; i++) {
+          const token = significant[i];
+          if (token.value === '{') {
+            let boundary = i - 1;
+            while (boundary >= 0 && !['{','}',';'].includes(significant[boundary].value)) boundary--;
+            const header = significant.slice(boundary + 1, i);
+            const classIndex = header.findIndex(item => item.value === 'class');
+            stack.push(classIndex >= 0 ? (header[classIndex + 1]?.value ?? null) : null);
+          } else if (token.value === '}') stack.pop();
+        }
+        const className = [...stack].reverse().find(Boolean);
+        const info = memberIndex?.classes?.find(item => item.name === className);
+        memberNames = info?.instance ?? [];
+      } else if (receiver?.type === 'identifier' || receiver?.type === 'className') {
+        const name = receiver.value;
+        const classInfo = memberIndex?.classes?.find(item => item.name === name);
+        const instanceClass = memberIndex?.instances?.[name];
+        if (classInfo) {
+          memberNames = classInfo.static;
+        } else if (instanceClass) {
+          let current = memberIndex?.classes?.find(item => item.name === instanceClass);
+          const seen = new Set();
+          while (current && !seen.has(current.name)) {
+            seen.add(current.name);
+            memberNames.push(...current.instance);
+            current = memberIndex?.classes?.find(item => item.name === current.superClass);
+          }
+        } else {
+          memberNames = memberIndex?.objects?.[name] ?? [];
+        }
+      }
+      for (const name of [...new Set(memberNames)]) {
+        candidates.push({ label: name, insertText: name, kind: 'property', detail: 'Member', _priority: -10 });
+      }
+    }
     let contextMatched = false;
     let showWithoutPrefix = false;
     for (const rule of lexer?.completionRules ?? []) {
@@ -102,7 +143,7 @@ export class CompletionProvider {
       from: position - prefix.length, to: position,
       // Automatic completion requires actual typed text. Empty-prefix
       // suggestions are reserved for an explicit Ctrl+Space request.
-      shouldShow: result.length > 0 && (Boolean(prefix) || showWithoutPrefix || force)
+      shouldShow: result.length > 0 && (Boolean(prefix) || showWithoutPrefix || force || Boolean(dot))
     });
   }
 }
