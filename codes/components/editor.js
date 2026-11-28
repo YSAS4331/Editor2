@@ -17,6 +17,7 @@ import { EditorView } from './editor-view.js';
 import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
+import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
 
 class Editor extends HTMLElement {
@@ -82,6 +83,12 @@ class Editor extends HTMLElement {
   #core;
   #view;
   #textarea;
+  #completionPopup;
+  #completionItems = [];
+  #completionIndex = 0;
+  #completionFrom = 0;
+  #completionTo = 0;
+  #completionRequestId = 0;
   #lang = 'plain';
   #placeholder = '';
   #tab = '  ';
@@ -111,6 +118,11 @@ class Editor extends HTMLElement {
       onRender: () => this.#render()
     });
     this.#textarea = this.#view.textarea;
+    this.#completionPopup = document.createElement('div');
+    this.#completionPopup.setAttribute('role', 'listbox');
+    this.#completionPopup.hidden = true;
+    this.#completionPopup.style.cssText = 'position:absolute;z-index:20;min-width:190px;max-width:320px;max-height:220px;overflow:auto;padding:4px;background:var(--one-bg,#fff);border:1px solid #c7ccd4;border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.16);font:12px/1.5 ui-monospace,monospace;';
+    this.#root.querySelector('.surface').append(this.#completionPopup);
     this.#bindEvents();
   }
 
@@ -198,6 +210,100 @@ class Editor extends HTMLElement {
   async getSymbols() {
     const result = await this.analyze();
     return result?.symbols ?? [];
+  }
+
+  async getCompletions({ position = this.selectionStart, limit = 30 } = {}) {
+    const source = this.value;
+    const before = source.slice(0, position);
+    const match = before.match(/[$_\\p{ID_Continue}]+$/u);
+    const prefix = match?.[0] ?? '';
+    const from = position - prefix.length;
+    const analysis = await this.analyze();
+    const symbols = (analysis?.symbols ?? []).filter(symbol =>
+      symbol.declaration?.start <= position
+    );
+    const items = CompletionProvider.complete({
+      lexer: this.#lexer,
+      symbols,
+      prefix,
+      limit
+    });
+    return Object.freeze({ items, prefix, from, to: position });
+  }
+
+  async #updateCompletions(force = false) {
+    if (this.#composing || this.#textarea.readOnly || this.#textarea.disabled) return;
+    const requestId = ++this.#completionRequestId;
+    const position = this.#textarea.selectionStart;
+    const result = await this.getCompletions({ position });
+    if (requestId !== this.#completionRequestId) return;
+    if (!force && !result.prefix) {
+      this.#hideCompletions();
+      return;
+    }
+    if (!result.items.length) {
+      this.#hideCompletions();
+      return;
+    }
+    this.#completionItems = result.items;
+    this.#completionIndex = 0;
+    this.#completionFrom = result.from;
+    this.#completionTo = result.to;
+    this.#completionPopup.replaceChildren();
+    for (let index = 0; index < result.items.length; index++) {
+      const item = result.items[index];
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.index = String(index);
+      button.setAttribute('role', 'option');
+      button.setAttribute('aria-selected', String(index === 0));
+      button.textContent = item.label;
+      button.title = item.detail;
+      button.style.cssText = 'display:flex;width:100%;height:auto;min-height:25px;align-items:center;justify-content:space-between;gap:14px;padding:3px 7px;border:0;border-radius:4px;background:' + (index === 0 ? 'rgba(80,120,190,.16)' : 'transparent') + ';color:inherit;text-align:left;cursor:pointer;font:inherit;';
+      const detail = document.createElement('span');
+      detail.textContent = item.kind;
+      detail.style.cssText = 'opacity:.55;font-size:10px;';
+      button.append(detail);
+      this.#completionPopup.append(button);
+    }
+    const text = this.#textarea.value.slice(0, position);
+    const lines = text.split('\n');
+    const lineHeight = Number.parseFloat(getComputedStyle(this.#textarea).lineHeight) || 22;
+    const fontSize = Number.parseFloat(getComputedStyle(this.#textarea).fontSize) || 14;
+    const charWidth = fontSize * 0.602;
+    this.#completionPopup.style.top = (9 + (lines.length - 1) * lineHeight - this.#textarea.scrollTop + lineHeight) + 'px';
+    this.#completionPopup.style.left = (12 + lines[lines.length - 1].length * charWidth - this.#textarea.scrollLeft) + 'px';
+    this.#completionPopup.hidden = false;
+  }
+
+  #hideCompletions() {
+    this.#completionRequestId++;
+    this.#completionPopup.hidden = true;
+    this.#completionItems = [];
+  }
+
+  #selectCompletion(index = this.#completionIndex) {
+    const item = this.#completionItems[index];
+    if (!item) return false;
+    this.#textarea.setRangeText(item.insertText, this.#completionFrom, this.#completionTo, 'end');
+    this.#view.syncFromTextarea();
+    this.#view.syncSelectionFromTextarea();
+    this.#render();
+    this.#emitInput('insertText');
+    this.#hideCompletions();
+    this.#textarea.focus();
+    return true;
+  }
+
+  #moveCompletionSelection(delta) {
+    if (!this.#completionItems.length) return;
+    this.#completionIndex = (this.#completionIndex + delta + this.#completionItems.length) % this.#completionItems.length;
+    [...this.#completionPopup.children].forEach((button, index) => {
+      const selected = index === this.#completionIndex;
+      button.setAttribute('aria-selected', String(selected));
+      button.style.background = selected ? 'rgba(80,120,190,.16)' : 'transparent';
+    });
+    this.#completionPopup.children[this.#completionIndex]?.scrollIntoView({ block: 'nearest' });
   }
 
   get lang() { return this.#lang; }
@@ -375,6 +481,7 @@ class Editor extends HTMLElement {
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
+      this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('change', () => this.#render());
@@ -402,11 +509,18 @@ class Editor extends HTMLElement {
       this.#view.setComposing(false);
       debug.log('Editor', 'composition:end', { length: this.#textarea.value.length });
       this.#scheduleHighlight();
+      this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('keydown', event => {
       debug.log('Editor', 'keydown', { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
       this.#handleKeydown(event);
+    });
+
+    this.#completionPopup.addEventListener('mousedown', event => event.preventDefault());
+    this.#completionPopup.addEventListener('click', event => {
+      const button = event.target.closest('button[data-index]');
+      if (button) this.#selectCompletion(Number(button.dataset.index));
     });
 
     this.#view.actions.addEventListener('click', async event => {
@@ -434,6 +548,35 @@ class Editor extends HTMLElement {
 
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
+
+    if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        this.#moveCompletionSelection(1);
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        this.#moveCompletionSelection(-1);
+        return;
+      }
+      if (event.key === 'Enter' || event.key === 'Tab') {
+        event.preventDefault();
+        this.#selectCompletion();
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.#hideCompletions();
+        return;
+      }
+    }
+
+    if ((event.ctrlKey || event.metaKey) && event.code === 'Space') {
+      event.preventDefault();
+      this.#updateCompletions(true);
+      return;
+    }
 
     if ((event.ctrlKey || event.metaKey) && !event.altKey &&
         !this.#textarea.readOnly && !this.#textarea.disabled) {
