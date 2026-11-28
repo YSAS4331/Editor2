@@ -280,6 +280,7 @@ class Editor extends HTMLElement {
     this.#syncAttributes();
     this.#loadLexer();
     this.#syncCoreFromTextarea();
+    this.#core.history.clear();
     this.#render();
   }
 
@@ -574,12 +575,11 @@ class Editor extends HTMLElement {
   #syncFromCore() {
     const value = this.#core.document.getText();
     if (this.#textarea.value !== value) {
-      const start = this.#textarea.selectionStart;
-      const end = this.#textarea.selectionEnd;
+      const selection = this.#core.selections.primary;
       this.#textarea.value = value;
-      this.#textarea.setSelectionRange(
-        Math.min(start, value.length), Math.min(end, value.length)
-      );
+      const start = this.#core.document.getOffsetAt(selection.anchor);
+      const end = this.#core.document.getOffsetAt(selection.active);
+      this.#textarea.setSelectionRange(start, end, selection.isReversed ? 'backward' : 'forward');
     }
     this.#render();
   }
@@ -647,7 +647,8 @@ class Editor extends HTMLElement {
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
 
-    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+    if ((event.ctrlKey || event.metaKey) && !event.altKey &&
+        !this.#textarea.readOnly && !this.#textarea.disabled) {
       const modifier = event.metaKey ? 'meta' : 'ctrl';
       const key = [modifier, event.shiftKey ? 'shift' : null, event.key.toLowerCase()]
         .filter(Boolean).join('+');
