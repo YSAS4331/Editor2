@@ -146,7 +146,6 @@ class Editor extends HTMLElement {
     } else if (name === 'placeholder') {
       this.#placeholder = newValue || '';
       this.#view.setPlaceholder(this.#placeholder);
-    this.#view.setRenderer(this.getAttribute('renderer') || 'dom');
     } else if (name === 'tab') {
       this.#setTab(newValue);
     } else if (name === 'readonly' || name === 'disabled') {
@@ -236,6 +235,7 @@ class Editor extends HTMLElement {
       this.#textarea.value = this.getAttribute('value') || '';
     }
     this.#view.setPlaceholder(this.#placeholder);
+    this.#view.setRenderer(this.getAttribute('renderer') || 'dom');
     this.#syncReadOnly();
     this.#view.setLanguage(this.#lang);
   }
