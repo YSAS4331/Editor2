@@ -15,14 +15,38 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { lexerRegistry } from '../lexers/registry.js';
+import { parserRegistry } from '../parsers/registry.js';
 
 class Editor extends HTMLElement {
   static lexers = lexerRegistry.languages;
   static lexerModule = '../lexers/index.js';
   static lexerLoadPromise = null;
+  static parsers = parserRegistry.languages;
+  static parserModule = '../parsers/index.js';
+  static parserLoadPromise = null;
 
   static registerLexer(Lexer) {
     return lexerRegistry.register(Lexer);
+  }
+
+  static async loadParsers() {
+    if (!Editor.parserLoadPromise) {
+      Editor.parserLoadPromise = import(Editor.parserModule).then(module => {
+        const exported = module.default ?? Object.values(module);
+        const parsers = Array.isArray(exported) ? exported : [exported];
+        for (const Parser of parsers) {
+          if (typeof Parser === 'function' &&
+              ((Array.isArray(Parser.langMap) && Parser.langMap.length) || Array.isArray(Parser.langs))) {
+            parserRegistry.register(Parser);
+          }
+        }
+        return Editor.parsers;
+      }).catch(error => {
+        Editor.parserLoadPromise = null;
+        throw error;
+      });
+    }
+    return Editor.parserLoadPromise;
   }
 
   static async loadLexers() {
@@ -54,6 +78,7 @@ class Editor extends HTMLElement {
   #placeholder = '';
   #tab = '  ';
   #lexer = null;
+  #parser = null;
   #timer = 0;
   #loadId = 0;
   #connected = false;
@@ -127,6 +152,16 @@ class Editor extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  get parser() { return this.#parser; }
+
+  async parse() {
+    await Editor.loadParsers();
+    const Parser = Editor.parsers.get(this.#lang);
+    if (!Parser) return null;
+    const source = this.value;
+    const tokens = this.#lexer ? this.#getTokens(source) ?? [] : [];
+    return Parser.parse(tokens, source, { language: this.#lang, editor: this });
+  }
 
   get lang() { return this.#lang; }
   set lang(value) {
@@ -204,26 +239,26 @@ class Editor extends HTMLElement {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
     this.#lexer = null;
-
-    if (lang === 'plain') {
-      this.#render();
-      return;
-    }
+    this.#parser = null;
 
     try {
-      await Editor.loadLexers();
+      await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
       const Lexer = Editor.lexers.get(lang);
-      if (!Lexer) throw new Error(`No Lexer registered for "${lang}"`);
-      if (typeof Lexer.tokenize !== 'function') {
+      const Parser = Editor.parsers.get(lang);
+      if (lang !== 'plain' && !Lexer) {
+        throw new Error(`No Lexer registered for "${lang}"`);
+      }
+      if (Lexer && typeof Lexer.tokenize !== 'function') {
         throw new TypeError(`Lexer "${lang}" must implement static tokenize()`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
+      this.#parser = Parser;
       this.#view.setStatusText('');
     } catch (error) {
       if (requestId !== this.#loadId || !this.#connected) return;
-      console.warn(`[Editor2] Lexer "${lang}" could not be loaded; using plain text.`, error);
-      this.#view.setStatusText(`Lexer unavailable: ${lang}`);
+      console.warn(`[Editor2] Language modules for "${lang}" could not be loaded.`, error);
+      this.#view.setStatusText(`Language support unavailable: ${lang}`);
     }
     this.#render();
   }
