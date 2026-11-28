@@ -56,7 +56,7 @@ Add the Lexer class to `codes/lexers/index.js` and include it in the exported `l
 ## Built-in Lexers
 
 - `PlainLexer`: plain text aliases
-- `JavaScriptLexer`: JavaScript-family aliases
+- `JavaScriptLexer`: JavaScript-family aliases, comments, strings, template interpolation, numeric literals, Unicode identifiers, operators, punctuation, and heuristic regular-expression literals
 - `JSONLexer`: JSON and JSONC aliases
 
-The built-in tokenizers provide basic lexical highlighting, not complete language specifications. Parser and AST support will be designed as a separate layer after the Lexer contract is stable.
+The JavaScript tokenizer is a practical lexical foundation, not yet a complete ECMAScript conformance implementation. In particular, ambiguous slash contexts and newer grammar additions may require parser-informed refinement. Parser and AST support remain a separate layer.
