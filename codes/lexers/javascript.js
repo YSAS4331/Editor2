@@ -183,6 +183,22 @@ export class JavaScriptLexer extends Lexer {
       ]
     },
     {
+      id: 'type-operand',
+      priority: 5,
+      showWithoutPrefix: true,
+      match: ({ previousWord }) => ['typeof', 'instanceof'].includes(previousWord),
+      items: ({ symbols, previousWord }) => symbols.map(symbol => ({
+        label: symbol.name,
+        insertText: symbol.name,
+        kind: symbol.kind === 'class' ? 'class' :
+          symbol.kind === 'function' ||
+          ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
+            ? 'function' : 'variable',
+        detail: previousWord === 'instanceof' && symbol.kind === 'class'
+          ? 'Class' : symbol.kind
+      }))
+    },
+    {
       id: 'initializer-value',
       priority: 5,
       match: ({ previousWord }) => ['=', 'return'].includes(previousWord),
