@@ -234,7 +234,7 @@ class Editor extends HTMLElement {
     const requestId = ++this.#completionRequestId;
     const position = this.#textarea.selectionStart;
     const result = await this.getCompletions({ position, force });
-    if (requestId !== this.#completionRequestId) return;
+    if (requestId !== this.#completionRequestId || this.#composing) return;
     if (!result.shouldShow) {
       this.#hideCompletions();
       return;
@@ -496,7 +496,7 @@ class Editor extends HTMLElement {
       this.#renderGutter();
       // IME uses arrow keys to move through its own conversion candidates.
       // Do not refresh the editor completion list for those key events.
-      if (event.isComposing || this.#composing || event.key === 'Process') return;
+      if (event.isComposing || this.#composing || event.key === 'Process' || event.keyCode === 229) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
         this.#updateCompletions();
       }
@@ -504,11 +504,15 @@ class Editor extends HTMLElement {
     this.#textarea.addEventListener('select', () => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      this.#updateCompletions();
+      if (!this.#composing) this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('compositionstart', () => {
       this.#composing = true;
+      // Invalidate pending async completion requests and hide the popup:
+      // IME owns navigation keys until composition has fully ended.
+      this.#completionRequestId++;
+      this.#hideCompletions();
       this.#view.setComposing(true);
       debug.log('Editor', 'composition:start');
     });
