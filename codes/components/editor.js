@@ -607,8 +607,7 @@ class Editor extends HTMLElement {
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return false;
     const tokens = this.#getTokens(source) ?? [];
     const tokenAtCursor = tokens.find(token =>
-      token.start < start && start < token.end ||
-      start > 0 && token.start <= start - 1 && start - 1 < token.end
+      token.start < start && start < token.end
     );
 
     for (const rule of rules) {
