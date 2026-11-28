@@ -616,13 +616,8 @@ class Editor extends HTMLElement {
         typeof rule.open === 'function' ? rule.open({ source, start, end, event, tokens, lexer: this.#lexer }) : null;
       if (open !== event.key) continue;
 
-      if (rule.notIn?.includes(tokenAtCursor?.type)) continue;
-      if (typeof rule.when === 'function' &&
-          !rule.when({ source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer })) continue;
-
-      const close = typeof rule.close === 'function'
-        ? rule.close({ source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer })
-        : rule.close;
+      const context = { source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer };
+      const close = typeof rule.close === 'function' ? rule.close(context) : rule.close;
       if (typeof close !== 'string' || !close) continue;
 
       if (start === end && rule.skipIfNext && source.startsWith(close, start)) {
@@ -631,6 +626,9 @@ class Editor extends HTMLElement {
         this.#view.syncSelectionFromTextarea();
         return true;
       }
+
+      if (rule.notIn?.includes(tokenAtCursor?.type)) continue;
+      if (typeof rule.when === 'function' && !rule.when(context)) continue;
 
       event.preventDefault();
       const selected = source.slice(start, end);
