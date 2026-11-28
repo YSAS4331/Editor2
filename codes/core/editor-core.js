@@ -29,6 +29,7 @@ export class EditorCore {
   #commands;
   #keybindings;
   #configuration;
+  #ownsConfiguration = false;
   #scheduler;
   #cancellation = new Set();
 
@@ -46,18 +47,20 @@ export class EditorCore {
     }
 
     this.#history = new History(this.#document, { limit: historyLimit });
-    this.#selections = new SelectionManager(selections);
+    this.#selections = new SelectionManager(selections, { document: this.#document });
     this.#markers = new MarkerManager();
     this.#decorations = new DecorationManager();
     this.#commands = new Commands();
     this.#keybindings = new Keybindings();
-    this.#configuration = configuration instanceof Configuration
-      ? configuration
-      : new Configuration(configuration);
+    this.#ownsConfiguration = !(configuration instanceof Configuration);
+    this.#configuration = this.#ownsConfiguration
+      ? new Configuration(configuration)
+      : configuration;
     this.#scheduler = new Scheduler();
 
     this.#unsubscribers.push(this.#document.on('change', event => {
       const map = PositionMap.fromEvent(event);
+      this.#selections.mapOffsets(map);
       if (this.#markers.size) this.#markers.map(map);
       if (this.#decorations.size) this.#decorations.map(map);
       this.#events.emit('change', { ...event, positionMap: map, core: this });
@@ -142,7 +145,7 @@ export class EditorCore {
     this.#decorations.dispose();
     this.#commands.dispose();
     this.#keybindings.dispose();
-    this.#configuration.dispose();
+    if (this.#ownsConfiguration) this.#configuration.dispose();
     this.#scheduler.dispose();
     this.#events.dispose();
   }
