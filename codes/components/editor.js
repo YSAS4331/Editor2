@@ -736,11 +736,11 @@ class Editor extends HTMLElement {
       const increase = getAdjustment('increase', beforeLine);
       const decrease = getAdjustment('decrease', afterLine);
       const baseLevel = Math.max(0, Math.floor(leading.length / unit.length));
-      const outerLevel = Math.max(0, baseLevel - decrease);
+      const betweenPair = increase > 0 && decrease > 0;
+      const outerLevel = betweenPair ? baseLevel : Math.max(0, baseLevel - decrease);
       const innerLevel = Math.max(0, outerLevel + increase);
       const outerIndent = unit.repeat(outerLevel);
       const innerIndent = unit.repeat(innerLevel);
-      const betweenPair = increase > 0 && decrease > 0 && !beforeLine.trimEnd().endsWith('//');
       const insert = betweenPair
         ? '\n' + innerIndent + '\n' + outerIndent
         : '\n' + unit.repeat(Math.max(0, baseLevel + increase - decrease));
