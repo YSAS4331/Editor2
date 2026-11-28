@@ -335,7 +335,7 @@ export class EditorView {
     }
 
     this.#highlight.replaceChildren(fragment);
-    if (source.endsWith('\\n')) this.#highlight.append(' ');
+    if (source.endsWith('\n')) this.#highlight.append(' ');
     this.syncScroll();
     return this;
   }
