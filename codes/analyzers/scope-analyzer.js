@@ -263,15 +263,22 @@ export class ScopeAnalyzer {
         const name = node.id?.name;
         if (name) {
           const instance = new Set(), statics = new Set();
+          const instanceFunctions = new Set(), staticFunctions = new Set();
           for (const member of node.body?.body ?? []) {
             const key = memberName(member.key);
             const target = member.static ? statics : instance;
+            const functions = member.static ? staticFunctions : instanceFunctions;
             if (key) target.add(key);
+            if (key && (member.body || member.value?.type === 'FunctionExpression' ||
+                member.value?.type === 'ArrowFunctionExpression' || /Method/.test(member.type ?? ''))) {
+              functions.add(key);
+            }
             if (!member.static && member.body) collectThisMembers(member.body, instance);
           }
           classes.set(name, {
             name, superClass: node.superClass?.name ?? null,
-            instance: [...instance], static: [...statics]
+            instance: [...instance], static: [...statics],
+            instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions]
           });
         }
       }
@@ -286,13 +293,19 @@ export class ScopeAnalyzer {
         } else if (node.init.type === 'ClassExpression') {
           const className = node.init.id?.name ?? name;
           const instance = new Set(), statics = new Set();
+          const instanceFunctions = new Set(), staticFunctions = new Set();
           for (const member of node.init.body?.body ?? []) {
             const key = memberName(member.key);
             (member.static ? statics : instance).add(key);
+            if (key && (member.body || member.value?.type === 'FunctionExpression' ||
+                member.value?.type === 'ArrowFunctionExpression' || /Method/.test(member.type ?? ''))) {
+              (member.static ? staticFunctions : instanceFunctions).add(key);
+            }
             if (!member.static && member.body) collectThisMembers(member.body, instance);
           }
           classes.set(className, { name: className, superClass: node.init.superClass?.name ?? null,
-            instance: [...instance].filter(Boolean), static: [...statics].filter(Boolean) });
+            instance: [...instance].filter(Boolean), static: [...statics].filter(Boolean),
+            instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions] });
           instances.set(name, className);
         }
       }
@@ -305,7 +318,9 @@ export class ScopeAnalyzer {
     indexNode(ast);
     const memberIndex = Object.freeze({
       classes: Object.freeze([...classes.values()].map(item => Object.freeze({
-        ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static)
+        ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static),
+        instanceFunctions: Object.freeze(item.instanceFunctions ?? []),
+        staticFunctions: Object.freeze(item.staticFunctions ?? [])
       }))),
       instances: Object.freeze(Object.fromEntries(instances)),
       objects: Object.freeze(Object.fromEntries(objects))
