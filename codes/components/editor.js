@@ -714,9 +714,10 @@ class Editor extends HTMLElement {
         let result = null;
         if (rule.type === 'string') {
           const marker = side === 'increase' ? rule.open : rule.close;
-          if (typeof marker === 'string' && text.trimEnd().endsWith(marker)) {
-            result = { amount: rule.indent ?? 1 };
-          }
+          const matches = typeof marker === 'string' && (side === 'increase'
+            ? text.trimEnd().endsWith(marker)
+            : text.trimStart().startsWith(marker));
+          if (matches) result = { amount: rule.indent ?? 1 };
         } else if (rule.type === 'function' && typeof rule.match === 'function') {
           result = rule.match({ ...context, side });
         }
