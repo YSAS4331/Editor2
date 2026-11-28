@@ -557,10 +557,26 @@ class Editor extends HTMLElement {
     if (this.#syncingCore) return;
     const value = this.#textarea.value;
     const document = this.#core.document;
-    if (document.getText() !== value) {
+    const previous = document.getText();
+    if (previous !== value) {
+      let start = 0;
+      const limit = Math.min(previous.length, value.length);
+      while (start < limit && previous.charCodeAt(start) === value.charCodeAt(start)) start++;
+
+      let previousEnd = previous.length;
+      let nextEnd = value.length;
+      while (previousEnd > start && nextEnd > start &&
+          previous.charCodeAt(previousEnd - 1) === value.charCodeAt(nextEnd - 1)) {
+        previousEnd--;
+        nextEnd--;
+      }
+
       this.#syncingCore = true;
-      try { document.replace([0, document.length], value); }
-      finally { this.#syncingCore = false; }
+      try {
+        document.replace([start, previousEnd], value.slice(start, nextEnd));
+      } finally {
+        this.#syncingCore = false;
+      }
     }
     this.#syncSelectionToCore();
   }
