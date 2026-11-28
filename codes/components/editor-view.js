@@ -24,11 +24,19 @@ export class EditorView {
     this.#core = core;
     this.#textarea = textarea;
     this.#onRender = onRender;
-    this.#unsubscribe = core.on('change', () => this.#handleCoreChange());
+    this.connect();
   }
 
   get core() { return this.#core; }
   get textarea() { return this.#textarea; }
+
+  /** Starts listening for Core document changes. Safe to call repeatedly. */
+  connect() {
+    if (!this.#unsubscribe) {
+      this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
+    }
+    return this;
+  }
 
   /**
    * Imports text and selection from the textarea into Core.
@@ -70,8 +78,11 @@ export class EditorView {
   /** Imports the textarea's current anchor/active selection into Core. */
   syncSelectionFromTextarea() {
     const document = this.#core.document;
-    const anchor = document.getPositionAt(this.#textarea.selectionStart);
-    const active = document.getPositionAt(this.#textarea.selectionEnd);
+    const start = this.#textarea.selectionStart;
+    const end = this.#textarea.selectionEnd;
+    const backward = this.#textarea.selectionDirection === 'backward';
+    const anchor = document.getPositionAt(backward ? end : start);
+    const active = document.getPositionAt(backward ? start : end);
     this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
   }
 
