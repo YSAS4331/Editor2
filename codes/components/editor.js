@@ -374,9 +374,14 @@ class Editor extends HTMLElement {
 
     this.#textarea.addEventListener('compositionstart', () => {
       this.#composing = true;
+      this.#view.setComposing(true);
+      debug.log('Editor', 'composition:start');
     });
     this.#textarea.addEventListener('compositionend', () => {
       this.#composing = false;
+      this.#view.syncFromTextarea();
+      this.#view.setComposing(false);
+      debug.log('Editor', 'composition:end', { length: this.#textarea.value.length });
       this.#scheduleHighlight();
     });
 
