@@ -107,3 +107,33 @@ Returning `null` means the rule does not apply. The context includes `before`,
 Rules may also define `notIn` token types and a `when(context)` predicate.
 The Editor handles selection wrapping, caret placement, skipping existing closers,
 and paired deletion for static string rules.
+
+
+## Indentation configuration
+
+The `editor.indent` configuration controls Enter, Tab, Shift+Tab, and Backspace
+indentation behavior.
+
+```js
+indent: {
+  enabled: true,
+  tabSize: 2,
+  insertSpaces: true,
+  rules: [
+    { type: 'string', open: '{', close: '}', indent: 1 },
+    {
+      type: 'function',
+      match: ({ action, before, after, cursor, source, side }) => {
+        // Return { amount: 1 } when this context changes indentation.
+        return null;
+      }
+    }
+  ]
+}
+```
+
+String rules increase indentation after `open` and decrease it before `close`.
+Function rules receive the current edit context plus `side` (`increase` or
+`decrease`) and may return a number or `{ amount }`. The Editor applies the
+rules for Enter, handles paired-line indentation, and supports Tab/Shift+Tab
+and Backspace indentation editing.
