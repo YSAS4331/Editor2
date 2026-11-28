@@ -46,7 +46,7 @@ export class JavaScriptParser extends Parser {
       const open=expect('{'), body=[];
       while(cur() && val()!=='}') { const before=i; body.push(statement()); if(i===before) take(); }
       const close=expect('}','ブロックが閉じられていません。');
-      return node('BlockStatement',open?.start ?? start(previous),close?.end ?? previous?.end ?? start(previous),{body,body});
+      return node('BlockStatement',open?.start ?? start(previous),close?.end ?? previous?.end ?? start(previous),{body});
     };
     const binding = () => {
       if(val()==='{') {
