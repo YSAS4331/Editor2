@@ -308,17 +308,22 @@ export class JavaScriptParser extends Parser {
             const a=assignment();
             properties.push(node('SpreadElement',s,a.end,{argument:a}));
           } else {
-            const key=primary();
+            let async=false, generator=false, kind='init', computed=false;
+            if(val()==='async' && val(1)!==':' && val(1)!==',' && val(1)!=='}' && val(1)!=='(') { take(); async=true; }
+            if(eat('*')) generator=true;
+            if((val()==='get'||val()==='set') && val(1)!==':' && val(1)!==',' && val(1)!=='}' && val(1)!=='(') kind=take().value;
+            let key;
+            if(eat('[')) { const expressionKey=expression(); const close=expect(']'); key=node('ComputedPropertyName',expressionKey.start,close?.end ?? expressionKey.end,{expression:expressionKey}); computed=true; }
+            else key=primary();
             let valueNode=key, shorthand=true, method=false;
             if(eat(':')) { valueNode=assignment(); shorthand=false; }
             else if(val()==='(') {
               const params=parameters();
               const methodBody=block();
-              valueNode=node('FunctionExpression',key.start,methodBody.end,{id:null,params,body:methodBody,async:false,generator:false});
-              shorthand=false;
-              method=true;
-            }
-            properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand,method,kind:'init',computed:false}));
+              valueNode=node('FunctionExpression',key.start,methodBody.end,{id:null,params,body:methodBody,async,generator,expression:false});
+              shorthand=false; method=true;
+            } else if(async || generator || kind!=='init') report('メソッド定義が必要です。',cur());
+            properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand,method,kind,computed}));
           }
           if(!eat(','))break;
         }
