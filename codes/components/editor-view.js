@@ -224,6 +224,7 @@ export class EditorView {
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
     this.#actions = root.querySelector('.actions');
+    this.#textarea.addEventListener('scroll', () => this.syncScroll());
 
     this.connect();
   }
