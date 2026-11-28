@@ -1,49 +1,75 @@
 /**
- * CompletionProvider — language-agnostic completion candidate builder.
- *
- * Language lexers may expose static keywords/contextualKeywords arrays.
- * Semantic symbols are supplied by the analyzer and remain language-owned.
+ * CompletionProvider — context-aware, language-agnostic completion.
+ * Lexers can describe grammar-aware completion rules without coupling
+ * the editor UI to a particular programming language.
  */
 export class CompletionProvider {
-  static complete({ lexer = null, symbols = [], prefix = '', limit = 30 } = {}) {
-    const query = String(prefix ?? '');
-    const normalized = query.toLocaleLowerCase();
-    const items = new Map();
+  static complete({ lexer = null, symbols = [], source = '', position = source.length, limit = 30, force = false } = {}) {
+    const before = source.slice(0, position);
+    const match = before.match(/[$_\p{ID_Continue}]+$/u);
+    const prefix = match?.[0] ?? '';
+    const tokens = lexer?.tokenize?.(source) ?? [];
+    const significant = tokens.filter(token =>
+      token.type !== 'plain' && token.type !== 'comment' && token.end <= position
+    );
+    const previous = significant.at(-1) ?? null;
+    const context = Object.freeze({
+      source, before, position, prefix, tokens, significant, previous,
+      previousWord: previous?.value ?? '',
+      linePrefix: before.slice(before.lastIndexOf('\n') + 1),
+      symbols
+    });
 
-    const add = item => {
-      if (!item?.label || !item.insertText) return;
-      if (!item.label.toLocaleLowerCase().startsWith(normalized)) return;
-      if (item.label === query) return;
-      if (!items.has(item.label)) items.set(item.label, Object.freeze(item));
-    };
+    const candidates = [];
+    let contextMatched = false;
+    for (const rule of lexer?.completionRules ?? []) {
+      if (typeof rule.match !== 'function' || !rule.match(context)) continue;
+      contextMatched = true;
+      const values = typeof rule.items === 'function' ? rule.items(context) : rule.items;
+      for (const item of values ?? []) candidates.push({ ...item, _priority: rule.priority ?? 0 });
+    }
 
-    for (const keyword of lexer?.keywords ?? []) {
-      add({ label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword' });
-    }
-    for (const keyword of lexer?.contextualKeywords ?? []) {
-      add({ label: keyword, insertText: keyword, kind: 'keyword', detail: 'Contextual keyword' });
-    }
-    for (const literal of lexer?.literals ?? []) {
-      add({ label: literal, insertText: literal, kind: 'constant', detail: 'Literal' });
-    }
-    for (const symbol of symbols) {
-      if (!symbol?.name) continue;
-      const kind = symbol.kind === 'function' ? 'function' :
-        symbol.kind === 'class' ? 'class' :
-        symbol.kind === 'param' ? 'parameter' : 'variable';
-      add({
-        label: symbol.name,
-        insertText: symbol.name,
-        kind,
-        detail: symbol.kind
+    if (prefix || force) {
+      for (const keyword of lexer?.keywords ?? []) candidates.push({
+        label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
       });
+      for (const keyword of lexer?.contextualKeywords ?? []) candidates.push({
+        label: keyword, insertText: keyword, kind: 'keyword', detail: 'Contextual keyword', _priority: 35
+      });
+      for (const literal of lexer?.literals ?? []) candidates.push({
+        label: literal, insertText: literal, kind: 'constant', detail: 'Literal', _priority: 20
+      });
+      for (const symbol of symbols) {
+        if (!symbol?.name) continue;
+        candidates.push({
+          label: symbol.name, insertText: symbol.name,
+          kind: symbol.kind === 'function' ? 'function' : symbol.kind === 'class' ? 'class' : symbol.kind === 'param' ? 'parameter' : 'variable',
+          detail: symbol.kind, _priority: 10
+        });
+      }
     }
 
-    const rank = { variable: 0, parameter: 0, function: 1, class: 2, keyword: 3 };
-    return Object.freeze([...items.values()]
-      .sort((a, b) => (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9) || a.label.localeCompare(b.label))
-      .slice(0, Math.max(1, limit)));
+    const items = new Map();
+    for (const item of candidates) {
+      if (!item?.label || !item.insertText) continue;
+      if (prefix && !item.label.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())) continue;
+      if (item.label === prefix) continue;
+      const old = items.get(item.label);
+      if (!old || item._priority < old._priority) items.set(item.label, Object.freeze({
+        label: item.label, insertText: item.insertText,
+        kind: item.kind ?? 'text', detail: item.detail ?? ''
+      }));
+    }
+    const rank = { variable: 0, parameter: 0, function: 1, class: 2, snippet: 3, keyword: 4, constant: 5 };
+    const result = [...items.values()].sort((a,b) =>
+      (rank[a.kind] ?? 9) - (rank[b.kind] ?? 9) || a.label.localeCompare(b.label)
+    ).slice(0, Math.max(1, limit));
+
+    return Object.freeze({
+      items: Object.freeze(result), prefix,
+      from: position - prefix.length, to: position,
+      shouldShow: result.length > 0 && (Boolean(prefix) || contextMatched || force)
+    });
   }
 }
-
 export default CompletionProvider;
