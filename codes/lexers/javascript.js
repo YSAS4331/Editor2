@@ -53,6 +53,44 @@ const isHex = c => !!c && /[0-9a-f]/i.test(c);
 const isBinary = c => c === '0' || c === '1';
 const isOctal = c => c >= '0' && c <= '7';
 const isWordPart = c => !!c && /[$\w]/u.test(c);
+const CONTROL_HEADERS = new Set(['if', 'for', 'while', 'switch', 'catch', 'with']);
+function getJavaScriptCompletionContext(significant) {
+  const stack = [];
+  for (let i = 0; i < significant.length; i++) {
+    const token = significant[i];
+    if (token.value === '{') {
+      let boundary = i - 1;
+      while (boundary >= 0 && !['{', '}', ';'].includes(significant[boundary].value)) boundary--;
+      const header = significant.slice(boundary + 1, i);
+      const values = header.map(item => item.value);
+      let kind = 'block';
+      if (values.includes('class')) {
+        kind = 'class';
+      } else if (values.includes('=>') || values.includes('function')) {
+        kind = 'function';
+      } else {
+        const closeParen = values.lastIndexOf(')');
+        const openParen = values.lastIndexOf('(');
+        const methodName = openParen > 0 ? values[openParen - 1] : null;
+        if (closeParen >= 0 && openParen >= 0 && closeParen > openParen &&
+            methodName && !CONTROL_HEADERS.has(methodName)) {
+          kind = methodName === 'constructor' ? 'constructor' : 'function';
+        }
+      }
+      stack.push(kind);
+    } else if (token.value === '}') {
+      stack.pop();
+    }
+  }
+  const nearestFunction = [...stack].reverse().find(kind =>
+    kind === 'function' || kind === 'constructor'
+  );
+  return Object.freeze({
+    insideClass: stack.includes('class'),
+    insideFunction: !!nearestFunction,
+    insideConstructor: nearestFunction === 'constructor'
+  });
+}
 
 function regexMayStart(previous) {
   if (!previous) return true;
