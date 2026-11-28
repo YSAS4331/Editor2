@@ -1,3 +1,5 @@
+import { debug } from '../debug.js';
+
 /**
  * ParserRegistry — resolves language IDs and aliases to Parser classes.
  */
@@ -29,6 +31,7 @@ export class ParserRegistry {
     }
     for (const id of ids) this.#languages.set(id, ParserClass);
     this.#classes.add(ParserClass);
+    debug.log('ParserRegistry', 'registered', { name: ParserClass.name, aliases: ids });
     return ParserClass;
   }
 
