@@ -161,6 +161,9 @@ export class CompletionProvider {
       for (const literal of lexer?.literals ?? []) candidates.push({
         label: literal, insertText: literal, kind: 'constant', detail: 'Literal', _priority: 20
       });
+      for (const name of lexer?.globals ?? []) candidates.push({
+        label: name, insertText: name, kind: 'variable', detail: 'JavaScript global', _priority: 15
+      });
       for (const symbol of visibleSymbols) {
         if (!symbol?.name) continue;
         candidates.push({
