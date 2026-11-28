@@ -76,7 +76,11 @@ export class Document {
     const lineEnd = position.line + 1 < this.lineCount
       ? this.#rope.getLineStart(position.line + 1) - 1
       : this.length;
-    const lineLength = lineEnd - lineStart;
+    let contentEnd = lineEnd;
+    if (lineEnd < this.length && this.#rope.getText(lineEnd - 1, lineEnd) === '\\r') {
+      contentEnd--;
+    }
+    const lineLength = contentEnd - lineStart;
 
     if (position.character > lineLength) {
       throw new RangeError('Character index is out of range');
@@ -109,7 +113,8 @@ export class Document {
     }).sort((a, b) => b.start - a.start || b.end - a.end);
 
     for (let i = 1; i < normalized.length; i++) {
-      if (normalized[i - 1].start < normalized[i].end) {
+      if (normalized[i - 1].start < normalized[i].end ||
+          normalized[i - 1].start === normalized[i].start) {
         throw new RangeError('Edits must not overlap');
       }
     }
