@@ -145,7 +145,7 @@ export class JavaScriptLexer extends Lexer {
         return braceStack.at(-1) === true;
       },
       items: () => [
-        { label: 'constructor()', insertText: 'constructor() {\n  \n}', kind: 'snippet', detail: 'Class constructor' }
+        { label: 'constructor', insertText: 'constructor', kind: 'keyword', detail: 'Class constructor' }
       ]
     },
     {
