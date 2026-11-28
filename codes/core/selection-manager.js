@@ -53,8 +53,14 @@ export class SelectionManager {
     }
 
     const next = this.#value.map(selection => {
-      const anchor = positionMap.mapOffset(documentBefore.getOffsetAt(selection.anchor), -1);
-      const active = positionMap.mapOffset(documentBefore.getOffsetAt(selection.active), 1);
+      const anchorAssociation = selection.isEmpty ? 1 : (selection.isReversed ? 1 : -1);
+      const activeAssociation = selection.isEmpty ? 1 : (selection.isReversed ? -1 : 1);
+      const anchor = positionMap.mapOffset(
+        documentBefore.getOffsetAt(selection.anchor), anchorAssociation
+      );
+      const active = positionMap.mapOffset(
+        documentBefore.getOffsetAt(selection.active), activeAssociation
+      );
       return new Selection(
         documentAfter.getPositionAt(Math.min(anchor, documentAfter.length)),
         documentAfter.getPositionAt(Math.min(active, documentAfter.length))
