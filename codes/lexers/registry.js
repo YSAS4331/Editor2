@@ -13,7 +13,9 @@ export class LexerRegistry {
       throw new TypeError('A Lexer class must implement static tokenize()');
     }
 
-    const aliases = LexerClass.langMap ?? LexerClass.langs;
+    const aliases = Array.isArray(LexerClass.langMap) && LexerClass.langMap.length
+      ? LexerClass.langMap
+      : LexerClass.langs;
     if (!Array.isArray(aliases) || aliases.length === 0) {
       throw new TypeError('A Lexer class must declare static langMap');
     }
