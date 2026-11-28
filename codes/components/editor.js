@@ -622,6 +622,20 @@ class Editor extends HTMLElement {
 
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return false;
 
+    // Typing an existing closing character skips over it for every paired rule.
+    if (start === end) {
+      const skipRule = rules.find(rule => {
+        if (typeof rule.close !== 'string' || rule.close !== event.key) return false;
+        return (rule.skipIfNext ?? true) && source.startsWith(rule.close, start);
+      });
+      if (skipRule) {
+        event.preventDefault();
+        textarea.setSelectionRange(start + skipRule.close.length, start + skipRule.close.length);
+        this.#view.syncSelectionFromTextarea();
+        return true;
+      }
+    }
+
     for (const rule of rules) {
       let result = null;
       if (rule.type === 'string') {
