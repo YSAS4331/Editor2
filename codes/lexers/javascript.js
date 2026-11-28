@@ -68,7 +68,7 @@ export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
-  static literals = Object.freeze([...LITERALS]);
+  static literals = Object.freeze([...LITERALS]);\n  static getCompletionContext(significant) {\n    return getJavaScriptCompletionContext(significant);\n  }
   static completionRules = Object.freeze([
     {
       id: 'declaration-binding',
@@ -124,26 +124,9 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'class-constructor',
       priority: 0,
-      match: ({ prefix, significant, position }) => {
-        if (!prefix || !'constructor'.startsWith(prefix.toLowerCase())) return false;
-        const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
-        const braceStack = [];
-        for (let i = 0; i < beforePrefix.length; i++) {
-          const token = beforePrefix[i];
-          if (token.value === '{') {
-            let boundary = i - 1;
-            while (boundary >= 0 && !['{', '}', ';'].includes(beforePrefix[boundary].value)) boundary--;
-            const header = beforePrefix.slice(boundary + 1, i);
-            const classIndex = header.findIndex(item => item.value === 'class');
-            const hasClassName = classIndex >= 0 &&
-              ['identifier', 'className'].includes(header[classIndex + 1]?.type);
-            braceStack.push(hasClassName);
-          } else if (token.value === '}') {
-            braceStack.pop();
-          }
-        }
-        return braceStack.at(-1) === true;
-      },
+      match: ({ prefix, completionContext }) =>
+        Boolean(prefix) && 'constructor'.startsWith(prefix.toLowerCase()) &&
+        completionContext.insideClass && !completionContext.insideFunction,
       items: () => [
         { label: 'constructor', insertText: 'constructor', kind: 'keyword', detail: 'Class constructor' }
       ]
@@ -173,8 +156,8 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'statement-keywords',
       priority: 20,
-      match: ({ previousWord }) =>
-        [';', '{', '}', ':'].includes(previousWord),
+      match: ({ previousWord, completionContext }) =>
+        completionContext.insideFunction && [';', '{', '}', ':'].includes(previousWord),
       items: () => [
         ...['const', 'let', 'var', 'function', 'class', 'if', 'for', 'while', 'return', 'import', 'export', 'async'].map(value => ({
           label: value, insertText: value, kind: 'keyword', detail: 'Statement'
