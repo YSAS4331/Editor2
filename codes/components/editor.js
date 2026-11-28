@@ -74,7 +74,7 @@ class Editor extends HTMLElement {
   }
 
   static get observedAttributes() {
-    return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled'];
+    return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
   }
 
   #root;
@@ -140,9 +140,13 @@ class Editor extends HTMLElement {
       this.#loadLexer();
     } else if (name === 'value' && newValue !== this.value) {
       this.value = newValue || '';
+    } else if (name === 'renderer') {
+      this.#view.setRenderer(newValue || 'dom');
+      this.#render();
     } else if (name === 'placeholder') {
       this.#placeholder = newValue || '';
       this.#view.setPlaceholder(this.#placeholder);
+    this.#view.setRenderer(this.getAttribute('renderer') || 'dom');
     } else if (name === 'tab') {
       this.#setTab(newValue);
     } else if (name === 'readonly' || name === 'disabled') {
@@ -161,6 +165,8 @@ class Editor extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  get renderer() { return this.#view.rendererId; }
+  set renderer(value) { this.setAttribute('renderer', String(value || 'dom')); }
   get parser() { return this.#parser; }
 
   async parse() {
