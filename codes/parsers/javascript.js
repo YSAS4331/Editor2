@@ -263,12 +263,24 @@ export class JavaScriptParser extends Parser {
         if(t.value==='yield' && (val()===';'||val()==='}'||!cur()||lineBreakBeforeCurrent()))
           return node('YieldExpression',t.start,t.end,{argument:null,delegate:false});
         const delegate=t.value==='yield' && !!eat('*');
-        const argument=prefix(allowIn);
+        const argument=t.value==='yield' ? assignment(allowIn) : prefix(allowIn);
         if(t.value==='yield') return node('YieldExpression',t.start,argument.end,{argument,delegate});
         const type=t.value==='await'?'AwaitExpression':t.value==='++'||t.value==='--'?'UpdateExpression':'UnaryExpression';
         return node(type,t.start,argument.end,{operator:t.value,argument,prefix:true});
       }
       if(t.value==='async' && val(1)==='function') return functionNode(false,true);
+      if(t.value==='async' && val(1)==='(') {
+        let depth=0, close=-1;
+        for(let j=i+1;j<input.length;j++) {
+          if(input[j].value==='(') depth++;
+          else if(input[j].value===')' && --depth===0) { close=j; break; }
+        }
+        if(close>=0 && input[close+1]?.value==='=>') {
+          const asyncToken=take(), params=parameters(); expect('=>');
+          const body=val()==='{'?block():assignment();
+          return node('ArrowFunctionExpression',asyncToken.start,body.end,{params,body,async:true,expression:body.type!=='BlockStatement'});
+        }
+      }
       if(t.value==='async' && isId(cur(1)) && val(2)==='=>') {
         const asyncToken=take(), parameter=id(); take();
         const body=val()==='{'?block():assignment();
