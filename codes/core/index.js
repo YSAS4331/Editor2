@@ -12,3 +12,5 @@ export { PositionMap } from './position-map.js';
 export { SelectionSet } from './selection-set.js';
 export { Decoration } from './decoration.js';
 export { DecorationSet } from './decoration-set.js';
+export { Marker } from './marker.js';
+export { MarkerSet } from './marker-set.js';
