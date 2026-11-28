@@ -1,3 +1,5 @@
+import { debug } from '../debug.js';
+
 /**
  * Lightweight, UI-independent event emitter for Core and extension modules.
  *
@@ -24,6 +26,7 @@ export class Events {
     }
 
     listeners.add(listener);
+    debug.log('Events', 'subscribe', { type: String(type), listeners: listeners.size });
     return () => this.off(type, listener);
   }
 
@@ -59,6 +62,7 @@ export class Events {
 
   emit(type, payload) {
     this.#assertActive();
+    debug.log('Events', 'emit', { type: String(type), payload });
 
     const listeners = this.#listeners.get(type);
     let count = 0;
@@ -99,6 +103,7 @@ export class Events {
 
   dispose() {
     if (this.#disposed) return;
+    debug.log('Events', 'dispose');
     this.clear();
     this.#disposed = true;
   }
