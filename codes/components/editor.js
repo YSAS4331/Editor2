@@ -494,6 +494,9 @@ class Editor extends HTMLElement {
     this.#textarea.addEventListener('keyup', event => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
+      // IME uses arrow keys to move through its own conversion candidates.
+      // Do not refresh the editor completion list for those key events.
+      if (event.isComposing || this.#composing || event.key === 'Process') return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
         this.#updateCompletions();
       }
