@@ -190,7 +190,19 @@ export class JavaScriptParser extends Parser {
       if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){take();const argument=prefix(allowIn);return node(t.value==='await'?'AwaitExpression':'UnaryExpression',t.start,argument.end,{operator:t.value,argument,prefix:true});}
       if(t.value==='function')return functionNode(false);
       if(t.value==='class')return classNode(false);
-      if(t.value==='new'){take();const callee=postfix(primary());return node('NewExpression',t.start,callee.end,{callee,arguments:[]});}
+      if(t.value==='new'){
+        take();
+        let callee=primary();
+        while(cur()) {
+          if(eat('.')) { const property=id(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false}); continue; }
+          if(eat('?.')) { const property=id(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false,optional:true}); continue; }
+          if(eat('[')) { const property=expression(); const close=expect(']'); callee=node('MemberExpression',callee.start,close?.end ?? property.end,{object:callee,property,computed:true}); continue; }
+          break;
+        }
+        const args=[];
+        if(eat('(')) { while(cur()&&val()!==')') { args.push(assignment()); if(!eat(',')) break; } const close=expect(')'); return node('NewExpression',t.start,close?.end ?? previous?.end ?? callee.end,{callee,arguments:args}); }
+        return node('NewExpression',t.start,callee.end,{callee,arguments:args});
+      }
       if(t.value==='this'||t.value==='super'){take();return node(t.value==='this'?'ThisExpression':'Super',t.start,t.end);}
       return primary();
     };
@@ -198,13 +210,61 @@ export class JavaScriptParser extends Parser {
       const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
       if(['number','string','boolean','null','regex'].includes(t.type)){
         take();const kind={number:'NumericLiteral',string:'StringLiteral',boolean:'BooleanLiteral',null:'NullLiteral',regex:'RegExpLiteral'}[t.type];
-        return node(kind,t.start,t.end,{value:t.type==='string'?t.value.slice(1,-1):t.type==='null'?null:t.type==='boolean'?t.value==='true':t.value,raw:t.value});
+        return node(kind,t.start,t.end,{value:t.type==='string'?t.value.slice(1,-1):t.type==='null'?null:t.type==='boolean'?t.value==='true':t.type==='number'?Number(t.value.replaceAll('_','')):t.value,raw:t.value});
       }
-      if(t.type==='template'){take();return node('TemplateLiteral',t.start,t.end,{quasis:[node('TemplateElement',t.start,t.end,{value:t.value})],expressions:[]});}
+      if(t.type==='template'){
+        const first=take(), quasis=[], expressions=[];
+        let current=first, end=first.end, head=true;
+        while(current) {
+          const hasExpression=val()==='${';
+          let raw=current.value;
+          let cooked=raw;
+          if(head && cooked.startsWith('`')) cooked=cooked.slice(1);
+          if(!hasExpression && cooked.endsWith('`')) cooked=cooked.slice(0,-1);
+          quasis.push(node('TemplateElement',current.start,current.end,{value:cooked,raw,tail:!hasExpression}));
+          end=current.end;
+          if(!hasExpression) break;
+          take();
+          const expr=expression();
+          expressions.push(expr);
+          const close=expect('}','テンプレートリテラルの式を閉じる「}」が必要です。');
+          if(close) end=close.end;
+          current=cur();
+          if(current?.type!=='template') { report('テンプレートリテラルの続きが必要です。',current); break; }
+          take();
+          end=current.end;
+          head=false;
+        }
+        return node('TemplateLiteral',first.start,end,{quasis,expressions});
+      }
       if(isId(t)||t.type==='keyword'&&['await','yield','async'].includes(t.value)){take();return node('Identifier',t.start,t.end,{name:t.value});}
       if(eat('(')){const s=previous.start,inner=expression(),close=expect(')');return node('ParenthesizedExpression',s,close?.end ?? inner.end,{expression:inner});}
       if(val()==='['){const open=take(),elements=[];while(cur()&&val()!==']'){if(eat(',')){elements.push(null);continue;}elements.push(eat('...')?(()=>{const a=assignment();return node('SpreadElement',a.start,a.end,{argument:a});})():assignment());if(!eat(','))break;}const close=expect(']');return node('ArrayExpression',open.start,close?.end ?? previous?.end ?? open.end,{elements});}
-      if(val()==='{'){const open=take(),properties=[];while(cur()&&val()!=='}'){const s=start(cur());if(eat('...')){const a=assignment();properties.push(node('SpreadElement',s,a.end,{argument:a}));}else{const key=primary();let valueNode=key,shorthand=true;if(eat(':')){valueNode=assignment();shorthand=false;}properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand}));}if(!eat(','))break;}const close=expect('}');return node('ObjectExpression',open.start,close?.end ?? previous?.end ?? open.end,{properties});}
+      if(val()==='{'){
+        const open=take(),properties=[];
+        while(cur()&&val()!=='}') {
+          const s=start(cur());
+          if(eat('...')) {
+            const a=assignment();
+            properties.push(node('SpreadElement',s,a.end,{argument:a}));
+          } else {
+            const key=primary();
+            let valueNode=key, shorthand=true, method=false;
+            if(eat(':')) { valueNode=assignment(); shorthand=false; }
+            else if(val()==='(') {
+              const params=parameters();
+              const methodBody=block();
+              valueNode=node('FunctionExpression',key.start,methodBody.end,{id:null,params,body:methodBody,async:false,generator:false});
+              shorthand=false;
+              method=true;
+            }
+            properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand,method,kind:'init',computed:false}));
+          }
+          if(!eat(','))break;
+        }
+        const close=expect('}');
+        return node('ObjectExpression',open.start,close?.end ?? previous?.end ?? open.end,{properties});
+      }
       report('式として使用できないトークンです。',t);take();return node('InvalidExpression',t.start,t.end,{value:t.value});
     };
     const postfix = initial => {
@@ -215,7 +275,18 @@ export class JavaScriptParser extends Parser {
         if(eat('[')){const property=expression(),close=expect(']');e=node('MemberExpression',e.start,close?.end ?? property.end,{object:e,property,computed:true});continue;}
         if(eat('(')){const args=[];while(cur()&&val()!==')'){args.push(assignment());if(!eat(','))break;}const close=expect(')');e=node('CallExpression',e.start,close?.end ?? previous?.end ?? e.end,{callee:e,arguments:args});continue;}
         if(val()==='++'||val()==='--'){const op=take();e=node('UpdateExpression',e.start,op.end,{operator:op.value,argument:e,prefix:false});continue;}
-        if(eat('=>')){const params=e.type==='ParenthesizedExpression'?[e.expression]:[e];const body=val()==='{'?block():assignment();e=node('ArrowFunctionExpression',e.start,body.end,{params,body});continue;}
+        if(eat('=>')){
+          let params=e.type==='ParenthesizedExpression'?[e.expression]:[e];
+          if(params.length===1 && params[0]?.type==='SequenceExpression') {
+            const flatten=expressionNode=>expressionNode?.type==='SequenceExpression'
+              ? [...flatten(expressionNode.left),...flatten(expressionNode.right)]
+              : [expressionNode];
+            params=flatten(params[0]);
+          }
+          const body=val()==='{'?block():assignment();
+          e=node('ArrowFunctionExpression',e.start,body.end,{params,body});
+          continue;
+        }
         break;
       }
       return e;
