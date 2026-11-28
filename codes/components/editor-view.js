@@ -15,6 +15,10 @@ const STYLE = `
       --one-comment: #a0a1a7;
       --one-keyword: #a626a4;
       --one-ident: #4078f2;
+      --one-function: #4078f2;
+      --one-property: #986801;
+      --one-class: #c18401;
+      --one-constant: #986801;
       --one-string: #50a14f;
       --one-number: #986801;
       --one-punc: #383a42;
