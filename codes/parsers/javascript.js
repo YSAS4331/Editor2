@@ -140,7 +140,7 @@ export class JavaScriptParser extends Parser {
       const s=take().start;let name=null;if(val()!=='extends'&&val()!=='{')name=id();
       else if(declaration)report('class 宣言には名前が必要です。');
       let superClass=null;if(eat('extends'))superClass=expression(15);
-      expect('{');const body=[];
+      const open=expect('{'), body=[];
       while(cur()&&val()!=='}') {
         if(eat(';'))continue;
         const m=start(cur()), isStatic=val()==='static'&&val(1)!=='(';
@@ -148,7 +148,8 @@ export class JavaScriptParser extends Parser {
         body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic}));
       }
       const close=expect('}');
-      return node(declaration?'ClassDeclaration':'ClassExpression',s,close?.end ?? previous?.end ?? s,{id:name,superClass,body});
+      const classBody=node('ClassBody',open?.start ?? s,close?.end ?? previous?.end ?? s,{body});
+      return node(declaration?'ClassDeclaration':'ClassExpression',s,classBody.end,{id:name,superClass,body:classBody});
     };
     const importNode = () => {
       const s=take().start,specifiers=[];let sourceNode=null;
@@ -218,10 +219,11 @@ export class JavaScriptParser extends Parser {
         while(current) {
           const hasExpression=val()==='${';
           let raw=current.value;
-          let cooked=raw;
-          if(head && cooked.startsWith('`')) cooked=cooked.slice(1);
-          if(!hasExpression && cooked.endsWith('`')) cooked=cooked.slice(0,-1);
-          quasis.push(node('TemplateElement',current.start,current.end,{value:cooked,raw,tail:!hasExpression}));
+          const elementStart=current.start+(head&&raw.startsWith('`')?1:0);
+          const elementEnd=current.end+(!hasExpression&&raw.endsWith('`')?-1:0);
+          if(head&&raw.startsWith('`')) raw=raw.slice(1);
+          if(!hasExpression&&raw.endsWith('`')) raw=raw.slice(0,-1);
+          quasis.push(node('TemplateElement',elementStart,elementEnd,{value:raw,raw,tail:!hasExpression}));
           end=current.end;
           if(!hasExpression) break;
           take();
