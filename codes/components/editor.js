@@ -425,7 +425,7 @@ class Editor extends HTMLElement {
     }
 
     this.#highlight.replaceChildren(fragment);
-    if (source.endsWith('\\n')) this.#highlight.append(' ');
+    if (source.endsWith('\n')) this.#highlight.append(' ');
     this.#highlight.scrollTop = this.#textarea.scrollTop;
     this.#highlight.scrollLeft = this.#textarea.scrollLeft;
   }
