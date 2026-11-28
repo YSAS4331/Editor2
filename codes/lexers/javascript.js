@@ -106,16 +106,19 @@ export class JavaScriptLexer extends Lexer {
       if (source[i] === '0' && /[xX]/.test(source[i + 1] || '')) {
         i += 2;
         const count = digits(isHex);
+        if (source[i] === 'n') i++;
         return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
       if (source[i] === '0' && /[bB]/.test(source[i + 1] || '')) {
         i += 2;
         const count = digits(isBinary);
+        if (source[i] === 'n') i++;
         return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
       if (source[i] === '0' && /[oO]/.test(source[i + 1] || '')) {
         i += 2;
         const count = digits(isOctal);
+        if (source[i] === 'n') i++;
         return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
 
@@ -161,8 +164,8 @@ export class JavaScriptLexer extends Lexer {
       return null;
     };
 
-    const scanTemplate = start => {
-      let i = start + 1;
+    const scanTemplate = (start, initial = true) => {
+      let i = start + (initial ? 1 : 0);
       while (i < source.length) {
         if (source[i] === '\\') {
           i += 2;
@@ -224,7 +227,7 @@ export class JavaScriptLexer extends Lexer {
           let cursor = i;
           let closed = false;
           while (cursor < source.length) {
-            const part = scanTemplate(cursor);
+            const part = scanTemplate(cursor, cursor === i);
             if (part.end > cursor) push('template', cursor, part.end);
             cursor = part.end;
             if (part.closed) {
