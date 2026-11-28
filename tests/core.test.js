@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import {
-  Document, Edit, History, Position, Range, Rope, Selection, Transaction
+  Document, Edit, History, Position, PositionMap, Range, Rope, Selection, Transaction
 } from '../codes/core/index.js';
 
 test('Rope preserves old versions and supports edits', () => {
