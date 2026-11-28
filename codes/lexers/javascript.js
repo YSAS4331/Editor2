@@ -78,6 +78,10 @@ export class JavaScriptLexer extends Lexer {
     boolean: 'var(--one-keyword)',
     null: 'var(--one-keyword)',
     identifier: 'var(--one-fg)',
+    function: 'var(--one-function)',
+    property: 'var(--one-property)',
+    className: 'var(--one-class)',
+    constant: 'var(--one-constant)',
     regex: 'var(--one-string)',
     invalid: 'var(--one-error)'
   });
@@ -346,6 +350,23 @@ export class JavaScriptLexer extends Lexer {
     };
 
     scanCode(0);
+    const significant = tokens.map((token, index) => ({ token, index }))
+      .filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
+    const control = new Set(['if','for','while','switch','catch','with']);
+    for (let n = 0; n < significant.length; n++) {
+      const { token, index } = significant[n];
+      if (token.type !== 'identifier') continue;
+      const before = significant[n - 1]?.token;
+      const after = significant[n + 1]?.token;
+      let type = null;
+      if (before?.value === 'function') type = 'function';
+      else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
+      else if (before?.value === '.' || before?.value === '?.') type = 'property';
+      else if (after?.value === ':' && before?.value !== '?') type = 'property';
+      else if (after?.value === '(' && !control.has(token.value)) type = 'function';
+      else if (/^[A-Z][A-Z0-9_]*$/.test(token.value)) type = 'constant';
+      if (type) tokens[index] = Object.freeze({ ...token, type });
+    }
     return this.validateTokens(source, tokens);
   }
 }
