@@ -6,7 +6,7 @@
  */
 import { Selection } from '../core/selection.js';
 import { debug } from '../debug.js';
-import { DOMRenderer } from '../renderers/dom-renderer.js';
+import { DOMRenderer } from '../renderers/index.js';
 
 const STYLE = `
     :host {
