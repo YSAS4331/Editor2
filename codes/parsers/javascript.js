@@ -141,11 +141,30 @@ export class JavaScriptParser extends Parser {
       else if(declaration)report('class 宣言には名前が必要です。');
       let superClass=null;if(eat('extends'))superClass=expression(15);
       const open=expect('{'), body=[];
+      const classKey = () => {
+        if(eat('#')) { const privateId=id(); return node('PrivateIdentifier',previous.start,privateId.end,{name:privateId.name}); }
+        if(eat('[')) { const key=expression(); const close=expect(']'); return node('ComputedPropertyName',key.start,close?.end ?? key.end,{expression:key}); }
+        return primary();
+      };
       while(cur()&&val()!=='}') {
         if(eat(';'))continue;
-        const m=start(cur()), isStatic=val()==='static'&&val(1)!=='(';
-        if(isStatic)take();const key=primary();const params=parameters();const methodBody=block();
-        body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic}));
+        const m=start(cur());
+        let isStatic=false, kind='method', async=false, generator=false;
+        if(val()==='static' && val(1)!=='(' && val(1)!==';' && val(1)!=='=' && val(1)!=='}') { take(); isStatic=true; }
+        if(val()==='async' && val(1)!=='(' && val(1)!==';' && val(1)!=='=') { take(); async=true; }
+        if(eat('*')) generator=true;
+        if((val()==='get'||val()==='set') && val(1)!=='(' && val(1)!==';' && val(1)!=='=') { kind=take().value; }
+        const key=classKey();
+        if(val()==='(') {
+          const params=parameters(), methodBody=block();
+          body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic,kind,async,generator}));
+        } else {
+          let value=null;
+          if(eat('=')) value=assignment();
+          const end=value?.end ?? key.end;
+          if(eat(';')) {}
+          body.push(node('PropertyDefinition',m,previous?.end ?? end,{key,value,static:isStatic}));
+        }
       }
       const close=expect('}');
       const classBody=node('ClassBody',open?.start ?? s,close?.end ?? previous?.end ?? s,{body});
