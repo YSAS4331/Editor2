@@ -191,6 +191,10 @@ class Editor extends HTMLElement {
       color: var(--one-fg);
       -webkit-text-fill-color: var(--one-fg);
     }
+    .surface.plain textarea::selection {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+    }
     textarea {
       z-index: 1;
       resize: none;
