@@ -50,7 +50,7 @@ export class CompletionProvider {
       for (const item of values ?? []) candidates.push({ ...item, _priority: rule.priority ?? 0 });
     }
 
-    if (prefix || force) {
+    if ((prefix || force) && context.previousWord !== 'extends') {
       for (const keyword of lexer?.keywords ?? []) candidates.push({
         label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
       });
