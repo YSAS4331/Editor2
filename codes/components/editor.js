@@ -507,9 +507,12 @@ class Editor extends HTMLElement {
       }
     });
     this.#textarea.addEventListener('select', () => {
+      // Selection changes can be emitted by the IME while moving conversion candidates.
+      // Do not let them refresh completions during or immediately after IME navigation.
+      if (this.#composing || this.#imeNavigationKey) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      if (!this.#composing) this.#updateCompletions();
+      this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('compositionstart', () => {
@@ -527,7 +530,7 @@ class Editor extends HTMLElement {
       this.#view.setComposing(false);
       debug.log('Editor', 'composition:end', { length: this.#textarea.value.length });
       this.#scheduleHighlight();
-      this.#updateCompletions();
+      if (!this.#imeNavigationKey) this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('keydown', event => {
