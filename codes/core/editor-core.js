@@ -9,6 +9,7 @@ import { Keybindings } from './keybindings.js';
 import { MarkerManager } from './marker-manager.js';
 import { PositionMap } from './position-map.js';
 import { Scheduler } from './scheduler.js';
+import { Transaction } from './transaction.js';
 import { SelectionManager } from './selection-manager.js';
 
 /**
@@ -56,8 +57,8 @@ export class EditorCore {
 
     this.#unsubscribers.push(this.#document.on('change', event => {
       const map = PositionMap.fromEvent(event);
-      this.#markers.map(map);
-      this.#decorations.map(map);
+      if (this.#markers.size) this.#markers.map(map);
+      if (this.#decorations.size) this.#decorations.map(map);
       this.#events.emit('change', { ...event, positionMap: map, core: this });
     }));
     this.#unsubscribers.push(this.#selections.on('change', event =>
@@ -98,7 +99,6 @@ export class EditorCore {
   edit(callback) {
     this.#assertActive();
     if (typeof callback !== 'function') throw new TypeError('callback must be a function');
-    const { Transaction } = this.constructor.dependencies;
     const transaction = new Transaction(this.#document);
     try {
       callback(transaction);
