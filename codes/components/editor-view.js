@@ -320,7 +320,15 @@ export class EditorView {
     const backward = this.#textarea.selectionDirection === 'backward';
     const anchor = document.getPositionAt(backward ? end : start);
     const active = document.getPositionAt(backward ? start : end);
-    this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
+
+    // This selection already came from the textarea. Prevent the Core change
+    // event from echoing it back through setSelectionRange(), which interrupts IME.
+    this.#syncing = true;
+    try {
+      this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
+    } finally {
+      this.#syncing = false;
+    }
   }
 
   syncToTextarea() {
