@@ -171,7 +171,7 @@ export class CompletionProvider {
     for (const item of candidates) {
       if (!item?.label || !item.insertText) continue;
       if (prefix && !item.label.toLocaleLowerCase().startsWith(prefix.toLocaleLowerCase())) continue;
-      if (item.label === prefix) continue;
+      if (item.label === prefix && !['variable', 'parameter', 'function', 'class'].includes(item.kind)) continue;
       const old = items.get(item.label);
       if (!old || item._priority < old._priority) items.set(item.label, Object.freeze({
         label: item.label, insertText: item.insertText,
