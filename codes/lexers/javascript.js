@@ -104,8 +104,8 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'statement-keywords',
       priority: 20,
-      match: ({ previousWord, linePrefix }) =>
-        !linePrefix.trim() || [';', '{', '}', ':'].includes(previousWord),
+      match: ({ previousWord }) =>
+        [';', '{', '}', ':'].includes(previousWord),
       items: () => [
         ...['const', 'let', 'var', 'function', 'class', 'if', 'for', 'while', 'return', 'import', 'export', 'async'].map(value => ({
           label: value, insertText: value, kind: 'keyword', detail: 'Statement'
