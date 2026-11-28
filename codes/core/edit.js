@@ -23,7 +23,10 @@ export class Edit {
   }
 
   static insert(positionOrOffset, text) {
-    return new Edit([positionOrOffset, positionOrOffset], text);
+    const range = typeof positionOrOffset === 'number'
+      ? [positionOrOffset, positionOrOffset]
+      : new Range(positionOrOffset, positionOrOffset);
+    return new Edit(range, text);
   }
 
   static delete(range) {
