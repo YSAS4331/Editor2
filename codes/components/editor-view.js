@@ -335,7 +335,7 @@ export class EditorView {
     const activeLine = document.getPositionAt(selectionStart).line + 1;
 
     if (lineCount > this.#lineCount) {
-      const fragment = document.createDocumentFragment();
+      const fragment = this.#gutter.ownerDocument.createDocumentFragment();
       for (let line = this.#lineCount + 1; line <= lineCount; line++) {
         const element = document.createElement('div');
         element.className = 'gutter-line';
