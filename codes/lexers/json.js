@@ -17,7 +17,12 @@ export class JSONLexer extends Lexer {
     while (i < source.length) {
       const start = i;
       const char = source[i];
-      if (/\s/.test(char)) { i++; continue; }
+      if (/\s/.test(char)) {
+        i++;
+        while (i < source.length && /\s/.test(source[i])) i++;
+        tokens.push(this.createToken(source, 'plain', start, i));
+        continue;
+      }
 
       if (char === '/' && source[i + 1] === '/' ) {
         i += 2;
@@ -58,15 +63,14 @@ export class JSONLexer extends Lexer {
         i++;
         while (/[A-Za-z]/.test(source[i] || '')) i++;
         const word = source.slice(start, i);
-        if (word === 'true' || word === 'false' || word === 'null') {
-          tokens.push(this.createToken(source, 'boolean', start, i));
-        }
+        tokens.push(this.createToken(source,
+          word === 'true' || word === 'false' || word === 'null' ? 'boolean' : 'plain',
+          start, i));
         continue;
       }
       i++;
-      if ('{}[]:,'.includes(char)) {
-        tokens.push(this.createToken(source, 'punctuation', start, i));
-      }
+      tokens.push(this.createToken(source,
+        '{}[]:,'.includes(char) ? 'punctuation' : 'plain', start, i));
     }
     return tokens;
   }
