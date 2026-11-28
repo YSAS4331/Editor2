@@ -19,6 +19,7 @@ class Viewer extends HTMLElement {
   #view;
   #lang = 'plain';
   #lexer = null;
+  #parser = null;
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 20000;
@@ -96,6 +97,16 @@ class Viewer extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  get parser() { return this.#parser; }
+
+  async parse() {
+    await Editor.loadParsers();
+    const Parser = Editor.parsers.get(this.#lang);
+    if (!Parser) return null;
+    const source = this.value;
+    const tokens = this.#lexer ? this.#getTokens(source) ?? [] : [];
+    return Parser.parse(tokens, source, { language: this.#lang, viewer: this });
+  }
   get document() { return this.#core.document; }
   get textarea() { return this.#view.textarea; }
 
@@ -117,30 +128,26 @@ class Viewer extends HTMLElement {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
     this.#lexer = null;
-
-    if (lang === 'plain') {
-      this.#render();
-      return;
-    }
+    this.#parser = null;
 
     try {
-      try {
-        await Editor.loadLexers();
-      } catch {
-        // A host may register Lexers directly without providing a loader module.
-      }
+      await Promise.all([
+        Editor.loadLexers().catch(() => {}),
+        Editor.loadParsers().catch(() => {})
+      ]);
       const Lexer = Editor.lexers.get(lang);
-      if (!Lexer) throw new Error(`No Lexer registered for "${lang}"`);
-      if (typeof Lexer.tokenize !== 'function') {
-        throw new TypeError(`Lexer "${lang}" must implement static tokenize()`);
+      const Parser = Editor.parsers.get(lang);
+      if (lang !== 'plain' && !Lexer) {
+        throw new Error(`No Lexer registered for "${lang}"`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
+      this.#parser = Parser;
       this.#view.setStatusText('');
     } catch (error) {
       if (requestId !== this.#loadId || !this.#connected) return;
-      console.warn(`[Editor2] Viewer Lexer "${lang}" could not be loaded; using plain text.`, error);
-      this.#view.setStatusText(`Lexer unavailable: ${lang}`);
+      console.warn(`[Editor2] Viewer language modules for "${lang}" could not be loaded.`, error);
+      this.#view.setStatusText(`Language support unavailable: ${lang}`);
     }
     this.#render();
   }
