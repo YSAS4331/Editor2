@@ -133,9 +133,10 @@ export class JavaScriptLexer extends Lexer {
       match: ({ prefix, significant, position }) => {
         if (!prefix || !'extends'.startsWith(prefix.toLowerCase())) return false;
         const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
-        const name = beforePrefix.at(-1);
-        const declaration = beforePrefix.at(-2);
-        return ['identifier', 'className'].includes(name?.type) && declaration?.value === 'class';
+        const last = beforePrefix.at(-1);
+        const previous = beforePrefix.at(-2);
+        return last?.value === 'class' ||
+          (['identifier', 'className'].includes(last?.type) && previous?.value === 'class');
       },
       items: () => [
         { label: 'extends', insertText: 'extends', kind: 'keyword', detail: 'Class heritage' }
@@ -153,7 +154,9 @@ export class JavaScriptLexer extends Lexer {
           ? beforePrefix[extendsIndex - 1]?.value
           : null;
         return symbols
-        .filter(symbol => symbol.kind === 'class' && symbol.name !== className)
+        .filter(symbol => (
+          symbol.kind === 'class' || symbol.initializer?.type === 'ClassExpression'
+        ) && symbol.name !== className)
         .map(symbol => ({
           label: symbol.name,
           insertText: symbol.name,
@@ -200,7 +203,7 @@ export class JavaScriptLexer extends Lexer {
       items: ({ symbols, previousWord }) => symbols.map(symbol => ({
         label: symbol.name,
         insertText: symbol.name,
-        kind: symbol.kind === 'class' ? 'class' :
+        kind: symbol.kind === 'class' || symbol.initializer?.type === 'ClassExpression' ? 'class' :
           symbol.kind === 'function' ||
           ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
             ? 'function' : 'variable',
@@ -537,9 +540,11 @@ export class JavaScriptLexer extends Lexer {
       const after = significant[n + 1]?.token;
 
       // "extends" is a keyword only after a named class declaration/expression.
-      if (token.value === 'extends' &&
-          beforeBefore?.value === 'class' &&
-          before && ['identifier', 'className'].includes(before.type)) {
+      if (token.value === 'extends' && (
+          before?.value === 'class' ||
+          (beforeBefore?.value === 'class' &&
+            before && ['identifier', 'className'].includes(before.type))
+      )) {
         tokens[index] = Object.freeze({ ...token, type: 'keyword' });
         continue;
       }
