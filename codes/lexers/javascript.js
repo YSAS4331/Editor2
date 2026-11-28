@@ -135,8 +135,9 @@ export class JavaScriptLexer extends Lexer {
         const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
         const last = beforePrefix.at(-1);
         const previous = beforePrefix.at(-2);
-        return last?.value === 'class' ||
-          (['identifier', 'className'].includes(last?.type) && previous?.value === 'class');
+        const anonymousClassExpression = last?.value === 'class' &&
+          ['=', '(', ':', 'return', '=>', ',', '['].includes(previous?.value);
+        return anonymousClassExpression;
       },
       items: () => [
         { label: 'extends', insertText: 'extends', kind: 'keyword', detail: 'Class heritage' }
@@ -539,12 +540,10 @@ export class JavaScriptLexer extends Lexer {
       const beforeBefore = significant[n - 2]?.token;
       const after = significant[n + 1]?.token;
 
-      // "extends" is a keyword only after a named class declaration/expression.
-      if (token.value === 'extends' && (
-          before?.value === 'class' ||
-          (beforeBefore?.value === 'class' &&
-            before && ['identifier', 'className'].includes(before.type))
-      )) {
+      // In this completion/highlighting model, "extends" is recognized
+      // here only for an anonymous class expression, not after a class name.
+      if (token.value === 'extends' && before?.value === 'class' &&
+          ['=', '(', ':', 'return', '=>', ','].includes(beforeBefore?.value)) {
         tokens[index] = Object.freeze({ ...token, type: 'keyword' });
         continue;
       }
