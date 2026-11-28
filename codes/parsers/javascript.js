@@ -188,7 +188,7 @@ export class JavaScriptParser extends Parser {
     const assignment = (allowIn=true) => expression(2,allowIn);
     const prefix = allowIn => {
       const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
-      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){take();const argument=prefix(allowIn);return node(t.value==='await'?'AwaitExpression':'UnaryExpression',t.start,argument.end,{operator:t.value,argument,prefix:true});}
+      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){take();const argument=prefix(allowIn);const type=t.value==='await'?'AwaitExpression':t.value==='++'||t.value==='--'?'UpdateExpression':'UnaryExpression';return node(type,t.start,argument.end,{operator:t.value,argument,prefix:true});}
       if(t.value==='function')return functionNode(false);
       if(t.value==='class')return classNode(false);
       if(t.value==='new'){
