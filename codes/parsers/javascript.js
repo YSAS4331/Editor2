@@ -105,6 +105,28 @@ export class JavaScriptParser extends Parser {
         const alternate=eat('else')?statement():null;
         return node('IfStatement',s,alternate?.end ?? consequent.end,{test,consequent,alternate});
       }
+      if(val()==='try') {
+        const s=take().start;
+        const blockNode=val()==='{' ? block() : (report('try の後にブロックが必要です。'), statement());
+        let handler=null, finalizer=null;
+        if(eat('catch')) {
+          const catchStart=previous.start;
+          let param=null;
+          if(eat('(')) {
+            param=binding();
+            expect(')');
+          }
+          const body=val()==='{' ? block() : (report('catch の後にブロックが必要です。'), statement());
+          handler=node('CatchClause',catchStart,body.end,{param,body});
+        }
+        if(eat('finally')) {
+          finalizer=val()==='{' ? block() : (report('finally の後にブロックが必要です。'), statement());
+        }
+        if(!handler && !finalizer) report('try には catch または finally が必要です。',previous);
+        return node('TryStatement',s,finalizer?.end ?? handler?.end ?? blockNode.end,{
+          block:blockNode,handler,finalizer
+        });
+      }
       if(val()==='while') {
         const s=take().start;expect('(');const test=expression();expect(')');const body=statement();
         return node('WhileStatement',s,body.end,{test,body});
