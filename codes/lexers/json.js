@@ -4,7 +4,19 @@ export class JSONLexer extends Lexer {
   static langMap = ['json', 'jsonc'];
   static keywords = Object.freeze(['true', 'false', 'null']);
   static editor = Object.freeze({
-    indent: Object.freeze({}),
+    indent: Object.freeze({
+      enabled: true,
+      tabSize: 2,
+      insertSpaces: true,
+      rules: Object.freeze([
+        ...['{', '[', '('].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: ({ '{': '}', '[': ']', '(': ')' })[open],
+          indent: 1
+        }))
+      ])
+    }),
     pairs: Object.freeze({
       enabled: true,
       rules: Object.freeze([
