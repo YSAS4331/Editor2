@@ -673,6 +673,137 @@ class Editor extends HTMLElement {
     return false;
   }
 
+  #applyIndentation(event) {
+    const config = this.#lexer?.editor?.indent;
+    if (!config || config.enabled === false) return false;
+
+    const textarea = this.#textarea;
+    const source = textarea.value;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const unit = config.insertSpaces === false
+      ? '\t'
+      : ' '.repeat(Math.max(1, Math.min(8, Number(config.tabSize) || this.#tab.length || 2)));
+    const rules = Array.isArray(config.rules) ? config.rules : [];
+    const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+    const endLineBreak = source.indexOf('\n', end);
+    const lineEnd = endLineBreak === -1 ? source.length : endLineBreak;
+    const line = source.slice(lineStart, lineEnd);
+    const leading = line.match(/^[\t ]*/)?.[0] ?? '';
+    const context = {
+      action: event.key === 'Enter' ? 'enter' : 'tab',
+      before: source.slice(0, start),
+      after: source.slice(end),
+      cursor: start,
+      start,
+      end,
+      selection: source.slice(start, end),
+      source,
+      line,
+      lineStart,
+      lineEnd,
+      indent: leading,
+      event,
+      tokens: this.#getTokens(source) ?? [],
+      lexer: this.#lexer
+    };
+
+    const getAdjustment = (side, text) => {
+      let amount = 0;
+      for (const rule of rules) {
+        let result = null;
+        if (rule.type === 'string') {
+          const marker = side === 'increase' ? rule.open : rule.close;
+          if (typeof marker === 'string' && text.trimEnd().endsWith(marker)) {
+            result = { amount: rule.indent ?? 1 };
+          }
+        } else if (rule.type === 'function' && typeof rule.match === 'function') {
+          result = rule.match({ ...context, side });
+        }
+        if (!result) continue;
+        if (typeof result === 'number') amount += result;
+        else if (typeof result.amount === 'number') amount += result.amount;
+        else if (typeof result[side] === 'number') amount += result[side];
+      }
+      return Math.max(0, amount);
+    };
+
+    if (event.key === 'Enter') {
+      if (event.ctrlKey || event.altKey || event.metaKey) return false;
+      const beforeLine = source.slice(lineStart, start);
+      const afterLine = source.slice(end, lineEnd);
+      const increase = getAdjustment('increase', beforeLine);
+      const decrease = getAdjustment('decrease', afterLine);
+      const baseLevel = Math.max(0, Math.floor(leading.length / unit.length));
+      const outerLevel = Math.max(0, baseLevel - decrease);
+      const innerLevel = Math.max(0, outerLevel + increase);
+      const outerIndent = unit.repeat(outerLevel);
+      const innerIndent = unit.repeat(innerLevel);
+      const betweenPair = increase > 0 && decrease > 0 && !beforeLine.trimEnd().endsWith('//');
+      const insert = betweenPair
+        ? '\n' + innerIndent + '\n' + outerIndent
+        : '\n' + unit.repeat(Math.max(0, baseLevel + increase - decrease));
+      event.preventDefault();
+      textarea.setRangeText(insert, start, end, 'end');
+      const cursor = start + (betweenPair ? 1 + innerIndent.length : insert.length);
+      textarea.setSelectionRange(cursor, cursor);
+      this.#view.syncFromTextarea();
+      this.#render();
+      this.#emitInput('insertLineBreak');
+      return true;
+    }
+
+    if (event.key === 'Backspace' && start === end && start === lineStart + leading.length &&
+        leading.length > 0 && !event.ctrlKey && !event.altKey && !event.metaKey) {
+      const remove = leading.endsWith('\t') ? 1 : Math.min(unit.length, leading.length % unit.length || unit.length);
+      event.preventDefault();
+      textarea.setRangeText('', start - remove, start, 'end');
+      this.#view.syncFromTextarea();
+      this.#render();
+      this.#emitInput('deleteContentBackward');
+      return true;
+    }
+
+    if (event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return false;
+    event.preventDefault();
+
+    const firstLineStart = source.lastIndexOf('\n', start - 1) + 1;
+    const lastLineBreak = source.indexOf('\n', end);
+    const lastLineEnd = lastLineBreak === -1 ? source.length : lastLineBreak;
+    const selected = source.slice(start, end);
+    const multiLine = selected.includes('\n') || source.slice(firstLineStart, start).trim() === '' && end > start && source.slice(start, lastLineEnd).includes('\n');
+
+    if (!event.shiftKey && !multiLine) {
+      textarea.setRangeText(unit, start, end, 'end');
+      this.#view.syncFromTextarea();
+      this.#render();
+      this.#emitInput('insertText');
+      return true;
+    }
+
+    const blockStart = firstLineStart;
+    const block = source.slice(blockStart, lastLineEnd);
+    const lines = block.split('\n');
+    const changed = lines.map(value => {
+      if (event.shiftKey) {
+        if (value.startsWith('\t')) return value.slice(1);
+        const count = value.match(/^ */)?.[0].length ?? 0;
+        return value.slice(Math.min(count, unit.length));
+      }
+      return unit + value;
+    }).join('\n');
+    textarea.setRangeText(changed, blockStart, lastLineEnd, 'end');
+    const delta = changed.length - block.length;
+    textarea.setSelectionRange(
+      Math.max(blockStart, start + (event.shiftKey ? Math.min(0, delta) : unit.length)),
+      Math.max(blockStart, end + delta)
+    );
+    this.#view.syncFromTextarea();
+    this.#render();
+    this.#emitInput('insertText');
+    return true;
+  }
+
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
 
@@ -723,6 +854,8 @@ class Editor extends HTMLElement {
         return;
       }
     }
+
+    if (!this.#textarea.readOnly && !this.#textarea.disabled && this.#applyIndentation(event)) return;
 
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
     if (this.#textarea.readOnly || this.#textarea.disabled) return;
