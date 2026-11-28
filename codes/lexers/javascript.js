@@ -2,7 +2,7 @@ import { Lexer } from './lexer.js';
 
 const KEYWORDS = new Set([
   'await','break','case','catch','class','const','continue','debugger','default',
-  'delete','do','else','export','extends','finally','for','function','if',
+  'delete','do','else','export','finally','for','function','if',
   'import','in','instanceof','new','return','super','switch','this','throw',
   'try','typeof','var','void','while','with','enum','implements','interface','package','private','protected','public','let'
 ]);
@@ -85,6 +85,20 @@ export class JavaScriptLexer extends Lexer {
       items: () => [
         { label: 'name() {}', insertText: 'name() {}', kind: 'snippet', detail: 'Function declaration' }
       ]
+    },
+    {
+      id: 'class-extends',
+      priority: 0,
+      showWithoutPrefix: true,
+      match: ({ previousWord }) => previousWord === 'extends',
+      items: ({ symbols }) => symbols
+        .filter(symbol => symbol.kind === 'class')
+        .map(symbol => ({
+          label: symbol.name,
+          insertText: symbol.name,
+          kind: 'class',
+          detail: 'Class'
+        }))
     },
     {
       id: 'initializer-value',
@@ -409,9 +423,19 @@ export class JavaScriptLexer extends Lexer {
     const control = new Set(['if','for','while','switch','catch','with']);
     for (let n = 0; n < significant.length; n++) {
       const { token, index } = significant[n];
-      if (token.type !== 'identifier') continue;
       const before = significant[n - 1]?.token;
+      const beforeBefore = significant[n - 2]?.token;
       const after = significant[n + 1]?.token;
+
+      // "extends" is a keyword only after a named class declaration/expression.
+      if (token.value === 'extends' &&
+          beforeBefore?.value === 'class' &&
+          before && ['identifier', 'className'].includes(before.type)) {
+        tokens[index] = Object.freeze({ ...token, type: 'keyword' });
+        continue;
+      }
+
+      if (token.type !== 'identifier') continue;
       let type = null;
       if (before?.value === 'function') type = 'function';
       else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
