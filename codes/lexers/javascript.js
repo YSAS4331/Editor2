@@ -7,8 +7,7 @@ const KEYWORDS = new Set([
   'try','typeof','var','void','while','with'
 ]);
 const CONTEXTUAL_KEYWORDS = new Set([
-  'as','async','await','from','get','of','set','static','target','using',
-  'yield'
+  'as','async','await','from','get','of','set','static','target','using','yield'
 ]);
 const LITERALS = new Set(['true','false','null']);
 const OPERATORS = [
@@ -16,7 +15,7 @@ const OPERATORS = [
   '=>','==','!=','<=','>=','++','--','&&','||','??','?.','+=','-=',
   '*=','/=','%=','**','<<','>>','&=','|=','^=','+','-','*','/','%',
   '&','|','^','!','~','=','<','>','?'
-].sort((a,b)=>b.length-a.length);
+].sort((a, b) => b.length - a.length);
 const PUNCTUATION = new Set(['(',')','{','}','[',']',';',',','. ','.',':']);
 const REGEX_PREFIX_KEYWORDS = new Set([
   'return','throw','case','delete','void','typeof','instanceof','in',
@@ -28,16 +27,17 @@ const isDigit = c => c >= '0' && c <= '9';
 const isHex = c => !!c && /[0-9a-f]/i.test(c);
 const isBinary = c => c === '0' || c === '1';
 const isOctal = c => c >= '0' && c <= '7';
-const canStartRegex = previous => {
+const isWordPart = c => !!c && /[$\w]/u.test(c);
+
+function regexMayStart(previous) {
   if (!previous) return true;
-  if (previous.type === 'identifier' || previous.type === 'number' ||
-      previous.type === 'string' || previous.type === 'template' ||
-      previous.type === 'regex' || previous.type === 'boolean') return false;
-  if (previous.type === 'keyword' && !REGEX_PREFIX_KEYWORDS.has(previous.value)) {
-    return previous.value === 'this' || previous.value === 'super' ? false : true;
+  if (['identifier','number','string','template','regex','boolean'].includes(previous.type)) return false;
+  if (previous.type === 'keyword') {
+    if (['this','super'].includes(previous.value)) return false;
+    return REGEX_PREFIX_KEYWORDS.has(previous.value);
   }
   return ![')',']','}','++','--'].includes(previous.value);
-};
+}
 
 export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
@@ -56,31 +56,33 @@ export class JavaScriptLexer extends Lexer {
     invalid: 'var(--one-error)'
   });
 
-  static tokenize(source, context = {}) {
+  static tokenize(source) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
+
     const tokens = [];
     let previous = null;
-
     const push = (type, start, end) => {
       if (end <= start) return null;
       const token = this.createToken(source, type, start, end);
       tokens.push(token);
-      if (!['plain','comment'].includes(type)) previous = token;
+      if (type !== 'plain' && type !== 'comment') previous = token;
       return token;
     };
 
-    const scanString = (start, quote) => {
+    const scanQuotedString = (start, quote) => {
       let i = start + 1;
       while (i < source.length) {
         const c = source[i];
         if (c === quote) return { end: i + 1, valid: true };
-        if (c === '\\\\') {
+        if (c === '\\') {
           i++;
-          if (i < source.length && source[i] === '\\r' && source[i + 1] === '\\n') i += 2;
+          if (i < source.length && source[i] === '\r' && source[i + 1] === '\n') i += 2;
           else if (i < source.length) i++;
           continue;
         }
-        if (c === '\\n' || c === '\\r') return { end: i, valid: false };
+        if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') {
+          return { end: i, valid: false };
+        }
         i++;
       }
       return { end: source.length, valid: false };
@@ -88,39 +90,51 @@ export class JavaScriptLexer extends Lexer {
 
     const scanNumber = start => {
       let i = start;
-      const consumeDigits = predicate => {
+      const digits = predicate => {
         let count = 0;
         while (i < source.length) {
-          if (predicate(source[i])) { i++; count++; }
-          else if (source[i] === '_' && count > 0 && predicate(source[i + 1])) i++;
-          else break;
+          if (predicate(source[i])) {
+            i++;
+            count++;
+          } else if (source[i] === '_' && count > 0 && predicate(source[i + 1])) {
+            i++;
+          } else break;
         }
         return count;
       };
+
       if (source[i] === '0' && /[xX]/.test(source[i + 1] || '')) {
-        i += 2; const n = consumeDigits(isHex);
-        return { end: i, valid: n > 0 && !/[\w$]/.test(source[i] || '') };
+        i += 2;
+        const count = digits(isHex);
+        return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
       if (source[i] === '0' && /[bB]/.test(source[i + 1] || '')) {
-        i += 2; const n = consumeDigits(isBinary);
-        return { end: i, valid: n > 0 && !/[\w$]/.test(source[i] || '') };
+        i += 2;
+        const count = digits(isBinary);
+        return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
       if (source[i] === '0' && /[oO]/.test(source[i + 1] || '')) {
-        i += 2; const n = consumeDigits(isOctal);
-        return { end: i, valid: n > 0 && !/[\w$]/.test(source[i] || '') };
+        i += 2;
+        const count = digits(isOctal);
+        return { end: i, valid: count > 0 && !isWordPart(source[i]) };
       }
-      if (source[i] !== '.') consumeDigits(isDigit);
-      if (source[i] === '.') { i++; consumeDigits(isDigit); }
+
+      if (source[i] !== '.') digits(isDigit);
+      if (source[i] === '.') {
+        i++;
+        digits(isDigit);
+      }
       if (/[eE]/.test(source[i] || '')) {
-        const exponent = i++;
+        i++;
         if (/[+-]/.test(source[i] || '')) i++;
-        if (!isDigit(source[i])) return { end: Math.max(i, exponent + 1), valid: false };
-        consumeDigits(isDigit);
+        if (!isDigit(source[i])) return { end: i, valid: false };
+        digits(isDigit);
       }
+
       if (source[i] === 'n') {
         i++;
-        return { end: i, valid: !source.slice(start,i-1).includes('.') &&
-          !/[eE]/.test(source.slice(start,i-1)) };
+        const raw = source.slice(start, i - 1);
+        return { end: i, valid: !raw.includes('.') && !/[eE]/.test(raw) };
       }
       return { end: i, valid: true };
     };
@@ -130,8 +144,11 @@ export class JavaScriptLexer extends Lexer {
       let inClass = false;
       while (i < source.length) {
         const c = source[i];
-        if (c === '\\\\') { i += 2; continue; }
-        if (c === '\\n' || c === '\\r') return null;
+        if (c === '\\') {
+          i += 2;
+          continue;
+        }
+        if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') return null;
         if (c === '[') inClass = true;
         else if (c === ']') inClass = false;
         else if (c === '/' && !inClass) {
@@ -147,9 +164,14 @@ export class JavaScriptLexer extends Lexer {
     const scanTemplate = start => {
       let i = start + 1;
       while (i < source.length) {
-        if (source[i] === '\\\\') { i += 2; continue; }
-        if (source[i] === '`') return { end: i + 1, closed: true };
-        if (source[i] === '$' && source[i + 1] === '{') return { end: i, expression: true };
+        if (source[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (source.charCodeAt(i) === 96) return { end: i + 1, closed: true };
+        if (source[i] === '$' && source[i + 1] === '{') {
+          return { end: i, expression: true };
+        }
         i++;
       }
       return { end: source.length, closed: false };
@@ -158,10 +180,11 @@ export class JavaScriptLexer extends Lexer {
     const scanCode = (start, stopAtTemplateBrace = false) => {
       let i = start;
       let braceDepth = 0;
+
       while (i < source.length) {
         const begin = i;
         const c = source[i];
-        const n = source[i + 1];
+        const next = source[i + 1];
 
         if (/\s/u.test(c)) {
           i++;
@@ -169,17 +192,19 @@ export class JavaScriptLexer extends Lexer {
           push('plain', begin, i);
           continue;
         }
+
         if (stopAtTemplateBrace && c === '}' && braceDepth === 0) {
           push('punctuation', i, i + 1);
           return i + 1;
         }
-        if (c === '/' && n === '/') {
+
+        if (c === '/' && next === '/') {
           i += 2;
-          while (i < source.length && source[i] !== '\\n' && source[i] !== '\\r') i++;
+          while (i < source.length && !['\n','\r','\u2028','\u2029'].includes(source[i])) i++;
           push('comment', begin, i);
           continue;
         }
-        if (c === '/' && n === '*') {
+        if (c === '/' && next === '*') {
           i += 2;
           while (i < source.length && !(source[i] === '*' && source[i + 1] === '/')) i++;
           const closed = i < source.length;
@@ -187,35 +212,43 @@ export class JavaScriptLexer extends Lexer {
           push(closed ? 'comment' : 'invalid', begin, i);
           continue;
         }
+
         if (c === "'" || c === '"') {
-          const result = scanString(i, c);
+          const result = scanQuotedString(i, c);
           i = result.end;
           push(result.valid ? 'string' : 'invalid', begin, i);
           continue;
         }
-        if (c === '`') {
+
+        if (source.charCodeAt(i) === 96) {
           let cursor = i;
           let closed = false;
           while (cursor < source.length) {
             const part = scanTemplate(cursor);
             if (part.end > cursor) push('template', cursor, part.end);
             cursor = part.end;
-            if (part.closed) { closed = true; break; }
+            if (part.closed) {
+              closed = true;
+              break;
+            }
             if (!part.expression) break;
             push('punctuation', cursor, cursor + 2);
             cursor += 2;
-            cursor = scanCode(cursor, true);
+            const expressionEnd = scanCode(cursor, true);
+            if (expressionEnd === cursor && cursor >= source.length) break;
+            cursor = expressionEnd;
           }
           i = cursor;
-          if (!closed && i >= source.length && tokens.at(-1)?.type !== 'invalid') {
-            // The final template segment is marked invalid when its closing backtick is absent.
-            const last = tokens.at(-1);
-            if (last?.type === 'template') tokens[tokens.length - 1] =
-              Object.freeze({ ...last, type: 'invalid' });
+          if (!closed && i >= source.length) {
+            const last = tokens[tokens.length - 1];
+            if (last?.type === 'template') {
+              tokens[tokens.length - 1] = Object.freeze({ ...last, type: 'invalid' });
+            }
           }
           continue;
         }
-        if (c === '/' && canStartRegex(previous)) {
+
+        if (c === '/' && regexMayStart(previous)) {
           const end = scanRegex(i);
           if (end !== null) {
             i = end;
@@ -223,18 +256,21 @@ export class JavaScriptLexer extends Lexer {
             continue;
           }
         }
-        if (isDigit(c) || (c === '.' && isDigit(n))) {
+
+        if (isDigit(c) || (c === '.' && isDigit(next))) {
           const result = scanNumber(i);
           i = Math.max(result.end, i + 1);
           push(result.valid ? 'number' : 'invalid', begin, i);
           continue;
         }
-        if (c === '#' && identifierStart.test(n || '')) {
+
+        if (c === '#' && identifierStart.test(next || '')) {
           i += 2;
           while (i < source.length && identifierPart.test(source[i])) i++;
           push('identifier', begin, i);
           continue;
         }
+
         if (identifierStart.test(c)) {
           i++;
           while (i < source.length && identifierPart.test(source[i])) i++;
@@ -245,12 +281,14 @@ export class JavaScriptLexer extends Lexer {
           push(type, begin, i);
           continue;
         }
+
         const operator = OPERATORS.find(value => source.startsWith(value, i));
         if (operator) {
           i += operator.length;
           push('operator', begin, i);
           continue;
         }
+
         if (PUNCTUATION.has(c)) {
           i++;
           push('punctuation', begin, i);
@@ -258,9 +296,11 @@ export class JavaScriptLexer extends Lexer {
           else if (c === '}' && braceDepth > 0) braceDepth--;
           continue;
         }
+
         i++;
         push('invalid', begin, i);
       }
+
       return i;
     };
 
