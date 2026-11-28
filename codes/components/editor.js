@@ -21,14 +21,7 @@ class Editor extends HTMLElement {
   static lexerLoadPromise = null;
 
   static registerLexer(Lexer) {
-    if (typeof Lexer !== 'function' || !Array.isArray(Lexer.langs)) {
-      throw new TypeError('A Lexer must declare static langs');
-    }
-    for (const lang of Lexer.langs) {
-      const name = String(lang).trim().toLowerCase();
-      if (name) Editor.lexers.set(name, Lexer);
-    }
-    return Lexer;
+    return lexerRegistry.register(Lexer);
   }
 
   static async loadLexers() {
@@ -37,7 +30,7 @@ class Editor extends HTMLElement {
         const exported = module.default ?? Object.values(module);
         const lexers = Array.isArray(exported) ? exported : [exported];
         for (const Lexer of lexers) {
-          if (typeof Lexer === 'function' && Array.isArray(Lexer.langs)) Editor.registerLexer(Lexer);
+          if (typeof Lexer === 'function' && (Array.isArray(Lexer.langMap) || Array.isArray(Lexer.langs))) Editor.registerLexer(Lexer);
         }
         return Editor.lexers;
       }).catch(error => {
@@ -244,7 +237,8 @@ class Editor extends HTMLElement {
         tokenizeScript: Editor.lexers.get('js')?.tokenize,
         tokenizeMarkup: Editor.lexers.get('html')?.tokenize
       });
-      if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+      if (typeof Lexer.validateTokens === 'function') Lexer.validateTokens(source, tokens);
+      else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
       return tokens;
     } catch (error) {
       console.error('[Editor2] Highlighting failed:', error);
