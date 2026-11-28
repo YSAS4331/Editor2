@@ -6,6 +6,8 @@
  */
 export class Lexer {
   static langMap = [];
+  static keywords = Object.freeze([]);
+  static contextualKeywords = Object.freeze([]);
   static styles = Object.freeze({});
 
   static tokenize() {
