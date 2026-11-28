@@ -6,6 +6,7 @@
  */
 import { Selection } from '../core/selection.js';
 import { debug } from '../debug.js';
+import { DOMRenderer } from '../renderers/dom-renderer.js';
 
 const STYLE = `
     :host {
@@ -194,7 +195,7 @@ export class EditorView {
   #root;
   #core;
   #textarea;
-  #highlight;
+  #renderer;
   #gutter;
   #status;
   #language;
@@ -219,7 +220,7 @@ export class EditorView {
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
-    this.#highlight = root.querySelector('.highlight');
+    this.#renderer = new DOMRenderer({ host: root.querySelector('.surface') }).mount();
     this.#gutter = root.querySelector('.gutter');
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
@@ -317,29 +318,12 @@ export class EditorView {
   }
 
   renderHighlight(source, tokens, styles = {}) {
-    const surface = this.#root.querySelector('.surface');
-    if (!Array.isArray(tokens)) {
-      surface.classList.add('plain');
-      return this;
-    }
-    surface.classList.remove('plain');
-
-    const fragment = document.createDocumentFragment();
-    for (const token of tokens) {
-      const span = document.createElement('span');
-      const type = String(token.type || 'plain').replace(/[^a-zA-Z0-9_-]/g, '');
-      const styleValue = styles[type];
-      span.className = `token-${type}`;
-      span.textContent = String(token.value ?? '');
-      if (typeof styleValue === 'string' && styleValue.trim()) {
-        const value = styleValue.trim();
-        span.style.color = value.startsWith('--') ? `var(${value})` : value;
-      }
-      fragment.append(span);
-    }
-
-    this.#highlight.replaceChildren(fragment);
-    if (source.endsWith('\n')) this.#highlight.append(' ');
+    this.#renderer.render({
+      source,
+      tokens,
+      styles,
+      plain: !Array.isArray(tokens)
+    });
     this.syncScroll();
     return this;
   }
@@ -385,8 +369,8 @@ export class EditorView {
   }
 
   syncScroll() {
-    this.#highlight.scrollTop = this.#textarea.scrollTop;
-    this.#highlight.scrollLeft = this.#textarea.scrollLeft;
+    this.#renderer.element.scrollTop = this.#textarea.scrollTop;
+    this.#renderer.element.scrollLeft = this.#textarea.scrollLeft;
     this.#gutter.scrollTop = this.#textarea.scrollTop;
   }
 
