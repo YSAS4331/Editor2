@@ -91,7 +91,7 @@ export class JavaScriptLexer extends Lexer {
       priority: 5,
       match: ({ previousWord }) => ['=', 'return'].includes(previousWord),
       items: ({ symbols, before }) => {
-        const declarationInitializer = /\\b(?:const|let|var)\\s+[$_\\p{ID_Continue}]+\\s*=\\s*$/u.test(before);
+        const declarationInitializer = /\b(?:const|let|var)\s+[$_\p{ID_Continue}]+\s*=\s*$/u.test(before);
         return [
           ...[...LITERALS, 'undefined', 'NaN', 'Infinity'].map(value => ({
             label: value, insertText: value, kind: 'constant', detail: 'JavaScript value'
@@ -102,7 +102,7 @@ export class JavaScriptLexer extends Lexer {
             detail: symbol.kind
           })),
           ...(declarationInitializer ? [
-            { label: '() => { … }', insertText: '() => {\\n  \\n}', kind: 'snippet', detail: 'Arrow function (block body)' },
+            { label: '() => { … }', insertText: '() => {\n  \n}', kind: 'snippet', detail: 'Arrow function (block body)' },
             { label: 'value => value', insertText: 'value => value', kind: 'snippet', detail: 'Arrow function (expression body)' }
           ] : [])
         ];
