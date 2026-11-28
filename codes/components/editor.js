@@ -163,7 +163,8 @@ class Editor extends HTMLElement {
     const Parser = Editor.parsers.get(this.#lang);
     if (!Parser) return null;
     const source = this.value;
-    const tokens = this.#lexer ? this.#getTokens(source) ?? [] : [];
+    const tokens = this.#lexer ? this.#lexer.tokenize(source) : [];
+    if (this.#lexer?.validateTokens) this.#lexer.validateTokens(source, tokens);
     return Parser.parse(tokens, source, { language: this.#lang, editor: this });
   }
 
