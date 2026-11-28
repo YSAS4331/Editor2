@@ -174,7 +174,7 @@ export class JavaScriptLexer extends Lexer {
       priority: 0,
       match: ({ prefix, completionContext }) =>
         Boolean(prefix) && 'super'.startsWith(prefix.toLowerCase()) &&
-        completionContext.insideClass,
+        completionContext.insideClass && completionContext.insideFunction,
       items: ({ completionContext }) => completionContext.insideConstructor
         ? [
             { label: 'super()', insertText: 'super()', kind: 'snippet', detail: 'Constructor super call' },
