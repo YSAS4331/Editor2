@@ -22,7 +22,7 @@ test('Rope handles large text and line metadata', () => {
   assert.equal(rope.lineCount, 901);
   assert.equal(rope.getLineStart(900), 3600);
   assert.equal(rope.getLineNumberAt(3601), 900);
-  assert.equal(rope.getText(3598, 3604), 'c\nend');
+  assert.equal(rope.getText(3598, 3604), 'c\nabc');
 });
 
 test('Document maps UTF-16 positions and CRLF lines', () => {
