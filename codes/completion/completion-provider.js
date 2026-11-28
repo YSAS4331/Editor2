@@ -130,7 +130,7 @@ export class CompletionProvider {
     let contextMatched = false;
     let showWithoutPrefix = false;
     for (const rule of lexer?.completionRules ?? []) {
-      if (classDirectBody && rule.id !== 'class-constructor') continue;
+      if (classDirectBody && !['class-constructor', 'class-static'].includes(rule.id)) continue;
       if (typeof rule.match !== 'function' || !rule.match(context)) continue;
       contextMatched = true;
       if (rule.showWithoutPrefix) showWithoutPrefix = true;
