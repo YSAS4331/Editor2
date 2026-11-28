@@ -29,7 +29,7 @@ export class JavaScriptParser extends Parser {
     const take = () => { const t=cur(); if(t){i++;previous=t;} return t; };
     const eat = s => val()===s ? take() : null;
     const expect = (s,msg=`「${s}」が必要です。`) => eat(s) || (report(msg),null);
-    const isId = t => !!t && ['identifier','contextualKeyword'].includes(t.type);
+    const isId = t => !!t && ['identifier','contextualKeyword','function','property','className','constant'].includes(t.type);
     const id = () => {
       const t=cur();
       if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as'].includes(t.value)) {
