@@ -479,7 +479,7 @@ class Editor extends HTMLElement {
 
   #bindEvents() {
     this.#textarea.addEventListener('input', event => {
-      debug.log('Editor', 'input', { inputType: event.inputType, length: this.#textarea.value.length });
+      debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length });
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
@@ -493,6 +493,7 @@ class Editor extends HTMLElement {
       this.#updateCompletions();
     });
     this.#textarea.addEventListener('keyup', event => {
+      debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
       // IME may end its composition event before the navigation key is released.
       // Consume that matching keyup before touching editor selection or completions.
       if (this.#imeNavigationKey) {
@@ -507,6 +508,7 @@ class Editor extends HTMLElement {
       }
     });
     this.#textarea.addEventListener('select', () => {
+      debug.log('IME Trace', 'select', { composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
       // Selection changes can be emitted by the IME while moving conversion candidates.
       // Do not let them refresh completions during or immediately after IME navigation.
       if (this.#composing || this.#imeNavigationKey) return;
@@ -522,19 +524,19 @@ class Editor extends HTMLElement {
       this.#completionRequestId++;
       this.#hideCompletions();
       this.#view.setComposing(true);
-      debug.log('Editor', 'composition:start');
+      debug.log('IME Trace', 'compositionstart', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length });
     });
     this.#textarea.addEventListener('compositionend', () => {
       this.#composing = false;
       this.#view.syncFromTextarea();
       this.#view.setComposing(false);
-      debug.log('Editor', 'composition:end', { length: this.#textarea.value.length });
+      debug.log('IME Trace', 'compositionend', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length, imeNavigationKey: this.#imeNavigationKey });
       this.#scheduleHighlight();
       if (!this.#imeNavigationKey) this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('keydown', event => {
-      debug.log('Editor', 'keydown', { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
+      debug.log('IME Trace', 'keydown', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
       if (this.#composing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
         this.#imeNavigationKey = true;
       }
