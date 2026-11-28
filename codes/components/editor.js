@@ -320,10 +320,6 @@ class Editor extends HTMLElement {
       this.#renderGutter();
     });
 
-    this.#textarea.addEventListener('scroll', () => {
-      this.#view.syncScroll();
-    });
-
     this.#textarea.addEventListener('compositionstart', () => {
       this.#composing = true;
     });
