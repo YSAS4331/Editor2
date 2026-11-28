@@ -23,6 +23,31 @@ const REGEX_PREFIX_KEYWORDS = new Set([
 ]);
 const identifierStart = /^[$_\p{ID_Start}]$/u;
 const identifierPart = /^[$_\u200C\u200D\p{ID_Continue}]$/u;
+const pointAt = (source, index) => source.codePointAt(index);
+const pointLength = point => point > 0xFFFF ? 2 : 1;
+const identifierStartAt = (source, index) => {
+  const point = pointAt(source, index);
+  return point !== undefined && identifierStart.test(String.fromCodePoint(point));
+};
+const identifierPartAt = (source, index) => {
+  const point = pointAt(source, index);
+  return point !== undefined && identifierPart.test(String.fromCodePoint(point));
+};
+const unicodeEscapeAt = (source, index) => {
+  if (source[index] !== '\\\\' || source[index + 1] !== 'u') return null;
+  if (source[index + 2] === '{') {
+    const end = source.indexOf('}', index + 3);
+    if (end < 0) return null;
+    const raw = source.slice(index + 3, end);
+    if (!/^[0-9a-f]{1,6}$/i.test(raw)) return null;
+    const point = Number.parseInt(raw, 16);
+    return point <= 0x10FFFF ? { point, end: end + 1 } : null;
+  }
+  const raw = source.slice(index + 2, index + 6);
+  return /^[0-9a-f]{4}$/i.test(raw)
+    ? { point: Number.parseInt(raw, 16), end: index + 6 }
+    : null;
+};
 const isDigit = c => c >= '0' && c <= '9';
 const isHex = c => !!c && /[0-9a-f]/i.test(c);
 const isBinary = c => c === '0' || c === '1';
