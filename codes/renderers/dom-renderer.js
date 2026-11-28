@@ -14,14 +14,15 @@ export class DOMRenderer extends Renderer {
   mount() {
     super.mount();
     if (!this.#element) {
-      this.#element = this.host.querySelector('.highlight');
+      this.#element = this.host.querySelector('.highlight-dom');
       if (!this.#element) {
         this.#element = this.host.ownerDocument.createElement('pre');
-        this.#element.className = 'highlight';
+        this.#element.className = 'highlight highlight-dom';
         this.#element.setAttribute('aria-hidden', 'true');
         this.host.prepend(this.#element);
       }
     }
+    this.#element.classList.add('highlight-dom');
     return this;
   }
 
