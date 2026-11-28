@@ -1,6 +1,7 @@
 import { Position } from './position.js';
 import { Range } from './range.js';
 import { Rope } from './rope.js';
+import { Events } from './events.js';
 
 /**
  * Language- and UI-independent text document.
@@ -9,6 +10,7 @@ import { Rope } from './rope.js';
 export class Document {
   #rope;
   #listeners = new Set();
+  #events = new Events();
   #version = 0;
 
   constructor(value = '') {
@@ -149,6 +151,20 @@ export class Document {
     return this;
   }
 
+  on(type, listener) {
+    if (type !== 'change') throw new TypeError('Document only emits the change event');
+    return this.#events.on(type, listener);
+  }
+
+  once(type, listener) {
+    if (type !== 'change') throw new TypeError('Document only emits the change event');
+    return this.#events.once(type, listener);
+  }
+
+  off(type, listener) {
+    return this.#events.off(type, listener);
+  }
+
   onDidChange(listener) {
     if (typeof listener !== 'function') {
       throw new TypeError('listener must be a function');
@@ -187,6 +203,7 @@ export class Document {
     for (const listener of [...this.#listeners]) {
       listener(event, this);
     }
+    this.#events.emit('change', event);
   }
 }
 
