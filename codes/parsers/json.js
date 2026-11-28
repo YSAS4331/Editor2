@@ -11,9 +11,10 @@ export class JSONParser extends Parser {
 
   static parse(tokens, source, context = {}) {
     const diagnostics = [];
+    const allowComments = context.language === 'jsonc';
     const stream = tokens.filter(token =>
       !(token.type === 'plain' && /^\s*$/.test(token.value)) &&
-      token.type !== 'comment'
+      !(allowComments && token.type === 'comment')
     );
     let index = 0;
 
