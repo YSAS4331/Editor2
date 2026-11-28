@@ -41,9 +41,11 @@ export class CompletionProvider {
 
     const candidates = [];
     let contextMatched = false;
+    let showWithoutPrefix = false;
     for (const rule of lexer?.completionRules ?? []) {
       if (typeof rule.match !== 'function' || !rule.match(context)) continue;
       contextMatched = true;
+      if (rule.showWithoutPrefix) showWithoutPrefix = true;
       const values = typeof rule.items === 'function' ? rule.items(context) : rule.items;
       for (const item of values ?? []) candidates.push({ ...item, _priority: rule.priority ?? 0 });
     }
@@ -89,7 +91,7 @@ export class CompletionProvider {
       from: position - prefix.length, to: position,
       // Automatic completion requires actual typed text. Empty-prefix
       // suggestions are reserved for an explicit Ctrl+Space request.
-      shouldShow: result.length > 0 && (Boolean(prefix) || force)
+      shouldShow: result.length > 0 && (Boolean(prefix) || showWithoutPrefix || force)
     });
   }
 }
