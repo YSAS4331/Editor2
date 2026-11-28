@@ -46,9 +46,13 @@ export class CompletionProvider {
     });
 
     const candidates = [];
-    const dot = significant.at(-1)?.value === '.' ? significant.at(-1) : null;
+    const lastSignificant = significant.at(-1);
+    const hasMemberPrefix = ['identifier','className'].includes(lastSignificant?.type) &&
+      significant.at(-2)?.value === '.';
+    const dot = hasMemberPrefix ? significant.at(-2) :
+      lastSignificant?.value === '.' ? lastSignificant : null;
     if (dot) {
-      const receiver = significant.at(-2);
+      const receiver = hasMemberPrefix ? significant.at(-3) : significant.at(-2);
       let memberNames = [];
       if (receiver?.value === 'this') {
         const stack = [];
