@@ -62,8 +62,7 @@ export class CompletionProvider {
       let memberNames = [];
       if (receiver?.value === 'this') {
         // "this" completion is only meaningful in an instance method body.
-        if (!completionContext.insideClass || !completionContext.insideFunction ||
-            completionContext.insideConstructor && !completionContext.insideClass) {
+        if (!completionContext.insideClass || !completionContext.insideFunction) {
           memberNames = [];
         } else {
         const stack = [];
@@ -78,8 +77,15 @@ export class CompletionProvider {
           } else if (token.value === '}') stack.pop();
         }
         const className = [...stack].reverse().find(Boolean);
-        const info = memberIndex?.classes?.find(item => item.name === className);
-        memberNames = info?.instance ?? [];
+        let current = memberIndex?.classes?.find(item => item.name === className);
+        const seen = new Set();
+        while (current && !seen.has(current.name)) {
+          seen.add(current.name);
+          memberNames.push(...current.instance.filter(name =>
+            current.name === className || !name.startsWith('#')
+          ));
+          current = memberIndex?.classes?.find(item => item.name === current.superClass);
+        }
         }
       } else if (receiver && memberTokenTypes.has(receiver.type)) {
         const name = receiver.value;
