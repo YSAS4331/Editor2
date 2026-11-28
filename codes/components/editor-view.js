@@ -182,7 +182,7 @@ const MARKUP = `
         <div class="workspace">
           <div class="gutter" aria-hidden="true"></div>
           <div class="surface">
-            <pre class="highlight" aria-hidden="true"></pre>
+            <pre class="highlight highlight-dom" aria-hidden="true"></pre>
             <textarea spellcheck="false" autocapitalize="off" autocomplete="off"
               autocorrect="off" wrap="off" part="input"></textarea>
           </div>
