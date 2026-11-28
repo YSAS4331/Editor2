@@ -90,7 +90,7 @@ class Editor extends HTMLElement {
   #loadId = 0;
   #connected = false;
   #composing = false;
-  #maxHighlightLength = 20000;
+  #maxHighlightLength = 100000;
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
@@ -331,7 +331,7 @@ class Editor extends HTMLElement {
     this.#timer = setTimeout(() => {
       this.#renderHighlight();
       this.#renderStatus();
-    }, 200);
+    }, 60);
   }
 
   #emitInput(inputType) {
