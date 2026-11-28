@@ -173,6 +173,16 @@ export class JavaScriptLexer extends Lexer {
       ]
     },
     {
+      id: 'class-static',
+      priority: 0,
+      match: ({ prefix, completionContext }) =>
+        Boolean(prefix) && 'static'.startsWith(prefix.toLowerCase()) &&
+        completionContext.insideClass && !completionContext.insideFunction,
+      items: () => [
+        { label: 'static', insertText: 'static', kind: 'keyword', detail: 'Static member modifier' }
+      ]
+    },
+    {
       id: 'super-completion',
       priority: 0,
       match: ({ prefix, completionContext }) =>
