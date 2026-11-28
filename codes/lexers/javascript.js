@@ -89,17 +89,24 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'initializer-value',
       priority: 5,
-      match: ({ previousWord }) => ['=', 'return', '=>'].includes(previousWord),
-      items: ({ symbols }) => [
-        ...[...LITERALS, 'undefined', 'NaN', 'Infinity'].map(value => ({
-          label: value, insertText: value, kind: 'constant', detail: 'JavaScript value'
-        })),
-        ...symbols.map(symbol => ({
-          label: symbol.name, insertText: symbol.name,
-          kind: symbol.kind === 'function' ? 'function' : 'variable',
-          detail: symbol.kind
-        }))
-      ]
+      match: ({ previousWord }) => ['=', 'return'].includes(previousWord),
+      items: ({ symbols, before }) => {
+        const declarationInitializer = /\\b(?:const|let|var)\\s+[$_\\p{ID_Continue}]+\\s*=\\s*$/u.test(before);
+        return [
+          ...[...LITERALS, 'undefined', 'NaN', 'Infinity'].map(value => ({
+            label: value, insertText: value, kind: 'constant', detail: 'JavaScript value'
+          })),
+          ...symbols.map(symbol => ({
+            label: symbol.name, insertText: symbol.name,
+            kind: symbol.kind === 'function' ? 'function' : 'variable',
+            detail: symbol.kind
+          })),
+          ...(declarationInitializer ? [
+            { label: '() => { … }', insertText: '() => {\\n  \\n}', kind: 'snippet', detail: 'Arrow function (block body)' },
+            { label: 'value => value', insertText: 'value => value', kind: 'snippet', detail: 'Arrow function (expression body)' }
+          ] : [])
+        ];
+      }
     },
     {
       id: 'statement-keywords',
