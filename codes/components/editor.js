@@ -16,6 +16,7 @@ import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
+import { ScopeAnalyzer } from '../analyzers/index.js';
 import { debug } from '../debug.js';
 
 class Editor extends HTMLElement {
@@ -179,6 +180,24 @@ class Editor extends HTMLElement {
     const result = Parser.parse(tokens, source, { language: this.#lang, editor: this });
     debug.log('Editor', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
     return result;
+  }
+
+  async analyze() {
+    const parsed = await this.parse();
+    if (!parsed?.ast) return null;
+    const analysis = ScopeAnalyzer.analyze(parsed.ast, this.value);
+    return Object.freeze({
+      ...parsed,
+      symbols: analysis.symbols,
+      scopes: analysis.scopes,
+      diagnostics: Object.freeze([...(parsed.diagnostics ?? []), ...analysis.diagnostics]),
+      analysis
+    });
+  }
+
+  async getSymbols() {
+    const result = await this.analyze();
+    return result?.symbols ?? [];
   }
 
   get lang() { return this.#lang; }
