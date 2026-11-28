@@ -12,6 +12,8 @@
  * The editor resolves a language and renders the returned tokens.
  */
 
+import { EditorCore, Position, Selection } from '../core/index.js';
+
 class Editor extends HTMLElement {
   static lexers = new Map();
   static lexerModule = '../lexers/index.js';
@@ -50,6 +52,9 @@ class Editor extends HTMLElement {
   }
 
   #root;
+  #core;
+  #coreUnsubscribe = null;
+  #syncingCore = false;
   #textarea;
   #highlight;
   #gutter;
@@ -258,6 +263,13 @@ class Editor extends HTMLElement {
     this.#gutter = this.#root.querySelector('.gutter');
     this.#status = this.#root.querySelector('.status');
 
+    this.#core = new EditorCore();
+    this.#core.commands.register('history.undo', () => this.#core.history.undo());
+    this.#core.commands.register('history.redo', () => this.#core.history.redo());
+    this.#core.keybindings.register('ctrl+z', 'history.undo', { source: 'core' });
+    this.#core.keybindings.register('ctrl+y', 'history.redo', { source: 'core' });
+    this.#core.keybindings.register('ctrl+shift+z', 'history.redo', { source: 'core' });
+    this.#coreUnsubscribe = this.#core.on('change', () => this.#syncFromCore());
     this.#bindEvents();
   }
 
@@ -265,6 +277,7 @@ class Editor extends HTMLElement {
     this.#connected = true;
     this.#syncAttributes();
     this.#loadLexer();
+    this.#syncCoreFromTextarea();
     this.#render();
   }
 
@@ -292,11 +305,17 @@ class Editor extends HTMLElement {
     }
   }
 
-  get value() { return this.#textarea.value; }
+  get value() { return this.#core.document.getText(); }
   set value(value) {
-    this.#textarea.value = String(value ?? '');
+    const next = String(value ?? '');
+    if (this.#core.document.getText() !== next) {
+      this.#core.document.replace([0, this.#core.document.length], next);
+    }
+    this.#textarea.value = next;
     this.#render();
   }
+
+  get core() { return this.#core; }
 
   get lang() { return this.#lang; }
   set lang(value) {
@@ -330,6 +349,7 @@ class Editor extends HTMLElement {
     const start = this.#textarea.selectionStart;
     const end = this.#textarea.selectionEnd;
     this.#textarea.setRangeText(input, start, end, 'end');
+    this.#syncCoreFromTextarea();
     this.#render();
     this.#emitInput('insertText');
   }
@@ -526,16 +546,58 @@ class Editor extends HTMLElement {
     this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
+  #syncCoreFromTextarea() {
+    if (this.#syncingCore) return;
+    const value = this.#textarea.value;
+    const document = this.#core.document;
+    if (document.getText() !== value) {
+      this.#syncingCore = true;
+      try { document.replace([0, document.length], value); }
+      finally { this.#syncingCore = false; }
+    }
+    this.#syncSelectionToCore();
+  }
+
+  #syncSelectionToCore() {
+    const document = this.#core.document;
+    const anchor = document.getPositionAt(this.#textarea.selectionStart);
+    const active = document.getPositionAt(this.#textarea.selectionEnd);
+    this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
+  }
+
+  #syncFromCore() {
+    const value = this.#core.document.getText();
+    if (this.#textarea.value !== value) {
+      const start = this.#textarea.selectionStart;
+      const end = this.#textarea.selectionEnd;
+      this.#textarea.value = value;
+      this.#textarea.setSelectionRange(
+        Math.min(start, value.length), Math.min(end, value.length)
+      );
+    }
+    this.#render();
+  }
+
   #bindEvents() {
     this.#textarea.addEventListener('input', () => {
+      this.#syncCoreFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
     });
 
     this.#textarea.addEventListener('change', () => this.#render());
-    this.#textarea.addEventListener('click', () => this.#renderGutter());
-    this.#textarea.addEventListener('keyup', () => this.#renderGutter());
-    this.#textarea.addEventListener('select', () => this.#renderGutter());
+    this.#textarea.addEventListener('click', () => {
+      this.#syncSelectionToCore();
+      this.#renderGutter();
+    });
+    this.#textarea.addEventListener('keyup', () => {
+      this.#syncSelectionToCore();
+      this.#renderGutter();
+    });
+    this.#textarea.addEventListener('select', () => {
+      this.#syncSelectionToCore();
+      this.#renderGutter();
+    });
 
     this.#textarea.addEventListener('scroll', () => {
       this.#highlight.scrollTop = this.#textarea.scrollTop;
@@ -578,6 +640,21 @@ class Editor extends HTMLElement {
 
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
+
+    if ((event.ctrlKey || event.metaKey) && !event.altKey) {
+      const modifier = event.metaKey ? 'meta' : 'ctrl';
+      const key = [modifier, event.shiftKey ? 'shift' : null, event.key.toLowerCase()]
+        .filter(Boolean).join('+');
+      const dispatched = this.#core.keybindings.dispatch(key, this.#core.commands, {
+        editor: this, core: this.#core, readOnly: this.#textarea.readOnly,
+        disabled: this.#textarea.disabled
+      });
+      if (dispatched.handled) {
+        event.preventDefault();
+        return;
+      }
+    }
+
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
     if (this.#textarea.readOnly || this.#textarea.disabled) return;
 
@@ -603,6 +680,7 @@ class Editor extends HTMLElement {
         textarea.selectionStart = start + this.#tab.length;
         textarea.selectionEnd = end + this.#tab.length * block.split('\n').length;
       }
+      this.#syncCoreFromTextarea();
       this.#render();
       this.#emitInput('insertText');
       return;
@@ -618,6 +696,7 @@ class Editor extends HTMLElement {
     if (pair && value[end] === pair) {
       textarea.setSelectionRange(start + insert.length, start + insert.length);
     }
+    this.#syncCoreFromTextarea();
     this.#render();
     this.#emitInput('insertLineBreak');
   }
