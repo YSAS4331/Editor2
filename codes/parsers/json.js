@@ -46,9 +46,9 @@ export class JSONParser extends Parser {
       for (let i = 1; i < raw.length - 1; i++) {
         const code = raw.charCodeAt(i);
         if (code < 0x20) return false;
-        if (raw[i] !== '\\\\') continue;
+        if (raw[i] !== '\\') continue;
         const escaped = raw[++i];
-        if ('"\\\\/bfnrt'.includes(escaped)) continue;
+        if ('"\\/bfnrt'.includes(escaped)) continue;
         if (escaped !== 'u' || !/^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) return false;
         i += 4;
       }
