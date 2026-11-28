@@ -136,6 +136,26 @@ export class JavaScriptParser extends Parser {
           block:blockNode,handler,finalizer
         });
       }
+      if(val()==='do') {
+        const s=take().start, body=statement();
+        expect('while'); expect('('); const test=expression(); expect(')'); semi();
+        return node('DoWhileStatement',s,previous?.end ?? test.end,{body,test});
+      }
+      if(val()==='switch') {
+        const s=take().start; expect('('); const discriminant=expression(); expect(')'); expect('{');
+        const cases=[];
+        while(cur() && val()!=='}') {
+          const cs=start(cur()); let test=null;
+          if(eat('case')) test=expression();
+          else if(eat('default')) test=null;
+          else { report('case または default が必要です。'); take(); continue; }
+          expect(':'); const consequent=[];
+          while(cur() && !['case','default','}'].includes(val())) consequent.push(statement());
+          cases.push(node('SwitchCase',cs,consequent.at(-1)?.end ?? previous?.end ?? cs,{test,consequent}));
+        }
+        const close=expect('}');
+        return node('SwitchStatement',s,close?.end ?? previous?.end ?? s,{discriminant,cases});
+      }
       if(val()==='while') {
         const s=take().start;expect('(');const test=expression();expect(')');const body=statement();
         return node('WhileStatement',s,body.end,{test,body});
