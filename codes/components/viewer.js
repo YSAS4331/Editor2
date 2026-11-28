@@ -124,7 +124,11 @@ class Viewer extends HTMLElement {
     }
 
     try {
-      await Editor.loadLexers();
+      try {
+        await Editor.loadLexers();
+      } catch {
+        // A host may register Lexers directly without providing a loader module.
+      }
       const Lexer = Editor.lexers.get(lang);
       if (!Lexer) throw new Error(`No Lexer registered for "${lang}"`);
       if (typeof Lexer.tokenize !== 'function') {
