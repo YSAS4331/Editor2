@@ -52,8 +52,8 @@ export class ScopeAnalyzer {
         });
       } else if (pattern.type === 'RestElement') visitPatternDefaults(pattern.argument, scope);
     };
-    const bindPattern = (pattern, scope, kind, initialized = false) => {
-      patternNames(pattern, (name, node) => declare(scope, name, kind, node, { initialized, mutable: kind !== 'const' && kind !== 'class' && kind !== 'import' }));
+    const bindPattern = (pattern, scope, kind, initialized = false, initializer = null) => {
+      patternNames(pattern, (name, node) => declare(scope, name, kind, node, { initialized, initializer, initialValue: initializer ? source.slice(initializer.start, initializer.end) : null, mutable: kind !== 'const' && kind !== 'class' && kind !== 'import' }));
       visitPatternDefaults(pattern, scope);
     };
     const reference = (node, scope, write = false) => {
@@ -82,7 +82,7 @@ export class ScopeAnalyzer {
         }
         case 'VariableDeclaration':
           node.declarations?.forEach(declarator => {
-            bindPattern(declarator.id, scope, node.kind, !!declarator.init);
+            bindPattern(declarator.id, scope, node.kind, !!declarator.init, declarator.init);
             if (declarator.init) visit(declarator.init, scope, declarator, 'init');
           });
           return;
@@ -189,7 +189,9 @@ export class ScopeAnalyzer {
       declaration: symbol.declaration,
       references: Object.freeze([...symbol.references]),
       writes: Object.freeze([...symbol.writes]),
-      mutable: symbol.mutable
+      mutable: symbol.mutable,
+      initialValue: symbol.initialValue,
+      initializer: symbol.initializer
     }));
     return Object.freeze({
       symbols: Object.freeze(symbols),
