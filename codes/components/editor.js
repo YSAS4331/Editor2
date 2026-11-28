@@ -281,6 +281,7 @@ class Editor extends HTMLElement {
 
   connectedCallback() {
     this.#connected = true;
+    this.#view.connect();
     this.#syncAttributes();
     this.#loadLexer();
     this.#view.syncFromTextarea();
@@ -290,6 +291,7 @@ class Editor extends HTMLElement {
 
   disconnectedCallback() {
     this.#connected = false;
+    this.#view.dispose();
     clearTimeout(this.#timer);
     this.#loadId++;
   }
