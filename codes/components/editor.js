@@ -13,10 +13,10 @@
  */
 
 import { EditorCore } from '../core/index.js';
-import { EditorView } from './editor-view.js';
+import { EditorView } from './editor-view.js';\nimport { lexerRegistry } from '../lexers/registry.js';
 
 class Editor extends HTMLElement {
-  static lexers = new Map();
+  static lexers = lexerRegistry.languages;
   static lexerModule = '../lexers/index.js';
   static lexerLoadPromise = null;
 
