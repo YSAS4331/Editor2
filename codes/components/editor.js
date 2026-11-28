@@ -214,7 +214,12 @@ class Editor extends HTMLElement {
 
   async getCompletions({ position = this.selectionStart, limit = 30, force = false } = {}) {
     const source = this.value;
-    const analysis = await this.analyze();
+    let analysis = null;
+    try {
+      analysis = await this.analyze();
+    } catch (error) {
+      debug.warn('Completion', 'analysis:failed', error);
+    }
     const symbols = (analysis?.symbols ?? []).filter(symbol =>
       symbol.declaration?.start <= position
     );
