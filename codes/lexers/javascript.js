@@ -267,17 +267,29 @@ export class JavaScriptLexer extends Lexer {
           continue;
         }
 
-        if (c === '#' && identifierStart.test(next || '')) {
-          i += 2;
-          while (i < source.length && identifierPart.test(source[i])) i++;
+        if (c === '#' && identifierStartAt(source, i + 1)) {
+          i++;
+          i += pointLength(pointAt(source, i));
+          while (i < source.length && identifierPartAt(source, i)) {
+            i += pointLength(pointAt(source, i));
+          }
           push('identifier', begin, i);
           continue;
         }
 
-        if (identifierStart.test(c)) {
-          i++;
-          while (i < source.length && identifierPart.test(source[i])) i++;
-          const word = source.slice(begin, i);
+        if (identifierStartAt(source, i) || unicodeEscapeAt(source, i)) {
+          let word = '';
+          let first = true;
+          while (i < source.length) {
+            const escape = unicodeEscapeAt(source, i);
+            const point = escape ? escape.point : pointAt(source, i);
+            if (point === undefined) break;
+            const character = String.fromCodePoint(point);
+            if (!(first ? identifierStart : identifierPart).test(character)) break;
+            word += character;
+            i = escape ? escape.end : i + pointLength(point);
+            first = false;
+          }
           const type = LITERALS.has(word) ? (word === 'null' ? 'null' : 'boolean') :
             KEYWORDS.has(word) ? 'keyword' :
             CONTEXTUAL_KEYWORDS.has(word) ? 'contextualKeyword' : 'identifier';
