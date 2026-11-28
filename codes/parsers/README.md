@@ -15,18 +15,9 @@ static parse(tokens, source, context) {
 }
 ```
 
-AST nodes use this common shape:
+AST nodes share `type`, `start`, and `end` metadata. Offsets are UTF-16 code units and ranges are half-open `[start, end)`. Child relationships are represented by each node type's semantic fields (such as `body`, `declarations`, `id`, `init`, `left`, and `right`); parsers should not duplicate those references in a generic `children` array.
 
-```js
-{
-  type: 'Object',
-  start: 0,
-  end: 12,
-  children: []
-}
-```
-
-Offsets are UTF-16 code units and ranges are half-open `[start, end)`. Node-specific fields may be added, but `type`, `start`, and `end` are consistent across languages. Parent-child relationships use `children`; semantic fields such as an object's `key` and `value` may also reference child nodes.
+`JavaScriptParser` follows the ESTree-style node layout: for example, `Program.body`, `VariableDeclaration.declarations`, and `VariableDeclarator.id/init`. This keeps the AST compact and makes it compatible in shape with common JavaScript tooling. The current implementation is still a partial parser and does not yet guarantee full ESTree or ECMAScript conformance.
 
 Diagnostics use this shape:
 
