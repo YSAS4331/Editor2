@@ -422,12 +422,12 @@ class Editor extends HTMLElement {
       const span = document.createElement('span');
       const type = String(token.type || 'plain').replace(/[^a-zA-Z0-9_-]/g, '');
       const styleValue = styles[type];
-      span.className = \`token-\${type}\`;
+      span.className = `token-${type}`;
       span.textContent = String(token.value ?? '');
 
       if (typeof styleValue === 'string' && styleValue.trim()) {
         const value = styleValue.trim();
-        span.style.color = value.startsWith('--') ? \`var(\${value})\` : value;
+        span.style.color = value.startsWith('--') ? `var(${value})` : value;
       }
       fragment.append(span);
     }
@@ -454,7 +454,7 @@ class Editor extends HTMLElement {
     if (lineCount !== this.#lineCount) {
       this.#lineCount = lineCount;
       this.#gutter.innerHTML = Array.from({ length: lineCount }, (_, index) =>
-        \`<div class="gutter-line">\${index + 1}</div>\`
+        `<div class="gutter-line">${index + 1}</div>`
       ).join('');
       this.#activeLine = 0;
     }
@@ -467,7 +467,7 @@ class Editor extends HTMLElement {
   }
 
   #renderStatus() {
-    this.#status.textContent = \`\${this.#textarea.value.length} characters · \${this.#lineCount} lines\`;
+    this.#status.textContent = `${this.#textarea.value.length} characters · ${this.#lineCount} lines`;
   }
 
   #render() {
