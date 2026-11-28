@@ -49,6 +49,10 @@ export class JavaScriptParser extends Parser {
       return node('BlockStatement',open?.start ?? start(previous),close?.end ?? previous?.end ?? start(previous),{body});
     };
     const binding = () => {
+      if(eat('...')) {
+        const s=previous.start, argument=binding();
+        return node('RestElement',s,argument.end,{argument});
+      }
       if(val()==='{') {
         const open=take(), properties=[];
         while(cur() && val()!=='}') {
@@ -242,7 +246,15 @@ export class JavaScriptParser extends Parser {
           break;
         }
         const args=[];
-        if(eat('(')) { while(cur()&&val()!==')') { args.push(assignment()); if(!eat(',')) break; } const close=expect(')'); return node('NewExpression',t.start,close?.end ?? previous?.end ?? callee.end,{callee,arguments:args}); }
+        if(eat('(')) {
+          while(cur()&&val()!==')') {
+            if(eat('...')) { const s=previous.start, argument=assignment(); args.push(node('SpreadElement',s,argument.end,{argument})); }
+            else args.push(assignment());
+            if(!eat(',')) break;
+          }
+          const close=expect(')');
+          return node('NewExpression',t.start,close?.end ?? previous?.end ?? callee.end,{callee,arguments:args});
+        }
         return node('NewExpression',t.start,callee.end,{callee,arguments:args});
       }
       if(t.value==='this'||t.value==='super'){take();return node(t.value==='this'?'ThisExpression':'Super',t.start,t.end);}
@@ -316,7 +328,17 @@ export class JavaScriptParser extends Parser {
         if(eat('.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false});continue;}
         if(eat('?.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false,optional:true});continue;}
         if(eat('[')){const property=expression(),close=expect(']');e=node('MemberExpression',e.start,close?.end ?? property.end,{object:e,property,computed:true});continue;}
-        if(eat('(')){const args=[];while(cur()&&val()!==')'){args.push(assignment());if(!eat(','))break;}const close=expect(')');e=node('CallExpression',e.start,close?.end ?? previous?.end ?? e.end,{callee:e,arguments:args});continue;}
+        if(eat('(')){
+          const args=[];
+          while(cur()&&val()!==')') {
+            if(eat('...')) { const s=previous.start, argument=assignment(); args.push(node('SpreadElement',s,argument.end,{argument})); }
+            else args.push(assignment());
+            if(!eat(',')) break;
+          }
+          const close=expect(')');
+          e=node('CallExpression',e.start,close?.end ?? previous?.end ?? e.end,{callee:e,arguments:args});
+          continue;
+        }
         if(val()==='++'||val()==='--'){const op=take();e=node('UpdateExpression',e.start,op.end,{operator:op.value,argument:e,prefix:false});continue;}
         if(eat('=>')){
           let params=e.type==='ParenthesizedExpression'?[e.expression]:[e];
