@@ -31,7 +31,7 @@ class Editor extends HTMLElement {
         const exported = module.default ?? Object.values(module);
         const lexers = Array.isArray(exported) ? exported : [exported];
         for (const Lexer of lexers) {
-          if (typeof Lexer === 'function' && (Array.isArray(Lexer.langMap) || Array.isArray(Lexer.langs))) Editor.registerLexer(Lexer);
+          if (typeof Lexer === 'function' && ((Array.isArray(Lexer.langMap) && Lexer.langMap.length) || Array.isArray(Lexer.langs))) Editor.registerLexer(Lexer);
         }
         return Editor.lexers;
       }).catch(error => {
