@@ -51,5 +51,5 @@ Add a Parser class to `codes/parsers/index.js` and include it in the exported `p
 
 - `PlainParser`: wraps source text in a simple Document/Text AST.
 - `JSONParser`: recursive-descent parser for JSON and JSONC comments. Trailing commas are diagnosed.
+- `JavaScriptParser`: recursive-descent statement parser with Pratt expression parsing, partial AST recovery, and common modern JavaScript syntax. This is an initial implementation, not complete ECMAScript specification conformance.
 
-JavaScript parsing is intentionally not implemented yet. It will be added as a separate parser rather than pretending that tokenization alone is syntax parsing.
