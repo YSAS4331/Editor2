@@ -169,7 +169,6 @@ const STYLE = `
     :host([disabled]) textarea { cursor: not-allowed; }
   `;
 const MARKUP = `
-      <style>${this.#style}</style>
       <section class="editor">
         <header class="toolbar">
           <span class="language" part="language"></span>
