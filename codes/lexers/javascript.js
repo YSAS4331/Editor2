@@ -34,7 +34,7 @@ const identifierPartAt = (source, index) => {
   return point !== undefined && identifierPart.test(String.fromCodePoint(point));
 };
 const unicodeEscapeAt = (source, index) => {
-  if (source[index] !== '\\\\' || source[index + 1] !== 'u') return null;
+  if (source[index] !== '\\' || source[index + 1] !== 'u') return null;
   if (source[index + 2] === '{') {
     const end = source.indexOf('}', index + 3);
     if (end < 0) return null;
