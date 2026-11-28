@@ -92,7 +92,13 @@ export class CompletionProvider {
         const classInfo = memberIndex?.classes?.find(item => item.name === name);
         const instanceClass = memberIndex?.instances?.[name];
         if (classInfo) {
-          memberNames = classInfo.static;
+          let current = classInfo;
+          const seen = new Set();
+          while (current && !seen.has(current.name)) {
+            seen.add(current.name);
+            memberNames.push(...current.static.filter(name => !name.startsWith('#')));
+            current = memberIndex?.classes?.find(item => item.name === current.superClass);
+          }
         } else if (instanceClass) {
           let current = memberIndex?.classes?.find(item => item.name === instanceClass);
           const seen = new Set();
