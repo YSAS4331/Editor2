@@ -283,7 +283,10 @@ class Editor extends HTMLElement {
   #selectCompletion(index = this.#completionIndex) {
     const item = this.#completionItems[index];
     if (!item) return false;
-    this.#textarea.setRangeText(item.insertText, this.#completionFrom, this.#completionTo, 'end');
+    const insertText = item.kind === 'function' && !item.insertText.includes('(')
+      ? item.insertText + '()'
+      : item.insertText;
+    this.#textarea.setRangeText(insertText, this.#completionFrom, this.#completionTo, 'end');
     this.#view.syncFromTextarea();
     this.#view.syncSelectionFromTextarea();
     this.#render();
