@@ -60,10 +60,9 @@ export class Document {
       throw new RangeError('Offset is out of range');
     }
 
-    const textBefore = this.#rope.getText(0, offset);
-    const lastBreak = textBefore.lastIndexOf('\n');
-    const line = (textBefore.match(/\n/g) || []).length;
-    return new Position(line, offset - lastBreak - 1);
+    const line = this.#rope.getLineNumberAt(offset);
+    const lineStart = this.#rope.getLineStart(line);
+    return new Position(line, offset - lineStart);
   }
 
   getOffsetAt(position) {
@@ -76,11 +75,10 @@ export class Document {
     const lineEnd = position.line + 1 < this.lineCount
       ? this.#rope.getLineStart(position.line + 1) - 1
       : this.length;
-    let contentEnd = lineEnd;
-    if (lineEnd < this.length && this.#rope.getText(lineEnd - 1, lineEnd) === '\\r') {
-      contentEnd--;
-    }
-    const lineLength = contentEnd - lineStart;
+    const hasCarriageReturn = lineEnd > lineStart &&
+      lineEnd < this.length &&
+      this.#rope.getText(lineEnd - 1, lineEnd) === '\r';
+    const lineLength = lineEnd - lineStart - (hasCarriageReturn ? 1 : 0);
 
     if (position.character > lineLength) {
       throw new RangeError('Character index is out of range');
