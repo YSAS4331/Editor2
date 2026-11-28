@@ -576,8 +576,80 @@ class Editor extends HTMLElement {
     });
   }
 
+
+  #applyAutoClosing(event) {
+    const textarea = this.#textarea;
+    const rules = this.#lexer?.autoClosingRules;
+    if (!Array.isArray(rules) || !rules.length) return false;
+
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const source = textarea.value;
+
+    if (event.key === 'Backspace' && start === end && start > 0) {
+      const rule = rules.find(item => {
+        const open = typeof item.open === 'string' ? item.open : null;
+        const close = typeof item.close === 'string' ? item.close : null;
+        return open && close && source.slice(start - open.length, start) === open &&
+          source.slice(start, start + close.length) === close;
+      });
+      if (rule) {
+        event.preventDefault();
+        textarea.setRangeText('', start - rule.open.length, start + rule.close.length, 'end');
+        this.#view.syncFromTextarea();
+        this.#render();
+        this.#emitInput('deleteContentBackward');
+        return true;
+      }
+      return false;
+    }
+
+    if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return false;
+    const tokens = this.#getTokens(source) ?? [];
+    const tokenAtCursor = tokens.find(token =>
+      token.start < start && start < token.end ||
+      start > 0 && token.start <= start - 1 && start - 1 < token.end
+    );
+
+    for (const rule of rules) {
+      const open = typeof rule.open === 'string' ? rule.open :
+        typeof rule.open === 'function' ? rule.open({ source, start, end, event, tokens, lexer: this.#lexer }) : null;
+      if (open !== event.key) continue;
+
+      if (rule.notIn?.includes(tokenAtCursor?.type)) continue;
+      if (typeof rule.when === 'function' &&
+          !rule.when({ source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer })) continue;
+
+      const close = typeof rule.close === 'function'
+        ? rule.close({ source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer })
+        : rule.close;
+      if (typeof close !== 'string' || !close) continue;
+
+      if (start === end && rule.skipIfNext && source.startsWith(close, start)) {
+        event.preventDefault();
+        textarea.setSelectionRange(start + close.length, start + close.length);
+        this.#view.syncSelectionFromTextarea();
+        return true;
+      }
+
+      event.preventDefault();
+      const selected = source.slice(start, end);
+      textarea.setRangeText(open + selected + close, start, end, 'end');
+      const cursor = start + open.length;
+      if (selected) textarea.setSelectionRange(cursor, cursor + selected.length);
+      else textarea.setSelectionRange(cursor, cursor);
+      this.#view.syncFromTextarea();
+      this.#render();
+      this.#emitInput('insertText');
+      return true;
+    }
+    return false;
+  }
+
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
+
+    if (!this.#textarea.readOnly && !this.#textarea.disabled && this.#applyAutoClosing(event)) return;
 
     if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
       if (event.key === 'ArrowDown') {
