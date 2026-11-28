@@ -94,7 +94,7 @@ export class JavaScriptLexer extends Lexer {
         const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
         const name = beforePrefix.at(-1);
         const declaration = beforePrefix.at(-2);
-        return name?.type === 'className' && declaration?.value === 'class';
+        return ['identifier', 'className'].includes(name?.type) && declaration?.value === 'class';
       },
       items: () => [
         { label: 'extends', insertText: 'extends', kind: 'keyword', detail: 'Class heritage' }
@@ -105,14 +105,48 @@ export class JavaScriptLexer extends Lexer {
       priority: 0,
       showWithoutPrefix: true,
       match: ({ previousWord }) => previousWord === 'extends',
-      items: ({ symbols }) => symbols
-        .filter(symbol => symbol.kind === 'class')
+      items: ({ symbols, significant, position, prefix }) => {
+        const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
+        const extendsIndex = beforePrefix.length - 1;
+        const className = beforePrefix[extendsIndex - 2]?.value === 'class'
+          ? beforePrefix[extendsIndex - 1]?.value
+          : null;
+        return symbols
+        .filter(symbol => symbol.kind === 'class' && symbol.name !== className)
         .map(symbol => ({
           label: symbol.name,
           insertText: symbol.name,
           kind: 'class',
           detail: 'Class'
-        }))
+        }));
+      }
+    },
+    {
+      id: 'class-constructor',
+      priority: 0,
+      match: ({ prefix, significant, position }) => {
+        if (!prefix || !'constructor'.startsWith(prefix.toLowerCase())) return false;
+        const beforePrefix = significant.filter(token => token.end <= position - prefix.length);
+        const braceStack = [];
+        for (let i = 0; i < beforePrefix.length; i++) {
+          const token = beforePrefix[i];
+          if (token.value === '{') {
+            let boundary = i - 1;
+            while (boundary >= 0 && !['{', '}', ';'].includes(beforePrefix[boundary].value)) boundary--;
+            const header = beforePrefix.slice(boundary + 1, i);
+            const classIndex = header.findIndex(item => item.value === 'class');
+            const hasClassName = classIndex >= 0 &&
+              ['identifier', 'className'].includes(header[classIndex + 1]?.type);
+            braceStack.push(hasClassName);
+          } else if (token.value === '}') {
+            braceStack.pop();
+          }
+        }
+        return braceStack.at(-1) === true;
+      },
+      items: () => [
+        { label: 'constructor()', insertText: 'constructor() {\n  \n}', kind: 'snippet', detail: 'Class constructor' }
+      ]
     },
     {
       id: 'initializer-value',
