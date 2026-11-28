@@ -31,6 +31,7 @@ export class SymbolTable {
       declarations: [node],
       references: [],
       writes: [],
+      writeDetails: [],
       initialized: options.initialized ?? false,
       initializer: options.initializer ?? null,
       initialValue: options.initialValue ?? null,
@@ -66,6 +67,7 @@ export class SymbolTable {
         declaration: symbol.declaration,
         references: [...symbol.references],
         writes: [...symbol.writes],
+        writeDetails: [...symbol.writeDetails],
         initialValue: symbol.initialValue,
         bindingPath: symbol.bindingPath,
         mutable: symbol.mutable
