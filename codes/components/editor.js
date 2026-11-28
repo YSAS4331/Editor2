@@ -212,32 +212,24 @@ class Editor extends HTMLElement {
     return result?.symbols ?? [];
   }
 
-  async getCompletions({ position = this.selectionStart, limit = 30 } = {}) {
+  async getCompletions({ position = this.selectionStart, limit = 30, force = false } = {}) {
     const source = this.value;
-    const before = source.slice(0, position);
-    const match = before.match(/[$_\\p{ID_Continue}]+$/u);
-    const prefix = match?.[0] ?? '';
-    const from = position - prefix.length;
     const analysis = await this.analyze();
     const symbols = (analysis?.symbols ?? []).filter(symbol =>
       symbol.declaration?.start <= position
     );
-    const items = CompletionProvider.complete({
-      lexer: this.#lexer,
-      symbols,
-      prefix,
-      limit
+    return CompletionProvider.complete({
+      lexer: this.#lexer, symbols, source, position, limit, force
     });
-    return Object.freeze({ items, prefix, from, to: position });
   }
 
   async #updateCompletions(force = false) {
     if (this.#composing || this.#textarea.readOnly || this.#textarea.disabled) return;
     const requestId = ++this.#completionRequestId;
     const position = this.#textarea.selectionStart;
-    const result = await this.getCompletions({ position });
+    const result = await this.getCompletions({ position, force });
     if (requestId !== this.#completionRequestId) return;
-    if (!force && !result.prefix) {
+    if (!result.shouldShow) {
       this.#hideCompletions();
       return;
     }
@@ -488,14 +480,19 @@ class Editor extends HTMLElement {
     this.#textarea.addEventListener('click', () => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
+      this.#updateCompletions();
     });
-    this.#textarea.addEventListener('keyup', () => {
+    this.#textarea.addEventListener('keyup', event => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
+      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+        this.#updateCompletions();
+      }
     });
     this.#textarea.addEventListener('select', () => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
+      this.#updateCompletions();
     });
 
     this.#textarea.addEventListener('compositionstart', () => {
