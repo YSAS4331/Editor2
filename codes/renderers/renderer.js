@@ -35,6 +35,11 @@ export class Renderer {
     return this;
   }
 
+  setViewport(_viewport = {}) {
+    this.#assertActive();
+    return this;
+  }
+
   clear() {
     this.#assertActive();
     this.#host.replaceChildren();
