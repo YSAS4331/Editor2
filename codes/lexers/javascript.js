@@ -182,7 +182,7 @@ export class JavaScriptLexer extends Lexer {
         else if (c === ']') inClass = false;
         else if (c === '/' && !inClass) {
           i++;
-          while (i < source.length && isIdentifierPartAt(source, i)) i += codePointLength(codePointAt(source, i));
+          while (i < source.length && identifierPartAt(source, i)) i += pointLength(pointAt(source, i));
           return i;
         }
         i++;
