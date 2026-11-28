@@ -239,6 +239,78 @@ export class ScopeAnalyzer {
       }
     }
 
+    // Build a lightweight member index for dot completion.
+    const classes = new Map();
+    const instances = new Map();
+    const objects = new Map();
+    const memberName = key => key?.name ?? key?.value ?? null;
+    const collectThisMembers = (node, members) => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' &&
+          node.left.object?.type === 'ThisExpression' && !node.left.computed) {
+        const name = memberName(node.left.property);
+        if (name) members.add(name);
+      }
+      for (const [key, value] of Object.entries(node)) {
+        if (['type','start','end'].includes(key)) continue;
+        if (Array.isArray(value)) value.forEach(child => collectThisMembers(child, members));
+        else if (value && typeof value === 'object') collectThisMembers(value, members);
+      }
+    };
+    const indexNode = node => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
+        const name = node.id?.name;
+        if (name) {
+          const instance = new Set(), statics = new Set();
+          for (const member of node.body?.body ?? []) {
+            const key = memberName(member.key);
+            const target = member.static ? statics : instance;
+            if (key) target.add(key);
+            if (!member.static && member.body) collectThisMembers(member.body, instance);
+          }
+          classes.set(name, {
+            name, superClass: node.superClass?.name ?? null,
+            instance: [...instance], static: [...statics]
+          });
+        }
+      }
+      if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
+        const name = node.id.name;
+        if (node.init.type === 'NewExpression' && node.init.callee?.type === 'Identifier') {
+          instances.set(name, node.init.callee.name);
+        } else if (node.init.type === 'ObjectExpression') {
+          objects.set(name, node.init.properties.map(property =>
+            memberName(property.key) ?? (property.value?.type === 'Identifier' ? property.value.name : null)
+          ).filter(Boolean));
+        } else if (node.init.type === 'ClassExpression') {
+          const className = node.init.id?.name ?? name;
+          const instance = new Set(), statics = new Set();
+          for (const member of node.init.body?.body ?? []) {
+            const key = memberName(member.key);
+            (member.static ? statics : instance).add(key);
+            if (!member.static && member.body) collectThisMembers(member.body, instance);
+          }
+          classes.set(className, { name: className, superClass: node.init.superClass?.name ?? null,
+            instance: [...instance].filter(Boolean), static: [...statics].filter(Boolean) });
+          instances.set(name, className);
+        }
+      }
+      for (const [key, value] of Object.entries(node)) {
+        if (['type','start','end'].includes(key)) continue;
+        if (Array.isArray(value)) value.forEach(indexNode);
+        else if (value && typeof value === 'object') indexNode(value);
+      }
+    };
+    indexNode(ast);
+    const memberIndex = Object.freeze({
+      classes: Object.freeze([...classes.values()].map(item => Object.freeze({
+        ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static)
+      }))),
+      instances: Object.freeze(Object.fromEntries(instances)),
+      objects: Object.freeze(Object.fromEntries(objects))
+    });
+
     const symbols = table.symbols.map(symbol => Object.freeze({
       name: symbol.name,
       kind: symbol.kind,
@@ -258,7 +330,8 @@ export class ScopeAnalyzer {
       symbols: Object.freeze(symbols),
       scopes: Object.freeze(table.toJSON()),
       diagnostics: Object.freeze(diagnostics),
-      table
+      table,
+      memberIndex
     });
   }
 }
