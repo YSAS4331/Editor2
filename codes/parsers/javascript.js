@@ -1,14 +1,14 @@
 import { Parser } from './parser.js';
 
 const PRECEDENCE = new Map([
-  [',',1],['=',2],['+=',2],['-=',2],['*=',2],['/=',2],['**=',2],['&&=',2],['||=',2],['??=',2],
+  [',',1],['=',2],['+=',2],['-=',2],['*=',2],['/=',2],['%=',2],['**=',2],['<<=',2],['>>=',2],['>>>=',2],['&=',2],['|=',2],['^=',2],['&&=',2],['||=',2],['??=',2],
   ['?',3],['??',4],['||',4],['&&',5],['|',6],['^',7],['&',8],
   ['==',9],['!=',9],['===',9],['!==',9],['<',10],['>',10],['<=',10],['>=',10],
   ['in',10],['instanceof',10],['<<',11],['>>',11],['>>>',11],
   ['+',12],['-',12],['*',13],['/',13],['%',13],['**',14]
 ]);
-const ASSIGN = new Set(['=','+=','-=','*=','/=','**=','&&=','||=','??=']);
-const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await']);
+const ASSIGN = new Set(['=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=']);
+const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await','yield']);
 
 export class JavaScriptParser extends Parser {
   static langMap = ['js','javascript','mjs','cjs'];
@@ -231,7 +231,7 @@ export class JavaScriptParser extends Parser {
         if(op==='?' && min<=3){take();const consequent=assignment(allowIn);expect(':');const alternate=assignment(allowIn);left=node('ConditionalExpression',left.start,alternate.end,{test:left,consequent,alternate});continue;}
         const p=PRECEDENCE.get(op);if(p===undefined||p<min||(!allowIn&&op==='in'))break;
         take();const right=expression(p+(ASSIGN.has(op)||op==='**'?0:1),allowIn);
-        left=node(ASSIGN.has(op)?'AssignmentExpression':op===','?'SequenceExpression':'BinaryExpression',left.start,right.end,{operator:op,left,right});
+        left=node(ASSIGN.has(op)?'AssignmentExpression':op===','?'SequenceExpression':['&&','||','??'].includes(op)?'LogicalExpression':'BinaryExpression',left.start,right.end,{operator:op,left,right});
       }
       return left;
     };
