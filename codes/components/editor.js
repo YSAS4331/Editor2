@@ -12,7 +12,8 @@
  * The editor resolves a language and renders the returned tokens.
  */
 
-import { EditorCore, Selection } from '../core/index.js';
+import { EditorCore } from '../core/index.js';
+import { EditorView } from './editor-view.js';
 
 class Editor extends HTMLElement {
   static lexers = new Map();
@@ -53,8 +54,7 @@ class Editor extends HTMLElement {
 
   #root;
   #core;
-  #coreUnsubscribe = null;
-  #syncingCore = false;
+  #view;
   #textarea;
   #highlight;
   #gutter;
@@ -271,7 +271,11 @@ class Editor extends HTMLElement {
     this.#core.keybindings.register('ctrl+shift+z', 'history.redo', { source: 'core' });
     this.#core.keybindings.register('meta+z', 'history.undo', { source: 'core' });
     this.#core.keybindings.register('meta+shift+z', 'history.redo', { source: 'core' });
-    this.#coreUnsubscribe = this.#core.on('change', () => this.#syncFromCore());
+    this.#view = new EditorView({
+      core: this.#core,
+      textarea: this.#textarea,
+      onRender: () => this.#render()
+    });
     this.#bindEvents();
   }
 
@@ -279,7 +283,7 @@ class Editor extends HTMLElement {
     this.#connected = true;
     this.#syncAttributes();
     this.#loadLexer();
-    this.#syncCoreFromTextarea();
+    this.#view.syncFromTextarea();
     this.#core.history.clear();
     this.#render();
   }
@@ -343,7 +347,7 @@ class Editor extends HTMLElement {
   focus(options) { this.#textarea.focus(options); }
   select() {
     this.#textarea.select();
-    this.#syncSelectionToCore();
+    this.#view.syncSelectionFromTextarea();
   }
 
   setSelectionRange(start, end, direction) {
@@ -356,7 +360,7 @@ class Editor extends HTMLElement {
     const start = this.#textarea.selectionStart;
     const end = this.#textarea.selectionEnd;
     this.#textarea.setRangeText(input, start, end, 'end');
-    this.#syncCoreFromTextarea();
+    this.#view.syncFromTextarea();
     this.#render();
     this.#emitInput('insertText');
   }
@@ -553,56 +557,9 @@ class Editor extends HTMLElement {
     this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
   }
 
-  #syncCoreFromTextarea() {
-    if (this.#syncingCore) return;
-    const value = this.#textarea.value;
-    const document = this.#core.document;
-    const previous = document.getText();
-    if (previous !== value) {
-      let start = 0;
-      const limit = Math.min(previous.length, value.length);
-      while (start < limit && previous.charCodeAt(start) === value.charCodeAt(start)) start++;
-
-      let previousEnd = previous.length;
-      let nextEnd = value.length;
-      while (previousEnd > start && nextEnd > start &&
-          previous.charCodeAt(previousEnd - 1) === value.charCodeAt(nextEnd - 1)) {
-        previousEnd--;
-        nextEnd--;
-      }
-
-      this.#syncingCore = true;
-      try {
-        document.replace([start, previousEnd], value.slice(start, nextEnd));
-      } finally {
-        this.#syncingCore = false;
-      }
-    }
-    this.#syncSelectionToCore();
-  }
-
-  #syncSelectionToCore() {
-    const document = this.#core.document;
-    const anchor = document.getPositionAt(this.#textarea.selectionStart);
-    const active = document.getPositionAt(this.#textarea.selectionEnd);
-    this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
-  }
-
-  #syncFromCore() {
-    const value = this.#core.document.getText();
-    if (this.#textarea.value !== value) {
-      const selection = this.#core.selections.primary;
-      this.#textarea.value = value;
-      const start = this.#core.document.getOffsetAt(selection.anchor);
-      const end = this.#core.document.getOffsetAt(selection.active);
-      this.#textarea.setSelectionRange(start, end, selection.isReversed ? 'backward' : 'forward');
-    }
-    this.#render();
-  }
-
   #bindEvents() {
     this.#textarea.addEventListener('input', () => {
-      this.#syncCoreFromTextarea();
+      this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
     });
