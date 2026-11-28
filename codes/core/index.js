@@ -14,3 +14,5 @@ export { Decoration } from './decoration.js';
 export { DecorationSet } from './decoration-set.js';
 export { Marker } from './marker.js';
 export { MarkerSet } from './marker-set.js';
+export { DisposableStore } from './disposable-store.js';
+export { CancellationToken, CancellationTokenSource } from './cancellation-token.js';
