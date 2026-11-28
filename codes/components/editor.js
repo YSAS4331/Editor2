@@ -503,7 +503,11 @@ class Editor extends HTMLElement {
       if (event.isComposing || this.#composing || event.key === 'Process' || event.keyCode === 229) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
+      // ArrowUp/Down navigate the visible completion list. Refreshing it on
+      // keyup rebuilds the popup and resets the active item to the first entry.
+      // When the popup is hidden, those keys move the textarea caret normally.
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
+          (['ArrowUp', 'ArrowDown'].includes(event.key) && this.#completionPopup.hidden)) {
         this.#updateCompletions();
       }
     });
