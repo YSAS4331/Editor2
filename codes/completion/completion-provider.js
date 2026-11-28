@@ -37,12 +37,15 @@ export class CompletionProvider {
       insideFunction: false,
       insideConstructor: false
     });
+    const visibleSymbols = symbols.filter(symbol =>
+      !(completionContext.insideClass && !completionContext.insideFunction && symbol.kind === 'param')
+    );
     const context = Object.freeze({
       source, before, position, prefix, tokens, significant, previous,
       previousWord: previous?.value ?? '',
       linePrefix: before.slice(before.lastIndexOf('\n') + 1),
       completionContext,
-      symbols
+      symbols: visibleSymbols
     });
 
     const candidates = [];
@@ -148,7 +151,7 @@ export class CompletionProvider {
       for (const literal of lexer?.literals ?? []) candidates.push({
         label: literal, insertText: literal, kind: 'constant', detail: 'Literal', _priority: 20
       });
-      for (const symbol of symbols) {
+      for (const symbol of visibleSymbols) {
         if (!symbol?.name) continue;
         candidates.push({
           label: symbol.name, insertText: symbol.name,
