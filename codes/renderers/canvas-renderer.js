@@ -134,7 +134,7 @@ export class CanvasRenderer extends Renderer {
       context.fillStyle = color;
       let start = 0;
       for (let index = 0; index < text.length; index++) {
-        if (text[index] !== '\\t') continue;
+        if (text[index] !== '\t') continue;
         const segment = text.slice(start, index);
         if (segment) {
           context.fillText(segment, x, y);
