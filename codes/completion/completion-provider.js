@@ -65,33 +65,36 @@ export class CompletionProvider {
       const receiver = hasMemberPrefix ? significant.at(-3) : significant.at(-2);
       let memberNames = [];
       const functionMembers = new Set();
-      if (receiver?.value === 'this') {
-        // "this" completion is only meaningful in an instance method body.
+      if (receiver?.value === 'this' || receiver?.value === 'super') {
+        // Resolve the enclosing class from the token stream.
         if (!completionContext.insideClass || !completionContext.insideFunction) {
           memberNames = [];
         } else {
-        const stack = [];
-        for (let i = 0; i < significant.length - 2; i++) {
-          const token = significant[i];
-          if (token.value === '{') {
-            let boundary = i - 1;
-            while (boundary >= 0 && !['{','}',';'].includes(significant[boundary].value)) boundary--;
-            const header = significant.slice(boundary + 1, i);
-            const classIndex = header.findIndex(item => item.value === 'class');
-            stack.push(classIndex >= 0 ? (header[classIndex + 1]?.value ?? null) : null);
-          } else if (token.value === '}') stack.pop();
-        }
-        const className = [...stack].reverse().find(Boolean);
-        let current = memberIndex?.classes?.find(item => item.name === className);
-        const seen = new Set();
-        while (current && !seen.has(current.name)) {
-          seen.add(current.name);
-          memberNames.push(...current.instance.filter(name =>
-            name !== 'constructor' && (current.name === className || !name.startsWith('#'))
-          ));
-          for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
-          current = memberIndex?.classes?.find(item => item.name === current.superClass);
-        }
+          const stack = [];
+          for (let i = 0; i < significant.length - 2; i++) {
+            const token = significant[i];
+            if (token.value === '{') {
+              let boundary = i - 1;
+              while (boundary >= 0 && !['{','}',';'].includes(significant[boundary].value)) boundary--;
+              const header = significant.slice(boundary + 1, i);
+              const classIndex = header.findIndex(item => item.value === 'class');
+              stack.push(classIndex >= 0 ? (header[classIndex + 1]?.value ?? null) : null);
+            } else if (token.value === '}') stack.pop();
+          }
+          const className = [...stack].reverse().find(Boolean);
+          const currentClass = memberIndex?.classes?.find(item => item.name === className);
+          let current = receiver.value === 'super'
+            ? memberIndex?.classes?.find(item => item.name === currentClass?.superClass)
+            : currentClass;
+          const seen = new Set();
+          while (current && !seen.has(current.name)) {
+            seen.add(current.name);
+            memberNames.push(...current.instance.filter(name =>
+              name !== 'constructor' && !name.startsWith('#')
+            ));
+            for (const name of current.instanceFunctions ?? []) functionMembers.add(name);
+            current = memberIndex?.classes?.find(item => item.name === current.superClass);
+          }
         }
       } else if (receiver && memberTokenTypes.has(receiver.type)) {
         const name = receiver.value;
