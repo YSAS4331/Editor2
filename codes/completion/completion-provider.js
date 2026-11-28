@@ -47,7 +47,13 @@ export class CompletionProvider {
 
     const candidates = [];
     const lastSignificant = significant.at(-1);
-    const hasMemberPrefix = ['identifier','className'].includes(lastSignificant?.type) &&
+    // The JavaScript lexer reclassifies names after a dot as "property".
+    // Treat every identifier-like token as a possible partial member name.
+    const memberTokenTypes = new Set([
+      'identifier', 'className', 'property', 'function',
+      'contextualKeyword', 'keyword', 'constant'
+    ]);
+    const hasMemberPrefix = memberTokenTypes.has(lastSignificant?.type) &&
       significant.at(-2)?.value === '.';
     const dot = hasMemberPrefix ? significant.at(-2) :
       lastSignificant?.value === '.' ? lastSignificant : null;
@@ -55,6 +61,11 @@ export class CompletionProvider {
       const receiver = hasMemberPrefix ? significant.at(-3) : significant.at(-2);
       let memberNames = [];
       if (receiver?.value === 'this') {
+        // "this" completion is only meaningful in an instance method body.
+        if (!completionContext.insideClass || !completionContext.insideFunction ||
+            completionContext.insideConstructor && !completionContext.insideClass) {
+          memberNames = [];
+        } else {
         const stack = [];
         for (let i = 0; i < significant.length - 2; i++) {
           const token = significant[i];
@@ -69,7 +80,8 @@ export class CompletionProvider {
         const className = [...stack].reverse().find(Boolean);
         const info = memberIndex?.classes?.find(item => item.name === className);
         memberNames = info?.instance ?? [];
-      } else if (receiver?.type === 'identifier' || receiver?.type === 'className') {
+        }
+      } else if (receiver && memberTokenTypes.has(receiver.type)) {
         const name = receiver.value;
         const classInfo = memberIndex?.classes?.find(item => item.name === name);
         const instanceClass = memberIndex?.instances?.[name];
@@ -80,7 +92,7 @@ export class CompletionProvider {
           const seen = new Set();
           while (current && !seen.has(current.name)) {
             seen.add(current.name);
-            memberNames.push(...current.instance);
+            memberNames.push(...current.instance.filter(name => !name.startsWith('#')));
             current = memberIndex?.classes?.find(item => item.name === current.superClass);
           }
         } else {
