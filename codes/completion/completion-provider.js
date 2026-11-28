@@ -82,7 +82,7 @@ export class CompletionProvider {
         while (current && !seen.has(current.name)) {
           seen.add(current.name);
           memberNames.push(...current.instance.filter(name =>
-            current.name === className || !name.startsWith('#')
+            name !== 'constructor' && (current.name === className || !name.startsWith('#'))
           ));
           current = memberIndex?.classes?.find(item => item.name === current.superClass);
         }
@@ -104,7 +104,7 @@ export class CompletionProvider {
           const seen = new Set();
           while (current && !seen.has(current.name)) {
             seen.add(current.name);
-            memberNames.push(...current.instance.filter(name => !name.startsWith('#')));
+            memberNames.push(...current.instance.filter(name => name !== 'constructor' && !name.startsWith('#')));
             current = memberIndex?.classes?.find(item => item.name === current.superClass);
           }
         } else {
