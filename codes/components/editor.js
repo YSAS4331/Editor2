@@ -562,7 +562,9 @@ class Editor extends HTMLElement {
         this.#moveCompletionSelection(-1);
         return;
       }
-      if (event.key === 'Enter' || event.key === 'Tab') {
+      // Enter always keeps its normal editor behavior (newline).
+      // Tab is the explicit completion-accept key.
+      if (event.key === 'Tab') {
         event.preventDefault();
         this.#selectCompletion();
         return;
