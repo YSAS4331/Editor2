@@ -41,10 +41,24 @@ export class JSONParser extends Parser {
       ['number', 'boolean'].includes(token?.type) ||
       token?.type === 'punctuation' && (token.value === '{' || token.value === '[');
 
+    const isValidJSONString = raw => {
+      if (raw.length < 2 || raw[0] !== '"' || raw.at(-1) !== '"') return false;
+      for (let i = 1; i < raw.length - 1; i++) {
+        const code = raw.charCodeAt(i);
+        if (code < 0x20) return false;
+        if (raw[i] !== '\\\\') continue;
+        const escaped = raw[++i];
+        if ('"\\\\/bfnrt'.includes(escaped)) continue;
+        if (escaped !== 'u' || !/^[0-9a-fA-F]{4}$/.test(raw.slice(i + 1, i + 5))) return false;
+        i += 4;
+      }
+      return true;
+    };
+
     const makeString = token => {
       const closed = token.value.length >= 2 && token.value.endsWith('"');
       if (!closed) report('文字列が閉じられていません。', token, 'json-unclosed-string');
-      else if (!/^"(?:[^"\\\\\\u0000-\\u001F]|\\\\(?:["\\\\/bfnrt]|u[0-9a-fA-F]{4}))*"$/.test(token.value)) {
+      else if (!isValidJSONString(token.value)) {
         report('文字列に不正なエスケープまたは制御文字があります。', token, 'json-invalid-string');
       }
       const value = token.value.startsWith('"')
