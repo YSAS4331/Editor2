@@ -8,10 +8,14 @@ import { SelectionSet } from './selection-set.js';
  */
 export class SelectionManager {
   #value;
+  #document;
+  #offsets = [];
   #events = new Events();
 
-  constructor(value = SelectionSet.cursor()) {
+  constructor(value = SelectionSet.cursor(), { document = null } = {}) {
     this.#value = SelectionSet.from(value);
+    this.#document = document;
+    this.#syncOffsets();
   }
 
   get value() { return this.#value; }
@@ -26,6 +30,7 @@ export class SelectionManager {
     if (next.equals(this.#value)) return false;
     const previous = this.#value;
     this.#value = next;
+    this.#syncOffsets();
     this.#events.emit('change', { value: next, previous, reason });
     return true;
   }
@@ -67,6 +72,44 @@ export class SelectionManager {
       );
     });
     return this.set(next, reason);
+  }
+
+  /**
+   * Maps cached UTF-16 selection offsets after the bound Document changes.
+   * This avoids needing a full pre-edit document snapshot.
+   */
+  mapOffsets(positionMap, reason = 'map') {
+    if (!this.#document) {
+      throw new Error('mapOffsets requires a SelectionManager bound to a Document');
+    }
+    if (typeof positionMap?.mapOffset !== 'function') {
+      throw new TypeError('mapOffsets requires a PositionMap-like object');
+    }
+
+    const next = this.#offsets.map((offsets, index) => {
+      const selection = this.#value.at(index);
+      const anchorAssociation = selection.isEmpty ? 1 : (selection.isReversed ? 1 : -1);
+      const activeAssociation = selection.isEmpty ? 1 : (selection.isReversed ? -1 : 1);
+      const anchor = positionMap.mapOffset(offsets.anchor, anchorAssociation);
+      const active = positionMap.mapOffset(offsets.active, activeAssociation);
+      return new Selection(
+        this.#document.getPositionAt(Math.min(anchor, this.#document.length)),
+        this.#document.getPositionAt(Math.min(active, this.#document.length))
+      );
+    });
+
+    return this.set(new SelectionSet(next, this.#value.primaryIndex), reason);
+  }
+
+  #syncOffsets() {
+    if (!this.#document) {
+      this.#offsets = [];
+      return;
+    }
+    this.#offsets = this.#value.selections.map(selection => ({
+      anchor: this.#document.getOffsetAt(selection.anchor),
+      active: this.#document.getOffsetAt(selection.active)
+    }));
   }
 
   dispose() { this.#events.dispose(); }
