@@ -32,10 +32,16 @@ export class CompletionProvider {
       token.type !== 'plain' && token.type !== 'comment' && token.end <= position
     );
     const previous = significant.at(-1) ?? null;
+    const completionContext = lexer?.getCompletionContext?.(significant) ?? Object.freeze({
+      insideClass: false,
+      insideFunction: false,
+      insideConstructor: false
+    });
     const context = Object.freeze({
       source, before, position, prefix, tokens, significant, previous,
       previousWord: previous?.value ?? '',
       linePrefix: before.slice(before.lastIndexOf('\n') + 1),
+      completionContext,
       symbols
     });
 
