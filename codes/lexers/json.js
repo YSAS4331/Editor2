@@ -3,6 +3,18 @@ import { Lexer } from './lexer.js';
 export class JSONLexer extends Lexer {
   static langMap = ['json', 'jsonc'];
   static keywords = Object.freeze(['true', 'false', 'null']);
+  static autoClosingRules = Object.freeze([
+    ...['{', '['].map(open => Object.freeze({
+      open,
+      close: open === '{' ? '}' : ']'
+    })),
+    Object.freeze({
+      open: '"',
+      close: '"',
+      skipIfNext: true,
+      notIn: Object.freeze(['string', 'property', 'comment'])
+    })
+  ]);
   static styles = Object.freeze({
     property: 'var(--one-ident)',
     string: 'var(--one-string)',
