@@ -215,7 +215,8 @@ export class ScopeAnalyzer {
       writes: Object.freeze([...symbol.writes]),
       mutable: symbol.mutable,
       initialValue: symbol.initialValue,
-      initializer: symbol.initializer
+      initializer: symbol.initializer,
+      bindingPath: Object.freeze([...(symbol.bindingPath ?? [])])
     }));
     return Object.freeze({
       symbols: Object.freeze(symbols),
