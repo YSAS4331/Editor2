@@ -23,6 +23,9 @@ export class CompletionProvider {
     for (const keyword of lexer?.contextualKeywords ?? []) {
       add({ label: keyword, insertText: keyword, kind: 'keyword', detail: 'Contextual keyword' });
     }
+    for (const literal of lexer?.literals ?? []) {
+      add({ label: literal, insertText: literal, kind: 'constant', detail: 'Literal' });
+    }
     for (const symbol of symbols) {
       if (!symbol?.name) continue;
       const kind = symbol.kind === 'function' ? 'function' :
