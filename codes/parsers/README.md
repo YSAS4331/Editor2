@@ -44,3 +44,9 @@ Add a Parser class to `codes/parsers/index.js` and include it in the exported `p
 - `JSONParser`: recursive-descent parser for JSON and JSONC comments. Trailing commas are diagnosed.
 - `JavaScriptParser`: recursive-descent statement parser with Pratt expression parsing, partial AST recovery, and common modern JavaScript syntax. This is an initial implementation, not complete ECMAScript specification conformance.
 
+
+## Semantic analysis
+
+The optional analyzer layer lives in `codes/analyzers/`. After parsing, call `editor.analyze()` or `viewer.analyze()` to receive the AST, symbol list, scope snapshots, and combined parser/semantic diagnostics. `getSymbols()` returns only the symbol list.
+
+A `const` binding reassignment such as `const x = 1; x = 5;` is reported with the `constant-assignment` diagnostic code.
