@@ -58,13 +58,13 @@ export class JavaScriptParser extends Parser {
           if(!eat(',')) break;
         }
         const close=expect('}');
-        return node('ObjectPattern',open.start,close?.end ?? previous?.end ?? open.end,{properties,properties});
+        return node('ObjectPattern',open.start,close?.end ?? previous?.end ?? open.end,{properties});
       }
       if(val()==='[') {
         const open=take(), elements=[];
         while(cur() && val()!==']') { if(eat(',')){elements.push(null);continue;} elements.push(binding()); if(!eat(','))break; }
         const close=expect(']');
-        return node('ArrayPattern',open.start,close?.end ?? previous?.end ?? open.end,{elements,elements.filter(Boolean)});
+        return node('ArrayPattern',open.start,close?.end ?? previous?.end ?? open.end,{elements});
       }
       return id();
     };
@@ -92,7 +92,7 @@ export class JavaScriptParser extends Parser {
         declarations.push(node('VariableDeclarator',s,init?.end ?? bindingId.end,{id:bindingId,init}));
       } while(eat(','));
       if(withSemi)semi();
-      return node('VariableDeclaration',kw.start,previous?.end ?? declarations.at(-1)?.end ?? kw.end,{kind:kw.value,declarations,declarations});
+      return node('VariableDeclaration',kw.start,previous?.end ?? declarations.at(-1)?.end ?? kw.end,{kind:kw.value,declarations});
     };
     const statement = () => {
       if(eat(';'))return node('EmptyStatement',previous.start,previous.end);
@@ -114,20 +114,20 @@ export class JavaScriptParser extends Parser {
         if(val()!==';')init=['const','let','var'].includes(val())?variable(false,false):expression(0,false);
         if(val()==='in'||val()==='of') {
           const op=take().value,right=expression();expect(')');const body=statement();
-          return node(op==='in'?'ForInStatement':'ForOfStatement',s,body.end,{left:init,right,body,await:awaitFlag.filter(Boolean)});
+          return node(op==='in'?'ForInStatement':'ForOfStatement',s,body.end,{left:init,right,body,await:awaitFlag});
         }
         expect(';');const test=val()===';'?null:expression();expect(';');const update=val()===')'?null:expression();expect(')');const body=statement();
-        return node('ForStatement',s,body.end,{init,test,update,body.filter(Boolean)});
+        return node('ForStatement',s,body.end,{init,test,update,body});
       }
       if(val()==='return'||val()==='throw') {
         const kw=take();let argument=null;
         if(!lineBreakBeforeCurrent() && cur() && val()!==';' && val()!=='}')argument=expression();
         if(kw.value==='throw' && !argument)report('throw の後に式が必要です。',kw);
-        semi();return node(kw.value==='return'?'ReturnStatement':'ThrowStatement',kw.start,previous?.end ?? kw.end,{argument,argument?[argument]:[]});
+        semi();return node(kw.value==='return'?'ReturnStatement':'ThrowStatement',kw.start,previous?.end ?? kw.end,{argument});
       }
       if(val()==='break'||val()==='continue') {
         const kw=take();let label=null;if(!lineBreakBeforeCurrent()&&isId(cur()))label=id();semi();
-        return node(kw.value==='break'?'BreakStatement':'ContinueStatement',kw.start,previous?.end ?? kw.end,{label,label?[label]:[]});
+        return node(kw.value==='break'?'BreakStatement':'ContinueStatement',kw.start,previous?.end ?? kw.end,{label});
       }
       if(val()==='debugger'){const t=take();semi();return node('DebuggerStatement',t.start,previous?.end ?? t.end);}
       if(val()==='class')return classNode(true);
@@ -203,8 +203,8 @@ export class JavaScriptParser extends Parser {
       if(t.type==='template'){take();return node('TemplateLiteral',t.start,t.end,{quasis:[node('TemplateElement',t.start,t.end,{value:t.value})],expressions:[]});}
       if(isId(t)||t.type==='keyword'&&['await','yield','async'].includes(t.value)){take();return node('Identifier',t.start,t.end,{name:t.value});}
       if(eat('(')){const s=previous.start,inner=expression(),close=expect(')');return node('ParenthesizedExpression',s,close?.end ?? inner.end,{expression:inner});}
-      if(val()==='['){const open=take(),elements=[];while(cur()&&val()!==']'){if(eat(',')){elements.push(null);continue;}elements.push(eat('...')?(()=>{const a=assignment();return node('SpreadElement',a.start,a.end,{argument:a});})():assignment());if(!eat(','))break;}const close=expect(']');return node('ArrayExpression',open.start,close?.end ?? previous?.end ?? open.end,{elements,elements.filter(Boolean)});}
-      if(val()==='{'){const open=take(),properties=[];while(cur()&&val()!=='}'){const s=start(cur());if(eat('...')){const a=assignment();properties.push(node('SpreadElement',s,a.end,{argument:a}));}else{const key=primary();let valueNode=key,shorthand=true;if(eat(':')){valueNode=assignment();shorthand=false;}properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand}));}if(!eat(','))break;}const close=expect('}');return node('ObjectExpression',open.start,close?.end ?? previous?.end ?? open.end,{properties,properties});}
+      if(val()==='['){const open=take(),elements=[];while(cur()&&val()!==']'){if(eat(',')){elements.push(null);continue;}elements.push(eat('...')?(()=>{const a=assignment();return node('SpreadElement',a.start,a.end,{argument:a});})():assignment());if(!eat(','))break;}const close=expect(']');return node('ArrayExpression',open.start,close?.end ?? previous?.end ?? open.end,{elements});}
+      if(val()==='{'){const open=take(),properties=[];while(cur()&&val()!=='}'){const s=start(cur());if(eat('...')){const a=assignment();properties.push(node('SpreadElement',s,a.end,{argument:a}));}else{const key=primary();let valueNode=key,shorthand=true;if(eat(':')){valueNode=assignment();shorthand=false;}properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand}));}if(!eat(','))break;}const close=expect('}');return node('ObjectExpression',open.start,close?.end ?? previous?.end ?? open.end,{properties});}
       report('式として使用できないトークンです。',t);take();return node('InvalidExpression',t.start,t.end,{value:t.value});
     };
     const postfix = initial => {
@@ -222,7 +222,7 @@ export class JavaScriptParser extends Parser {
     };
     const program=[];
     while(cur()){const before=i;program.push(statement());if(i===before){report('解析を続行できません。');take();}}
-    const ast=node('Program',0,source.length,{sourceType:context.sourceType ?? 'script',body:program,program});
+    const ast=node('Program',0,source.length,{sourceType:context.sourceType ?? 'script',body:program});
     return this.createResult(ast,diagnostics);
   }
 }
