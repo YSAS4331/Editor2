@@ -9,7 +9,13 @@ export class Lexer {
   static keywords = Object.freeze([]);
   static contextualKeywords = Object.freeze([]);
   static completionRules = Object.freeze([]);
-  static autoClosingRules = Object.freeze([]);
+  static editor = Object.freeze({
+    indent: Object.freeze({}),
+    pairs: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
+    completion: Object.freeze({}),
+    comments: Object.freeze({}),
+    formatting: Object.freeze({})
+  });
   static styles = Object.freeze({});
 
   static tokenize() {
