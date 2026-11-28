@@ -42,7 +42,9 @@ export class Transaction {
   insert(position, text) {
     this.#assertOpen();
     this.#edits.push({
-      range: [position, position],
+      range: typeof position === 'number'
+        ? [position, position]
+        : { start: position, end: position },
       text: String(text ?? '')
     });
     return this;
