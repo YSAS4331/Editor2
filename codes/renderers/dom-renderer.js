@@ -26,7 +26,6 @@ export class DOMRenderer extends Renderer {
   }
 
   render({ source = '', tokens = null, styles = {}, plain = false } = {}) {
-    super.render({});
     this.mount();
     this.host.classList.toggle('plain', Boolean(plain || !Array.isArray(tokens)));
 
