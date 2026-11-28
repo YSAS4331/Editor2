@@ -139,10 +139,14 @@ export class ScopeAnalyzer {
           });
           return;
         case 'AssignmentExpression':
+          if (node.operator !== '=' && node.left?.type === 'Identifier') {
+            reference(node.left, scope, false);
+          }
           reference(node.left, scope, true);
           visit(node.right, scope, node, 'right');
           return;
         case 'UpdateExpression':
+          if (node.argument?.type === 'Identifier') reference(node.argument, scope, false);
           reference(node.argument, scope, true);
           return;
         case 'Identifier':
