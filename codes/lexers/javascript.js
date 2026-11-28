@@ -66,6 +66,8 @@ function regexMayStart(previous) {
 
 export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
+  static keywords = Object.freeze([...KEYWORDS]);
+  static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
   static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
     contextualKeyword: 'var(--one-keyword)',
