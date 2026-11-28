@@ -579,19 +579,35 @@ class Editor extends HTMLElement {
 
   #applyAutoClosing(event) {
     const textarea = this.#textarea;
-    const rules = this.#lexer?.autoClosingRules;
-    if (!Array.isArray(rules) || !rules.length) return false;
+    const pairs = this.#lexer?.editor?.pairs;
+    const rules = pairs?.rules;
+    if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
 
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const source = textarea.value;
+    const tokens = this.#getTokens(source) ?? [];
+    const token = tokens.find(item => item.start < start && start < item.end) ?? null;
+    const context = {
+      before: source.slice(0, start),
+      after: source.slice(end),
+      cursor: start,
+      start,
+      end,
+      selection: source.slice(start, end),
+      source,
+      event,
+      tokens,
+      token,
+      lexer: this.#lexer
+    };
 
     if (event.key === 'Backspace' && start === end && start > 0) {
       const rule = rules.find(item => {
-        const open = typeof item.open === 'string' ? item.open : null;
-        const close = typeof item.close === 'string' ? item.close : null;
-        return open && close && source.slice(start - open.length, start) === open &&
-          source.slice(start, start + close.length) === close;
+        if (item.type !== 'string' || typeof item.open !== 'string' ||
+            typeof item.close !== 'string') return false;
+        return source.slice(start - item.open.length, start) === item.open &&
+          source.slice(start, start + item.close.length) === item.close;
       });
       if (rule) {
         event.preventDefault();
@@ -605,36 +621,48 @@ class Editor extends HTMLElement {
     }
 
     if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return false;
-    const tokens = this.#getTokens(source) ?? [];
-    const tokenAtCursor = tokens.find(token =>
-      token.start < start && start < token.end
-    );
 
     for (const rule of rules) {
-      const open = typeof rule.open === 'string' ? rule.open :
-        typeof rule.open === 'function' ? rule.open({ source, start, end, event, tokens, lexer: this.#lexer }) : null;
-      if (open !== event.key) continue;
+      let result = null;
+      if (rule.type === 'string') {
+        if (rule.open !== event.key) continue;
+        result = { open: rule.open, close: rule.close };
+      } else if (rule.type === 'function' && typeof rule.match === 'function') {
+        result = rule.match(context);
+        if (!result) continue;
+      } else {
+        continue;
+      }
 
-      const context = { source, start, end, event, tokens, token: tokenAtCursor, lexer: this.#lexer };
-      const close = typeof rule.close === 'function' ? rule.close(context) : rule.close;
-      if (typeof close !== 'string' || !close) continue;
+      if (typeof rule.when === 'function' && !rule.when(context)) continue;
+      if (rule.notIn?.includes(token?.type)) continue;
 
-      if (start === end && rule.skipIfNext && source.startsWith(close, start)) {
+      const open = typeof result.open === 'string' ? result.open : '';
+      const close = typeof result.close === 'string' ? result.close : '';
+      const insert = typeof result.insert === 'string'
+        ? result.insert
+        : open + context.selection + close;
+      if (!insert) continue;
+
+      if (start === end && (result.skipIfNext ?? rule.skipIfNext) &&
+          close && source.startsWith(close, start)) {
         event.preventDefault();
         textarea.setSelectionRange(start + close.length, start + close.length);
         this.#view.syncSelectionFromTextarea();
         return true;
       }
 
-      if (rule.notIn?.includes(tokenAtCursor?.type)) continue;
-      if (typeof rule.when === 'function' && !rule.when(context)) continue;
-
       event.preventDefault();
-      const selected = source.slice(start, end);
-      textarea.setRangeText(open + selected + close, start, end, 'end');
-      const cursor = start + open.length;
-      if (selected) textarea.setSelectionRange(cursor, cursor + selected.length);
-      else textarea.setSelectionRange(cursor, cursor);
+      textarea.setRangeText(insert, start, end, 'end');
+      const cursorOffset = Number.isInteger(result.cursorOffset)
+        ? Math.max(0, Math.min(insert.length, result.cursorOffset))
+        : open.length;
+      const cursor = start + cursorOffset;
+      if (context.selection && result.wrapSelection !== false) {
+        textarea.setSelectionRange(cursor, cursor + context.selection.length);
+      } else {
+        textarea.setSelectionRange(cursor, cursor);
+      }
       this.#view.syncFromTextarea();
       this.#render();
       this.#emitInput('insertText');
