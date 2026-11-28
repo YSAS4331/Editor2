@@ -98,6 +98,7 @@ class Editor extends HTMLElement {
   #loadId = 0;
   #connected = false;
   #composing = false;
+  #imeNavigationKey = false;
   #maxHighlightLength = 100000;
   constructor() {
     super();
@@ -492,11 +493,15 @@ class Editor extends HTMLElement {
       this.#updateCompletions();
     });
     this.#textarea.addEventListener('keyup', event => {
+      // IME may end its composition event before the navigation key is released.
+      // Consume that matching keyup before touching editor selection or completions.
+      if (this.#imeNavigationKey) {
+        this.#imeNavigationKey = false;
+        return;
+      }
+      if (event.isComposing || this.#composing || event.key === 'Process' || event.keyCode === 229) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      // IME uses arrow keys to move through its own conversion candidates.
-      // Do not refresh the editor completion list for those key events.
-      if (event.isComposing || this.#composing || event.key === 'Process' || event.keyCode === 229) return;
       if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
         this.#updateCompletions();
       }
@@ -527,6 +532,9 @@ class Editor extends HTMLElement {
 
     this.#textarea.addEventListener('keydown', event => {
       debug.log('Editor', 'keydown', { key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
+      if (this.#composing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+        this.#imeNavigationKey = true;
+      }
       this.#handleKeydown(event);
     });
 
