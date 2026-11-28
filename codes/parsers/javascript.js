@@ -1,0 +1,229 @@
+import { Parser } from './parser.js';
+
+const PRECEDENCE = new Map([
+  [',',1],['=',2],['+=',2],['-=',2],['*=',2],['/=',2],['**=',2],['&&=',2],['||=',2],['??=',2],
+  ['?',3],['??',4],['||',4],['&&',5],['|',6],['^',7],['&',8],
+  ['==',9],['!=',9],['===',9],['!==',9],['<',10],['>',10],['<=',10],['>=',10],
+  ['in',10],['instanceof',10],['<<',11],['>>',11],['>>>',11],
+  ['+',12],['-',12],['*',13],['/',13],['%',13],['**',14]
+]);
+const ASSIGN = new Set(['=','+=','-=','*=','/=','**=','&&=','||=','??=']);
+const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await']);
+
+export class JavaScriptParser extends Parser {
+  static langMap = ['js','javascript','mjs','cjs'];
+
+  static parse(tokens, source, context = {}) {
+    const input = tokens.filter(t => t.type !== 'plain' && t.type !== 'comment');
+    const diagnostics = [];
+    let i = 0, previous = null;
+    const cur = (n=0) => input[i+n] ?? null;
+    const val = (n=0) => cur(n)?.value ?? '';
+    const start = t => t?.start ?? source.length;
+    const node = (type, a, b, props={}) => this.createNode(type, a, Math.max(a,b), props);
+    const report = (message, token=cur(), code='js-syntax') => {
+      const a=start(token), b=token?.end ?? a;
+      if (!diagnostics.some(d=>d.start===a && d.end===b && d.message===message))
+        diagnostics.push(this.createDiagnostic(message,a,b,{code}));
+    };
+    const take = () => { const t=cur(); if(t){i++;previous=t;} return t; };
+    const eat = s => val()===s ? take() : null;
+    const expect = (s,msg=`「${s}」が必要です。`) => eat(s) || (report(msg),null);
+    const isId = t => !!t && ['identifier','contextualKeyword'].includes(t.type);
+    const id = () => {
+      const t=cur();
+      if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as'].includes(t.value)) {
+        take(); return node('Identifier',t.start,t.end,{name:t.value});
+      }
+      report('識別子が必要です。');
+      if(t && ![';',',',')','}',']'].includes(t.value)) take();
+      return node('Identifier',start(t),start(t),{name:''});
+    };
+    const lineBreakBeforeCurrent = () => !!(previous && cur() &&
+      /[\r\n\u2028\u2029]/.test(source.slice(previous.end,cur().start)));
+    const semi = () => { if(eat(';')) return; if(cur() && val()!=='}' && !lineBreakBeforeCurrent()) report('文の終わりに「;」が必要です。'); };
+    const block = () => {
+      const open=expect('{'), body=[];
+      while(cur() && val()!=='}') { const before=i; body.push(statement()); if(i===before) take(); }
+      const close=expect('}','ブロックが閉じられていません。');
+      return node('BlockStatement',open?.start ?? start(previous),close?.end ?? previous?.end ?? start(previous),{body,children:body});
+    };
+    const binding = () => {
+      if(val()==='{') {
+        const open=take(), properties=[];
+        while(cur() && val()!=='}') {
+          const key=id(); let value=key;
+          if(eat(':')) value=binding();
+          properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value,children:[key,value]}));
+          if(!eat(',')) break;
+        }
+        const close=expect('}');
+        return node('ObjectPattern',open.start,close?.end ?? previous?.end ?? open.end,{properties,children:properties});
+      }
+      if(val()==='[') {
+        const open=take(), elements=[];
+        while(cur() && val()!==']') { if(eat(',')){elements.push(null);continue;} elements.push(binding()); if(!eat(','))break; }
+        const close=expect(']');
+        return node('ArrayPattern',open.start,close?.end ?? previous?.end ?? open.end,{elements,children:elements.filter(Boolean)});
+      }
+      return id();
+    };
+    const parameters = () => {
+      expect('('); const params=[];
+      while(cur() && val()!==')') {
+        const p=binding(); params.push(p);
+        if(eat('=')){const right=assignment(); params[params.length-1]=node('AssignmentPattern',p.start,right.end,{left:p,right,children:[p,right]});}
+        if(!eat(','))break;
+      }
+      expect(')'); return params;
+    };
+    const functionNode = (declaration=true, async=false) => {
+      const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
+      let name=null; if(val()!=='(')name=id(); else if(declaration)report('関数宣言には名前が必要です。');
+      const params=parameters(), body=block();
+      return node(declaration?'FunctionDeclaration':'FunctionExpression',s,body.end,{id:name,params,body,async,generator,children:[...(name?[name]:[]),...params,body]});
+    };
+    const variable = (withSemi=true, allowIn=true) => {
+      const kw=take(), declarations=[];
+      do {
+        const s=start(cur()), bindingId=binding(); let init=null;
+        if(eat('='))init=assignment(allowIn);
+        else if(kw.value==='const' && withSemi)report('const 宣言には初期値が必要です。',cur(),'js-const-initializer');
+        declarations.push(node('VariableDeclarator',s,init?.end ?? bindingId.end,{id:bindingId,init,children:[bindingId,...(init?[init]:[])]}));
+      } while(eat(','));
+      if(withSemi)semi();
+      return node('VariableDeclaration',kw.start,previous?.end ?? declarations.at(-1)?.end ?? kw.end,{kind:kw.value,declarations,children:declarations});
+    };
+    const statement = () => {
+      if(eat(';'))return node('EmptyStatement',previous.start,previous.end);
+      if(val()==='{')return block();
+      if(['const','let','var'].includes(val()))return variable();
+      if(val()==='function')return functionNode(true);
+      if(val()==='async' && val(1)==='function')return functionNode(true,true);
+      if(val()==='if') {
+        const s=take().start; expect('(');const test=expression();expect(')');const consequent=statement();
+        const alternate=eat('else')?statement():null;
+        return node('IfStatement',s,alternate?.end ?? consequent.end,{test,consequent,alternate,children:[test,consequent,...(alternate?[alternate]:[])]});
+      }
+      if(val()==='while') {
+        const s=take().start;expect('(');const test=expression();expect(')');const body=statement();
+        return node('WhileStatement',s,body.end,{test,body,children:[test,body]});
+      }
+      if(val()==='for') {
+        const s=take().start;const awaitFlag=!!eat('await');expect('(');let init=null;
+        if(val()!==';')init=['const','let','var'].includes(val())?variable(false,false):expression(0,false);
+        if(val()==='in'||val()==='of') {
+          const op=take().value,right=expression();expect(')');const body=statement();
+          return node(op==='in'?'ForInStatement':'ForOfStatement',s,body.end,{left:init,right,body,await:awaitFlag,children:[init,right,body].filter(Boolean)});
+        }
+        expect(';');const test=val()===';'?null:expression();expect(';');const update=val()===')'?null:expression();expect(')');const body=statement();
+        return node('ForStatement',s,body.end,{init,test,update,body,children:[init,test,update,body].filter(Boolean)});
+      }
+      if(val()==='return'||val()==='throw') {
+        const kw=take();let argument=null;
+        if(!lineBreakBeforeCurrent() && cur() && val()!==';' && val()!=='}')argument=expression();
+        if(kw.value==='throw' && !argument)report('throw の後に式が必要です。',kw);
+        semi();return node(kw.value==='return'?'ReturnStatement':'ThrowStatement',kw.start,previous?.end ?? kw.end,{argument,children:argument?[argument]:[]});
+      }
+      if(val()==='break'||val()==='continue') {
+        const kw=take();let label=null;if(!lineBreakBeforeCurrent()&&isId(cur()))label=id();semi();
+        return node(kw.value==='break'?'BreakStatement':'ContinueStatement',kw.start,previous?.end ?? kw.end,{label,children:label?[label]:[]});
+      }
+      if(val()==='debugger'){const t=take();semi();return node('DebuggerStatement',t.start,previous?.end ?? t.end);}
+      if(val()==='class')return classNode(true);
+      if(val()==='import' && val(1)!=='(' && val(1)!=='.')return importNode();
+      if(val()==='export')return exportNode();
+      const s=start(cur()), expr=expression();semi();
+      return node('ExpressionStatement',s,previous?.end ?? expr.end,{expression:expr,children:[expr]});
+    };
+    const classNode = (declaration=false) => {
+      const s=take().start;let name=null;if(val()!=='extends'&&val()!=='{')name=id();
+      else if(declaration)report('class 宣言には名前が必要です。');
+      let superClass=null;if(eat('extends'))superClass=expression(15);
+      expect('{');const body=[];
+      while(cur()&&val()!=='}') {
+        if(eat(';'))continue;
+        const m=start(cur()), isStatic=val()==='static'&&val(1)!=='(';
+        if(isStatic)take();const key=primary();const params=parameters();const methodBody=block();
+        body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic,children:[key,...params,methodBody]}));
+      }
+      const close=expect('}');
+      return node(declaration?'ClassDeclaration':'ClassExpression',s,close?.end ?? previous?.end ?? s,{id:name,superClass,body,children:[...(name?[name]:[]),...(superClass?[superClass]:[]),...body]});
+    };
+    const importNode = () => {
+      const s=take().start,specifiers=[];let sourceNode=null;
+      if(cur()?.type==='string')sourceNode=primary();
+      else {
+        if(isId(cur())){const local=id();specifiers.push(node('ImportDefaultSpecifier',local.start,local.end,{local,children:[local]}));eat(',');}
+        if(eat('*')){expect('as');const local=id();specifiers.push(node('ImportNamespaceSpecifier',local.start,local.end,{local,children:[local]}));}
+        else if(eat('{')) {
+          while(cur()&&val()!=='}'){const imported=id(),local=eat('as')?id():imported;specifiers.push(node('ImportSpecifier',imported.start,local.end,{imported,local,children:[imported,local]}));if(!eat(','))break;}
+          expect('}');
+        }
+        if(eat('from'))sourceNode=primary();
+      }
+      semi();return node('ImportDeclaration',s,previous?.end ?? sourceNode?.end ?? s,{specifiers,source:sourceNode,children:[...specifiers,...(sourceNode?[sourceNode]:[])]});
+    };
+    const exportNode = () => {
+      const s=take().start;let declaration=null,exportKind='named',specifiers=[];
+      if(eat('default')){exportKind='default';declaration=val()==='function'?functionNode(false):val()==='class'?classNode(false):expression();if(!['FunctionExpression','ClassExpression'].includes(declaration.type))semi();}
+      else if(eat('*')){exportKind='all';if(eat('from'))declaration=primary();semi();}
+      else if(eat('{')){while(cur()&&val()!=='}'){const local=id(), exported=eat('as')?id():local;specifiers.push(node('ExportSpecifier',local.start,exported.end,{local,exported,children:[local,exported]}));if(!eat(','))break;}expect('}');if(eat('from'))declaration=primary();semi();}
+      else declaration=statement();
+      return node('ExportDeclaration',s,previous?.end ?? declaration?.end ?? s,{exportKind,declaration,specifiers,children:[...(declaration?[declaration]:[]),...specifiers]});
+    };
+    const expression = (min=0,allowIn=true) => {
+      let left=prefix(allowIn);
+      left=postfix(left);
+      while(cur()) {
+        const op=val();
+        if(op==='?' && min<=3){take();const consequent=assignment(allowIn);expect(':');const alternate=assignment(allowIn);left=node('ConditionalExpression',left.start,alternate.end,{test:left,consequent,alternate,children:[left,consequent,alternate]});continue;}
+        const p=PRECEDENCE.get(op);if(p===undefined||p<min||(!allowIn&&op==='in'))break;
+        take();const right=expression(p+(ASSIGN.has(op)||op==='**'?0:1),allowIn);
+        left=node(ASSIGN.has(op)?'AssignmentExpression':op===','?'SequenceExpression':'BinaryExpression',left.start,right.end,{operator:op,left,right,children:[left,right]});
+      }
+      return left;
+    };
+    const assignment = (allowIn=true) => expression(2,allowIn);
+    const prefix = allowIn => {
+      const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
+      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){take();const argument=prefix(allowIn);return node(t.value==='await'?'AwaitExpression':'UnaryExpression',t.start,argument.end,{operator:t.value,argument,prefix:true,children:[argument]});}
+      if(t.value==='function')return functionNode(false);
+      if(t.value==='class')return classNode(false);
+      if(t.value==='new'){take();const callee=postfix(primary());return node('NewExpression',t.start,callee.end,{callee,arguments:[],children:[callee]});}
+      if(t.value==='this'||t.value==='super'){take();return node(t.value==='this'?'ThisExpression':'Super',t.start,t.end);}
+      return primary();
+    };
+    const primary = () => {
+      const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
+      if(['number','string','boolean','null','regex'].includes(t.type)){
+        take();const kind={number:'NumericLiteral',string:'StringLiteral',boolean:'BooleanLiteral',null:'NullLiteral',regex:'RegExpLiteral'}[t.type];
+        return node(kind,t.start,t.end,{value:t.type==='string'?t.value.slice(1,-1):t.type==='null'?null:t.type==='boolean'?t.value==='true':t.value,raw:t.value});
+      }
+      if(t.type==='template'){take();return node('TemplateLiteral',t.start,t.end,{quasis:[node('TemplateElement',t.start,t.end,{value:t.value})],expressions:[],children:[]});}
+      if(isId(t)||t.type==='keyword'&&['await','yield','async'].includes(t.value)){take();return node('Identifier',t.start,t.end,{name:t.value});}
+      if(eat('(')){const s=previous.start,inner=expression(),close=expect(')');return node('ParenthesizedExpression',s,close?.end ?? inner.end,{expression:inner,children:[inner]});}
+      if(val()==='['){const open=take(),elements=[];while(cur()&&val()!==']'){if(eat(',')){elements.push(null);continue;}elements.push(eat('...')?(()=>{const a=assignment();return node('SpreadElement',a.start,a.end,{argument:a,children:[a]});})():assignment());if(!eat(','))break;}const close=expect(']');return node('ArrayExpression',open.start,close?.end ?? previous?.end ?? open.end,{elements,children:elements.filter(Boolean)});}
+      if(val()==='{'){const open=take(),properties=[];while(cur()&&val()!=='}'){const s=start(cur());if(eat('...')){const a=assignment();properties.push(node('SpreadElement',s,a.end,{argument:a,children:[a]}));}else{const key=primary();let valueNode=key,shorthand=true;if(eat(':')){valueNode=assignment();shorthand=false;}properties.push(node('Property',s,valueNode.end,{key,value:valueNode,shorthand,children:[key,valueNode]}));}if(!eat(','))break;}const close=expect('}');return node('ObjectExpression',open.start,close?.end ?? previous?.end ?? open.end,{properties,children:properties});}
+      report('式として使用できないトークンです。',t);take();return node('InvalidExpression',t.start,t.end,{value:t.value});
+    };
+    const postfix = initial => {
+      let e=initial;
+      while(cur()) {
+        if(eat('.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false,children:[e,property]});continue;}
+        if(eat('?.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false,optional:true,children:[e,property]});continue;}
+        if(eat('[')){const property=expression(),close=expect(']');e=node('MemberExpression',e.start,close?.end ?? property.end,{object:e,property,computed:true,children:[e,property]});continue;}
+        if(eat('(')){const args=[];while(cur()&&val()!==')'){args.push(assignment());if(!eat(','))break;}const close=expect(')');e=node('CallExpression',e.start,close?.end ?? previous?.end ?? e.end,{callee:e,arguments:args,children:[e,...args]});continue;}
+        if(val()==='++'||val()==='--'){const op=take();e=node('UpdateExpression',e.start,op.end,{operator:op.value,argument:e,prefix:false,children:[e]});continue;}
+        if(eat('=>')){const params=e.type==='ParenthesizedExpression'?[e.expression]:[e];const body=val()==='{'?block():assignment();e=node('ArrowFunctionExpression',e.start,body.end,{params,body,children:[...params,body]});continue;}
+        break;
+      }
+      return e;
+    };
+    const program=[];
+    while(cur()){const before=i;program.push(statement());if(i===before){report('解析を続行できません。');take();}}
+    const ast=node('Program',0,source.length,{sourceType:context.sourceType ?? 'script',body:program,children:program});
+    return this.createResult(ast,diagnostics);
+  }
+}
+export default JavaScriptParser;
