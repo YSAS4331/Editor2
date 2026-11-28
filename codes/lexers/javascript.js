@@ -106,7 +106,10 @@ export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
-  static literals = Object.freeze([...LITERALS]);\n  static getCompletionContext(significant) {\n    return getJavaScriptCompletionContext(significant);\n  }
+  static literals = Object.freeze([...LITERALS]);
+  static getCompletionContext(significant) {
+    return getJavaScriptCompletionContext(significant);
+  }
   static completionRules = Object.freeze([
     {
       id: 'declaration-binding',
