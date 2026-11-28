@@ -258,7 +258,22 @@ export class JavaScriptParser extends Parser {
     const assignment = (allowIn=true) => expression(2,allowIn);
     const prefix = allowIn => {
       const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
-      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){take();const argument=prefix(allowIn);const type=t.value==='await'?'AwaitExpression':t.value==='++'||t.value==='--'?'UpdateExpression':'UnaryExpression';return node(type,t.start,argument.end,{operator:t.value,argument,prefix:true});}
+      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){
+        take();
+        if(t.value==='yield' && (val()===';'||val()==='}'||!cur()||lineBreakBeforeCurrent()))
+          return node('YieldExpression',t.start,t.end,{argument:null,delegate:false});
+        const delegate=t.value==='yield' && !!eat('*');
+        const argument=prefix(allowIn);
+        if(t.value==='yield') return node('YieldExpression',t.start,argument.end,{argument,delegate});
+        const type=t.value==='await'?'AwaitExpression':t.value==='++'||t.value==='--'?'UpdateExpression':'UnaryExpression';
+        return node(type,t.start,argument.end,{operator:t.value,argument,prefix:true});
+      }
+      if(t.value==='async' && val(1)==='function') return functionNode(false,true);
+      if(t.value==='async' && isId(cur(1)) && val(2)==='=>') {
+        const asyncToken=take(), parameter=id(); take();
+        const body=val()==='{'?block():assignment();
+        return node('ArrowFunctionExpression',asyncToken.start,body.end,{params:[parameter],body,async:true,expression:body.type!=='BlockStatement'});
+      }
       if(t.value==='function')return functionNode(false);
       if(t.value==='class')return classNode(false);
       if(t.value==='new'){
