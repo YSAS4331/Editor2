@@ -101,7 +101,7 @@ export class CompletionProvider {
       for (const item of values ?? []) candidates.push({ ...item, _priority: rule.priority ?? 0 });
     }
 
-    if ((prefix || force) && context.previousWord !== 'extends') {
+    if ((prefix || force) && !dot && context.previousWord !== 'extends') {
       for (const keyword of lexer?.keywords ?? []) {
         if (keyword === 'super' && !completionContext.insideClass) continue;
         if (['const', 'let', 'var', 'return', 'break', 'continue'].includes(keyword) &&
