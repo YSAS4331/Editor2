@@ -56,9 +56,14 @@ export class JavaScriptParser extends Parser {
       if(val()==='{') {
         const open=take(), properties=[];
         while(cur() && val()!=='}') {
-          const key=id(); let value=key;
-          if(eat(':')) value=binding();
-          properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value}));
+          if(eat('...')) {
+            const s=previous.start, argument=binding();
+            properties.push(node('RestElement',s,argument.end,{argument}));
+          } else {
+            const key=id(); let value=key;
+            if(eat(':')) value=binding();
+            properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value}));
+          }
           if(!eat(',')) break;
         }
         const close=expect('}');
