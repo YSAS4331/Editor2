@@ -247,19 +247,30 @@ export class JavaScriptLexer extends Lexer {
       ]
     }
   ]);
-  static autoClosingRules = Object.freeze([
-    ...['(', '[', '{'].map(open => Object.freeze({
-      open,
-      close: ({ '(': ')', '[': ']', '{': '}' })[open],
-      notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
-    })),
-    ...['"', "'", '`'].map(open => Object.freeze({
-      open,
-      close: open,
-      skipIfNext: true,
-      notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
-    }))
-  ]);
+  static editor = Object.freeze({
+    indent: Object.freeze({}),
+    pairs: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([
+        ...['(', '[', '{'].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: ({ '(': ')', '[': ']', '{': '}' })[open],
+          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
+        })),
+        ...['"', "'", '`'].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: open,
+          skipIfNext: true,
+          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
+        }))
+      ])
+    }),
+    completion: Object.freeze({}),
+    comments: Object.freeze({}),
+    formatting: Object.freeze({})
+  });
 
   static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
