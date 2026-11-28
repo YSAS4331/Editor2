@@ -75,7 +75,8 @@ export class JavaScriptLexer extends Lexer {
     comment: 'var(--one-comment)',
     operator: 'var(--one-punc)',
     punctuation: 'var(--one-punc)',
-    boolean: 'var(--one-keyword)',\n    null: 'var(--one-keyword)',
+    boolean: 'var(--one-keyword)',
+    null: 'var(--one-keyword)',
     identifier: 'var(--one-fg)',
     regex: 'var(--one-string)',
     invalid: 'var(--one-error)'
