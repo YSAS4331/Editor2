@@ -152,8 +152,17 @@ export class CompletionProvider {
         if (!symbol?.name) continue;
         candidates.push({
           label: symbol.name, insertText: symbol.name,
-          kind: symbol.kind === 'function' ? 'function' : symbol.kind === 'class' ? 'class' : symbol.kind === 'param' ? 'parameter' : 'variable',
-          detail: symbol.kind, _priority: 10
+          kind: symbol.kind === 'function' ||
+            ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
+              ? 'function'
+              : symbol.kind === 'class' ? 'class'
+              : symbol.kind === 'param' ? 'parameter'
+              : 'variable',
+          detail: symbol.kind === 'const' &&
+            ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
+              ? 'function'
+              : symbol.kind,
+          _priority: 10
         });
       }
     }
