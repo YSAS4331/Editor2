@@ -34,7 +34,8 @@ export class SymbolTable {
       initialized: options.initialized ?? false,
       initializer: options.initializer ?? null,
       initialValue: options.initialValue ?? null,
-      mutable: options.mutable ?? !['const','class','import'].includes(kind)
+      bindingPath: options.bindingPath ?? [],
+      mutable: options.mutable ?? !['const','import','function-name'].includes(kind)
     };
     scope.symbols.set(name, symbol);
     return { symbol, duplicate: false };
@@ -66,6 +67,7 @@ export class SymbolTable {
         references: [...symbol.references],
         writes: [...symbol.writes],
         initialValue: symbol.initialValue,
+        bindingPath: symbol.bindingPath,
         mutable: symbol.mutable
       }))
     }));
