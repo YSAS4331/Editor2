@@ -62,6 +62,8 @@ class Editor extends HTMLElement {
   #loadId = 0;
   #connected = false;
   #composing = false;
+  #lineCount = 1;
+  #activeLine = 1;
   #style = `
     :host {
       --one-bg: #fafafa;
@@ -390,66 +392,97 @@ class Editor extends HTMLElement {
 
   #renderHighlight() {
     const source = this.#textarea.value;
-    let tokens = [{ type: 'plain', value: source }];
     const Lexer = this.#lexer;
 
-    if (Lexer) {
-      try {
-        tokens = Lexer.tokenize(source, {
-          tokenizeStyle: Editor.lexers.get('css')?.tokenize,
-          tokenizeScript: Editor.lexers.get('js')?.tokenize,
-          tokenizeMarkup: Editor.lexers.get('html')?.tokenize
-        });
-        if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
-      } catch (error) {
-        console.error('[Editor2] Highlighting failed:', error);
-        tokens = [{ type: 'plain', value: source }];
-      }
+    if (!Lexer) {
+      this.#highlight.textContent = source + (source.endsWith('\n') ? ' ' : '');
+      this.#syncHighlightScroll();
+      return;
     }
 
-    const styles = Lexer?.styles ?? {};
+    let tokens;
+    try {
+      tokens = Lexer.tokenize(source, {
+        tokenizeStyle: Editor.lexers.get('css')?.tokenize,
+        tokenizeScript: Editor.lexers.get('js')?.tokenize,
+        tokenizeMarkup: Editor.lexers.get('html')?.tokenize
+      });
+      if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+    } catch (error) {
+      console.error('[Editor2] Highlighting failed:', error);
+      this.#highlight.textContent = source + (source.endsWith('\n') ? ' ' : '');
+      this.#syncHighlightScroll();
+      return;
+    }
+
+    const styles = Lexer.styles ?? {};
     const fragment = document.createDocumentFragment();
 
     for (const token of tokens) {
       const span = document.createElement('span');
       const type = String(token.type || 'plain').replace(/[^a-zA-Z0-9_-]/g, '');
       const styleValue = styles[type];
-      span.className = `token-${type}`;
+      span.className = \`token-\${type}\`;
       span.textContent = String(token.value ?? '');
 
       if (typeof styleValue === 'string' && styleValue.trim()) {
         const value = styleValue.trim();
-        span.style.color = value.startsWith('--') ? `var(${value})` : value;
+        span.style.color = value.startsWith('--') ? \`var(\${value})\` : value;
       }
       fragment.append(span);
     }
 
     this.#highlight.replaceChildren(fragment);
     if (source.endsWith('\n')) this.#highlight.append(' ');
+    this.#syncHighlightScroll();
+  }
+
+  #syncHighlightScroll() {
     this.#highlight.scrollTop = this.#textarea.scrollTop;
     this.#highlight.scrollLeft = this.#textarea.scrollLeft;
   }
 
   #renderGutter() {
-    const lineCount = this.#textarea.value.split('\n').length;
-    const activeLine = this.#textarea.value.slice(0, this.#textarea.selectionStart)
-      .split('\n').length;
+    const value = this.#textarea.value;
+    const lineCount = (value.match(/\n/g)?.length ?? 0) + 1;
+    let activeLine = 1;
 
-    this.#gutter.innerHTML = Array.from({ length: lineCount }, (_, index) =>
-      `<div class="gutter-line${index + 1 === activeLine ? ' active' : ''}">${index + 1}</div>`
-    ).join('');
+    for (let i = 0; i < this.#textarea.selectionStart; i++) {
+      if (value.charCodeAt(i) === 10) activeLine++;
+    }
+
+    if (lineCount !== this.#lineCount) {
+      this.#lineCount = lineCount;
+      this.#gutter.innerHTML = Array.from({ length: lineCount }, (_, index) =>
+        \`<div class="gutter-line">\${index + 1}</div>\`
+      ).join('');
+      this.#activeLine = 0;
+    }
+
+    if (activeLine !== this.#activeLine) {
+      this.#gutter.children[this.#activeLine - 1]?.classList.remove('active');
+      this.#gutter.children[activeLine - 1]?.classList.add('active');
+      this.#activeLine = activeLine;
+    }
+  }
+
+  #renderStatus() {
+    this.#status.textContent = \`\${this.#textarea.value.length} characters · \${this.#lineCount} lines\`;
   }
 
   #render() {
     this.#renderHighlight();
     this.#renderGutter();
     this.#root.querySelector('.language').textContent = this.#lang;
-    this.#status.textContent = `${this.#textarea.value.length} characters · ${this.#textarea.value.split('\n').length} lines`;
+    this.#renderStatus();
   }
 
   #scheduleHighlight() {
     clearTimeout(this.#timer);
-    this.#timer = setTimeout(() => this.#render(), 80);
+    this.#timer = setTimeout(() => {
+      this.#renderHighlight();
+      this.#renderStatus();
+    }, 120);
   }
 
   #emitInput(inputType) {
