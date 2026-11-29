@@ -324,11 +324,11 @@ export class ScopeAnalyzer {
       }
     };
 
-    const topLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
+    const analysisTopLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
     const originalCreateScope = table.createScope.bind(table);
     const originalDeclare = table.declare.bind(table);
 
-    for (const statement of topLevelNodes) {
+    for (const statement of analysisTopLevelNodes) {
       if (!statement || typeof statement !== 'object') continue;
       const cached = scopeFragmentCache.get(statement);
       if (cached) {
