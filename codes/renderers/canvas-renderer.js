@@ -75,7 +75,7 @@ export class CanvasRenderer extends Renderer {
     this.host.classList.toggle('plain', this.#model.plain);
     this.#draw();
     if (previousSource !== this.#model.source) {
-      this.#drawDiagnostics();
+      this.#updateDiagnostics(this.#model.diagnosticDiff, previousSource);
     } else if (previousDiagnostics !== this.#model.diagnostics) {
       this.#updateDiagnostics(this.#model.diagnosticDiff);
     }
@@ -291,15 +291,36 @@ export class CanvasRenderer extends Renderer {
     return lines;
   }
 
-  #updateDiagnostics(diff) {
-    const changed = new Set();
-    for (const item of diff?.added ?? []) for (const line of this.#diagnosticLines(item, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
-    for (const item of diff?.removed ?? []) for (const line of this.#diagnosticLines(item, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
-    for (const item of diff?.updated ?? []) {
-      for (const line of this.#diagnosticLines(item.before, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
-      for (const line of this.#diagnosticLines(item.after, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
+  #updateDiagnostics(diff, previousSource = this.#model.source) {
+    const source = this.#model.source;
+    const previousLines = String(previousSource).split('\\n');
+    const currentLines = source.split('\\n');
+    if (previousLines.length !== currentLines.length) {
+      this.#drawDiagnostics();
+      return;
     }
-    if (!diff || (!diff.added?.length && !diff.removed?.length && !diff.updated?.length)) return;
+
+    const changed = new Set();
+    for (let index = 0; index < currentLines.length; index++) {
+      if (previousLines[index] !== currentLines[index]) changed.add(index);
+    }
+    const currentStarts = this.#getLineStarts(source);
+    const previousStarts = this.#getLineStarts(String(previousSource));
+    for (const item of diff?.added ?? []) {
+      for (const line of this.#diagnosticLines(item, source, currentStarts)) changed.add(line);
+    }
+    for (const item of diff?.removed ?? []) {
+      for (const line of this.#diagnosticLines(item, String(previousSource), previousStarts)) changed.add(line);
+    }
+    for (const item of diff?.updated ?? []) {
+      for (const line of this.#diagnosticLines(item.before, String(previousSource), previousStarts)) changed.add(line);
+      for (const line of this.#diagnosticLines(item.after, source, currentStarts)) changed.add(line);
+    }
+
+    if (!changed.size) {
+      if (!diff) this.#drawDiagnostics();
+      return;
+    }
     this.#drawDiagnostics(changed);
   }
 
