@@ -8,6 +8,12 @@ const memberIndexCache = new WeakMap();
 // need to be traversed again; cached events are replayed into the fresh symbol table.
 const scopeFragmentCache = new WeakMap();
 
+// Stable environment tokens allow unchanged references to reuse their previous
+// binding result without walking the scope-parent chain on every analysis.
+const scopeEnvironmentCache = new WeakMap();
+const referenceResolutionCache = new WeakMap();
+const globalEnvironmentKey = Object.freeze({ type: 'global-environment' });
+
 /**
  * Builds lexical scopes and resolves declarations/references from an ESTree-style AST.
  * This is a semantic analysis pass, separate from parsing.
@@ -441,12 +447,71 @@ export class ScopeAnalyzer {
     const unresolvedReferences = new Map();
     const referencesByScope = new Map();
     const resolvedReferenceScopes = new Map();
+    const declarationSymbols = new Map();
+    for (const symbol of table.symbols) {
+      if (symbol.declaration && !declarationSymbols.has(symbol.declaration)) {
+        declarationSymbols.set(symbol.declaration, symbol);
+      }
+    }
+
+    const environmentTokens = new Map();
+    for (const scope of table.scopes) {
+      const key = scope.type === 'global' ? globalEnvironmentKey : scope.node;
+      const parentToken = scope.parent ? environmentTokens.get(scope.parent) : null;
+      const localEntries = [...scope.symbols.values()].map(symbol => ({
+        name: symbol.name,
+        kind: symbol.kind,
+        declaration: symbol.declaration
+      }));
+      let token = null;
+      if (key && typeof key === 'object') {
+        let byType = scopeEnvironmentCache.get(key);
+        if (!byType) scopeEnvironmentCache.set(key, byType = new Map());
+        const previous = byType.get(scope.type);
+        const unchanged = previous &&
+          previous.parentToken === parentToken &&
+          previous.entries.length === localEntries.length &&
+          previous.entries.every((entry, index) =>
+            entry.name === localEntries[index].name &&
+            entry.kind === localEntries[index].kind &&
+            entry.declaration === localEntries[index].declaration
+          );
+        token = unchanged ? previous.token : Object.freeze({});
+        byType.set(scope.type, { parentToken, entries: localEntries, token });
+      } else {
+        token = Object.freeze({});
+      }
+      environmentTokens.set(scope, token);
+    }
+
+    let resolvedReferencesReused = 0;
+    let resolvedReferencesAnalyzed = 0;
     for (const item of references) {
       let scopeReferences = referencesByScope.get(item.scope);
       if (!scopeReferences) referencesByScope.set(item.scope, scopeReferences = []);
       scopeReferences.push(item);
 
-      const symbol = table.resolve(item.scope, item.node.name);
+      const environmentToken = environmentTokens.get(item.scope);
+      let cachedBindings = referenceResolutionCache.get(item.node);
+      if (!cachedBindings) referenceResolutionCache.set(item.node, cachedBindings = []);
+      const cachedBinding = cachedBindings.find(entry =>
+        entry.name === item.node.name && entry.environmentToken === environmentToken
+      );
+      let symbol;
+      if (cachedBinding) {
+        symbol = cachedBinding.declaration
+          ? declarationSymbols.get(cachedBinding.declaration) ?? null
+          : null;
+        resolvedReferencesReused++;
+      } else {
+        symbol = table.resolve(item.scope, item.node.name);
+        cachedBindings.push({
+          name: item.node.name,
+          environmentToken,
+          declaration: symbol?.declaration ?? null
+        });
+        resolvedReferencesAnalyzed++;
+      }
       resolvedReferenceScopes.set(item, symbol?.scope.id ?? null);
       if (!symbol) {
         let unresolved = unresolvedReferences.get(item.scope);
@@ -680,7 +745,9 @@ export class ScopeAnalyzer {
       incremental: Object.freeze({
         totalStatements: analysisTopLevelNodes.length,
         reusedStatements,
-        analyzedStatements
+        analyzedStatements,
+        resolvedReferencesReused,
+        resolvedReferencesAnalyzed
       })
     });
   }
