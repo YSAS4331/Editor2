@@ -60,7 +60,7 @@ export class ScopeAnalyzer {
     };
     const getVarScope = scope => {
       let current = scope;
-      while (current?.parent && current.type !== 'function' && current.type !== 'global') current = current.parent;
+      while (current?.parent && !['function','global','static-block'].includes(current.type)) current = current.parent;
       return current ?? scope;
     };
     const bindPattern = (pattern, scope, kind, initialized = false, initializer = null, lexicalScope = scope) => {
@@ -98,10 +98,21 @@ export class ScopeAnalyzer {
           return;
         }
         case 'StaticBlock': {
-          const staticScope = table.createScope('block', scope, node);
+          const staticScope = table.createScope('static-block', scope, node);
           node.body?.forEach(child => visit(child, staticScope, node, 'body'));
           return;
         }
+        case 'LabeledStatement':
+          visit(node.body, scope, node, 'body');
+          return;
+        case 'BreakStatement':
+        case 'ContinueStatement':
+          return;
+        case 'MetaProperty':
+          return;
+        case 'ImportAttribute':
+          visit(node.value, scope, node, 'value');
+          return;
         case 'VariableDeclaration':
           node.declarations?.forEach(declarator => {
             const declarationScope = node.kind === 'var' ? getVarScope(scope) : scope;
