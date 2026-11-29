@@ -117,7 +117,10 @@ export class MemberResolver {
           }
         }
         for (const fieldName of current.instanceFields ?? []) {
-          if (!members.has(fieldName)) members.set(fieldName, { name: fieldName, kind: 'property' });
+          if (!members.has(fieldName)) members.set(fieldName, {
+            name: fieldName,
+            kind: (current.instanceFunctions ?? []).includes(fieldName) ? 'function' : 'property'
+          });
         }
         current = current.superClass ? classInfo(current.superClass) : null;
       }
