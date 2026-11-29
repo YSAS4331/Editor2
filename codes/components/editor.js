@@ -20,6 +20,7 @@ import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
+import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 
 class Editor extends HTMLElement {
   static lexers = lexerRegistry.languages;
@@ -104,7 +105,7 @@ class Editor extends HTMLElement {
   #analysisCache = null;
   #analysisParsed = null;
   #analysisSourceText = null;
-  #diagnostics = [];
+  #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
   #timer = 0;
   #loadId = 0;
@@ -193,6 +194,8 @@ class Editor extends HTMLElement {
   set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
   get performanceStats() { return this.#performanceStats; }
+  get diagnostics() { return this.#diagnosticManager.getDiagnostics(); }
+  get diagnosticChanges() { return this.#diagnosticManager.getDiff(); }
 
   #recordPerformance(stage, durationMs, details = {}) {
     this.#performanceStats = Object.freeze({
@@ -484,7 +487,7 @@ class Editor extends HTMLElement {
     this.#analysisCache = null;
     this.#analysisParsed = null;
     this.#analysisSourceText = null;
-    this.#diagnostics = [];
+    this.#diagnosticManager.update(this.value, []);
     this.#diagnosticSource = null;
 
     try {
@@ -596,7 +599,7 @@ class Editor extends HTMLElement {
   #getTokens(source) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) {
-      this.#diagnostics = [];
+      this.#diagnosticManager.update(this.value, []);
       this.#diagnosticSource = source;
       return null;
     }
@@ -607,15 +610,15 @@ class Editor extends HTMLElement {
       if (this.#parser?.parse) {
         const parsed = this.#getParsedSource(tokens, source);
         const analysis = parsed?.ast ? this.#getAnalysis(parsed, source) : null;
-        this.#diagnostics = analysis?.diagnostics ?? parsed?.diagnostics ?? [];
+        this.#diagnosticManager.update(source, analysis?.diagnostics ?? parsed?.diagnostics ?? []);
         this.#diagnosticSource = source;
         return applyAstHighlights(tokens, parsed?.ast, analysis?.analysis?.memberIndex);
       }
-      this.#diagnostics = [];
+      this.#diagnosticManager.update(this.value, []);
       this.#diagnosticSource = source;
       return tokens;
     } catch (error) {
-      this.#diagnostics = [];
+      this.#diagnosticManager.update(this.value, []);
       this.#diagnosticSource = source;
       debug.error('Editor', 'highlighting:failed', error);
       return null;
@@ -627,7 +630,7 @@ class Editor extends HTMLElement {
     const tokens = this.#getTokens(source);
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {},
-      this.#diagnosticSource === source ? this.#diagnostics : []);
+      this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : []);
     this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
       tokenCount: tokens?.length ?? 0
@@ -650,7 +653,7 @@ class Editor extends HTMLElement {
       language: this.#lang,
       tokens: this.#getTokens(source),
       styles: this.#lexer?.styles ?? {},
-      diagnostics: this.#diagnosticSource === source ? this.#diagnostics : []
+      diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : []
     });
   }
 
