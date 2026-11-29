@@ -94,6 +94,22 @@ export class JavaScriptParser extends Parser {
       checkBindingName(identifier);
       return identifier;
     };
+    const validateStrictPattern = pattern => {
+      if (!pattern) return;
+      if (pattern.type==='Identifier') {
+        if (['eval','arguments'].includes(pattern.name)) checkBindingName(pattern);
+        if (strictDepth && ['implements','interface','package','private','protected','public','static','yield','let'].includes(pattern.name)) {
+          report(`「${pattern.name}」は strict mode では宣言できません。`,input.find(token=>token.start===pattern.start),'js-strict-reserved-word');
+        }
+      } else if (pattern.type==='RestElement') validateStrictPattern(pattern.argument);
+      else if (pattern.type==='AssignmentPattern') validateStrictPattern(pattern.left);
+      else if (pattern.type==='ArrayPattern') pattern.elements?.forEach(validateStrictPattern);
+      else if (pattern.type==='ObjectPattern') pattern.properties?.forEach(property => {
+        if (property.type==='RestElement') validateStrictPattern(property.argument);
+        else if (property.shorthand) validateStrictPattern(property.value);
+        else validateStrictPattern(property.value);
+      });
+    };
     const lineBreakBeforeCurrent = () => !!(previous && cur() &&
       /[\r\n\u2028\u2029]/.test(source.slice(previous.end,cur().start)));
     const semi = () => { if(eat(';')) return; if(cur() && val()!=='}' && !lineBreakBeforeCurrent()) report('文の終わりに「;」が必要です。'); };
@@ -145,14 +161,20 @@ export class JavaScriptParser extends Parser {
     const functionNode = (declaration=true, async=false) => {
       const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
       let name=null; if(val()!=='(')name=bindingIdentifier(); else if(declaration)report('関数宣言には名前が必要です。');
-      const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+      const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth, outerStrictDepth=strictDepth;
       asyncDepth=async?outerAsyncDepth+1:0;
       generatorDepth=generator?outerGeneratorDepth+1:0;
       functionDepth=outerFunctionDepth+1;
       const params=parameters();
       const bodyHasStrictDirective = val()==='{' && cur(1)?.type==='string' &&
         cur(1).value.slice(1,-1)==='use strict';
-      if (bodyHasStrictDirective) strictDepth++;
+      if (bodyHasStrictDirective) {
+        strictDepth++;
+        if (!outerStrictDepth) {
+          if (name) validateStrictPattern(name);
+          params.forEach(validateStrictPattern);
+        }
+      }
       const body=block();
       if (bodyHasStrictDirective) strictDepth--;
       asyncDepth=outerAsyncDepth;
@@ -604,7 +626,12 @@ export class JavaScriptParser extends Parser {
         }
         return node('TemplateLiteral',first.start,end,{quasis,expressions});
       }
-      if(isId(t)||t.type==='keyword'&&['await','yield','async'].includes(t.value)){take();return node('Identifier',t.start,t.end,{name:t.value});}
+      if(isId(t)||t.type==='keyword'&&['await','yield','async'].includes(t.value)){
+        if (strictDepth && ['implements','interface','package','private','protected','public','static','yield','let'].includes(t.value)) {
+          report(`「${t.value}」は strict mode では識別子として使用できません。`,t,'js-strict-reserved-word');
+        }
+        take();return node('Identifier',t.start,t.end,{name:t.value});
+      }
       if(eat('(')){const s=previous.start,inner=expression(),close=expect(')');return node('ParenthesizedExpression',s,close?.end ?? inner.end,{expression:inner});}
       if(val()==='['){const open=take(),elements=[];while(cur()&&val()!==']'){if(eat(',')){elements.push(null);continue;}elements.push(eat('...')?(()=>{const a=assignment();return node('SpreadElement',a.start,a.end,{argument:a});})():assignment());if(!eat(','))break;}const close=expect(']');return node('ArrayExpression',open.start,close?.end ?? previous?.end ?? open.end,{elements});}
       if(val()==='{'){
