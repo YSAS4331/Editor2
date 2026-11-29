@@ -8,6 +8,7 @@ export function applyAstHighlights(tokens, ast) {
   if (!Array.isArray(tokens) || !ast) return tokens;
 
   const contextual = new Set();
+  const semanticTypes = new Map();
   const markBetween = (word, start, end) => {
     if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
     const token = tokens.find(item =>
@@ -31,6 +32,10 @@ export function applyAstHighlights(tokens, ast) {
         Number.isFinite(value.start) && Number.isFinite(value.key?.start)) {
       const prefixStart = value.start;
       const prefixEnd = value.key.start;
+      if ((value.type === 'MethodDefinition' && value.kind === 'method') ||
+          (value.type === 'Property' && value.method && value.kind === 'init')) {
+        semanticTypes.set(value.key.start, 'function');
+      }
       if (value.type === 'MethodDefinition' && value.static) {
         markBetween('static', prefixStart, prefixEnd);
       }
@@ -85,11 +90,14 @@ export function applyAstHighlights(tokens, ast) {
   };
   visit(ast);
 
-  if (!contextual.size) return tokens;
-  return tokens.map(token => contextual.has(token.start)
-    ? Object.freeze({ ...token, type: 'contextualKeyword' })
-    : token
-  );
+  if (!contextual.size && !semanticTypes.size) return tokens;
+  return tokens.map(token => {
+    if (contextual.has(token.start)) {
+      return Object.freeze({ ...token, type: 'contextualKeyword' });
+    }
+    const type = semanticTypes.get(token.start);
+    return type ? Object.freeze({ ...token, type }) : token;
+  });
 }
 
 export default applyAstHighlights;
