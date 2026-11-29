@@ -439,7 +439,9 @@ export class JavaScriptLexer extends Lexer {
       const suffixTokens = this.tokenize(suffixSource, {
         ...context,
         initialPrevious: previousSignificant,
-        prefixTokens: previousSignificant ? [previousSignificant] : []
+        prefixTokens: previousSignificant ? [
+          ...prefixTokens.filter(token => token.type !== 'plain' && token.type !== 'comment').slice(-2)
+        ] : []
       }).map(token => Object.freeze({
         ...token,
         start: token.start + restartOffset,
@@ -467,7 +469,9 @@ export class JavaScriptLexer extends Lexer {
     const suffixTokens = this.tokenize(suffixSource, {
       ...context,
       initialPrevious: previousSignificant,
-      prefixTokens: previousSignificant ? [previousSignificant] : []
+      prefixTokens: previousSignificant ? [
+          ...prefixTokens.filter(token => token.type !== 'plain' && token.type !== 'comment').slice(-2)
+        ] : []
     }).map(token => Object.freeze({
       ...token,
       start: token.start + restartOffset,
@@ -502,10 +506,10 @@ export class JavaScriptLexer extends Lexer {
 
     const tokens = [];
     let previous = context.initialPrevious ?? null;
-    const prefixSignificant = (context.prefixTokens ?? [])
+    const prefixContext = (context.prefixTokens ?? [])
       .filter(token => token.type !== 'plain' && token.type !== 'comment');
     let previousBefore = context.initialPreviousBefore ??
-      (prefixSignificant.length > 1 ? prefixSignificant.at(-2) : null);
+      (prefixContext.length > 1 ? prefixContext.at(-2) : null);
     const push = (type, start, end) => {
       if (end <= start) return null;
       const token = this.createToken(source, type, start, end);
