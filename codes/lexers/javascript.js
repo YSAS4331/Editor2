@@ -1,13 +1,13 @@
 import { Lexer } from './lexer.js';
 
 const KEYWORDS = new Set([
-  'await','break','case','catch','class','const','continue','debugger','default',
-  'delete','do','else','export','finally','for','function','if',
+  'break','case','catch','class','const','continue','debugger','default',
+  'delete','do','else','export','extends','finally','for','function','if',
   'import','in','instanceof','new','return','super','switch','this','throw',
-  'try','typeof','var','void','while','with','enum','implements','interface','package','private','protected','public','let'
+  'try','typeof','var','void','while','with','enum'
 ]);
 const CONTEXTUAL_KEYWORDS = new Set([
-  'as','async','from','get','of','set','static','target','using','yield'
+  'as','async','await','from','get','let','meta','of','set','static','target','using','yield'
 ]);
 const LITERALS = new Set(['true','false','null']);
 const OPERATORS = [
@@ -104,6 +104,8 @@ export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
+  static futureReservedWords = Object.freeze(['implements','interface','package','private','protected','public']);
+  static legacyFutureReservedWords = Object.freeze(['abstract','boolean','byte','char','double','final','float','goto','int','long','native','short','synchronized','throws','transient','volatile']);
   static literals = Object.freeze([...LITERALS]);
   static globals = Object.freeze(["globalThis","Infinity","NaN","undefined","eval","isFinite","isNaN","parseFloat","parseInt","decodeURI","decodeURIComponent","encodeURI","encodeURIComponent","Object","Function","Boolean","Symbol","Error","AggregateError","EvalError","RangeError","ReferenceError","SyntaxError","TypeError","URIError","Number","BigInt","Math","Date","String","RegExp","Array","Int8Array","Uint8Array","Uint8ClampedArray","Int16Array","Uint16Array","Int32Array","Uint32Array","Float32Array","Float64Array","BigInt64Array","BigUint64Array","Map","Set","WeakMap","WeakSet","ArrayBuffer","SharedArrayBuffer","Atomics","DataView","JSON","Promise","Reflect","Proxy","Intl","WebAssembly"]);
   static getCompletionContext(significant) {
