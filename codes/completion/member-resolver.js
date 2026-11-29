@@ -137,6 +137,7 @@ export class MemberResolver {
 
     const visited = new Set();
     const activeFunctions = new Set();
+    const parameterEnvironments = [];
     const resolve = (node, receiver = thisValue, seen = new Set(), depth = 0) => {
       if (!node || depth > 24) return null;
       if (visited.has(node)) return null;
@@ -146,6 +147,9 @@ export class MemberResolver {
         return resolve(node.expression, receiver, seen, depth + 1);
       }
       if (node.type === 'Identifier') {
+        for (let i = parameterEnvironments.length - 1; i >= 0; i--) {
+          if (parameterEnvironments[i].has(node.name)) return parameterEnvironments[i].get(node.name);
+        }
         if (seen.has(node.name)) return null;
         const init = bindings.get(node.name);
         const next = new Set(seen);
@@ -214,7 +218,10 @@ export class MemberResolver {
       if (node.type === 'CallExpression') {
         const callee = resolve(node.callee, receiver, seen, depth + 1);
         if (callee?.kind === 'function') {
-          const result = resolveFunctionReturn(callee, seen, depth + 1);
+          const argumentValues = (node.arguments ?? []).map(argument =>
+            resolve(argument.type === 'SpreadElement' ? argument.argument : argument, receiver, seen, depth + 1)
+          );
+          const result = resolveFunctionReturn(callee, seen, depth + 1, argumentValues);
           return callee.node?.async ? builtinValue('Promise', result) : result;
         }
         if (callee?.kind === 'class') return classValue(callee.name);
@@ -224,7 +231,9 @@ export class MemberResolver {
             if (intrinsic === 'map') {
               const callback = node.arguments?.[0];
               const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
-              const element = fn?.kind === 'function' ? resolveFunctionReturn(fn, seen, depth + 1) : target.element;
+              const element = fn?.kind === 'function'
+                ? resolveFunctionReturn(fn, seen, depth + 1, [target.element])
+                : target.element;
               return builtinValue('Array', element);
             }
             if (intrinsic === 'filter') return builtinValue('Array', target.element);
@@ -240,7 +249,9 @@ export class MemberResolver {
           if (target?.builtin === 'Promise' && intrinsic === 'then') {
             const callback = node.arguments?.[0];
             const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
-            return builtinValue('Promise', fn?.kind === 'function' ? resolveFunctionReturn(fn, seen, depth + 1) : target.element);
+            return builtinValue('Promise', fn?.kind === 'function'
+              ? resolveFunctionReturn(fn, seen, depth + 1, [target.element])
+              : target.element);
           }
           return null;
         }
@@ -266,10 +277,17 @@ export class MemberResolver {
       }
     };
 
-    const resolveFunctionReturn = (fn, seen, depth) => {
+    const resolveFunctionReturn = (fn, seen, depth, argumentValues = []) => {
       const node = fn.node;
       if (!node || activeFunctions.has(node)) return null;
       activeFunctions.add(node);
+      const parameters = new Map();
+      node.params?.forEach((parameter, index) => {
+        if (parameter?.type === 'Identifier' && argumentValues[index]) {
+          parameters.set(parameter.name, argumentValues[index]);
+        }
+      });
+      parameterEnvironments.push(parameters);
       try {
       if (node.type === 'ArrowFunctionExpression' && node.body?.type !== 'BlockStatement') {
         return resolve(node.body, fn.receiver, seen, depth + 1);
@@ -287,6 +305,7 @@ export class MemberResolver {
       walk(node.body);
       return merge(returns);
       } finally {
+        parameterEnvironments.pop();
         activeFunctions.delete(node);
       }
     };
