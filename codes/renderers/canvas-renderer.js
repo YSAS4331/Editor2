@@ -8,6 +8,7 @@ export class CanvasRenderer extends Renderer {
   static id = 'canvas';
 
   #element = null;
+  #diagnosticElement = null;
   #cursorElement = null;
   #model = { source: '', tokens: null, styles: {}, diagnostics: [], plain: false };
   #scrollTop = 0;
@@ -32,6 +33,20 @@ export class CanvasRenderer extends Renderer {
       this.host.querySelector('.highlight')?.remove();
       this.host.prepend(this.#element);
     }
+    if (!this.#diagnosticElement) {
+      this.#diagnosticElement = this.host.ownerDocument.createElement('canvas');
+      this.#diagnosticElement.className = 'highlight-diagnostics';
+      this.#diagnosticElement.setAttribute('aria-hidden', 'true');
+      Object.assign(this.#diagnosticElement.style, {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: '0'
+      });
+      this.#element.after(this.#diagnosticElement);
+    }
     if (!this.#cursorElement) {
       this.#cursorElement = this.host.ownerDocument.createElement('div');
       this.#cursorElement.className = 'highlight-cursor';
@@ -45,18 +60,25 @@ export class CanvasRenderer extends Renderer {
   render(model = {}) {
     this.mount();
     const previousSource = this.#model.source;
+    const previousDiagnostics = this.#model.diagnostics;
     const previousCursor = this.#selection.cursor;
     this.#model = {
       source: String(model.source ?? ''),
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
       styles: model.styles ?? {},
       diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
+      diagnosticDiff: model.diagnosticDiff ?? null,
       plain: Boolean(model.plain),
       selection: model.selection ?? this.#selection
     };
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
     this.#draw();
+    if (previousSource !== this.#model.source) {
+      this.#drawDiagnostics();
+    } else if (previousDiagnostics !== this.#model.diagnostics) {
+      this.#updateDiagnostics(this.#model.diagnosticDiff);
+    }
     this.#drawCursor();
     if (previousSource !== this.#model.source ||
         previousCursor !== this.#selection.cursor) {
@@ -95,6 +117,7 @@ export class CanvasRenderer extends Renderer {
     this.#scrollTop = Number(scrollTop) || 0;
     this.#scrollLeft = Number(scrollLeft) || 0;
     this.#draw();
+    this.#drawDiagnostics();
     this.#drawCursor();
     return this;
   }
@@ -111,14 +134,15 @@ export class CanvasRenderer extends Renderer {
       this.#element.height = pixelHeight;
     }
     this.#draw();
+    this.#drawDiagnostics();
     this.#drawCursor();
     return this;
   }
 
   clear() {
-    if (this.#element) {
-      const context = this.#element.getContext('2d');
-      context?.clearRect(0, 0, this.#element.width, this.#element.height);
+    for (const element of [this.#element, this.#diagnosticElement]) {
+      const context = element?.getContext('2d');
+      context?.clearRect(0, 0, element.width, element.height);
     }
     return this;
   }
@@ -126,8 +150,10 @@ export class CanvasRenderer extends Renderer {
   dispose() {
     if (this.disposed) return;
     this.#element?.remove();
+    this.#diagnosticElement?.remove();
     this.#cursorElement?.remove();
     this.#element = null;
+    this.#diagnosticElement = null;
     this.#cursorElement = null;
     super.dispose();
   }
@@ -248,49 +274,112 @@ export class CanvasRenderer extends Renderer {
       }
     }
 
-    // Diagnostics use source offsets, so every language can share the same
-    // underline renderer without exposing language-specific AST node shapes.
-    for (const diagnostic of this.#model.diagnostics) {
-      const start = Number(diagnostic?.start);
-      const end = Number(diagnostic?.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) ||
-          start < 0 || end < start || start > source.length) continue;
+  }
 
+  #diagnosticLines(diagnostic, source, lineStarts) {
+    const start = Number(diagnostic?.start), end = Number(diagnostic?.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start > source.length) return [];
+    const last = Math.min(source.length, end);
+    const lines = [];
+    for (let i = 0; i < lineStarts.length; i++) {
+      const lineStart = lineStarts[i];
+      const nextStart = lineStarts[i + 1] ?? source.length;
+      const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
+      if ((Math.min(last, lineEnd) > Math.max(start, lineStart)) ||
+          (start === end && start >= lineStart && start <= lineEnd)) lines.push(i);
+    }
+    return lines;
+  }
+
+  #updateDiagnostics(diff) {
+    const changed = new Set();
+    for (const item of diff?.added ?? []) for (const line of this.#diagnosticLines(item, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
+    for (const item of diff?.removed ?? []) for (const line of this.#diagnosticLines(item, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
+    for (const item of diff?.updated ?? []) {
+      for (const line of this.#diagnosticLines(item.before, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
+      for (const line of this.#diagnosticLines(item.after, this.#model.source, this.#getLineStarts(this.#model.source))) changed.add(line);
+    }
+    if (!diff || (!diff.added?.length && !diff.removed?.length && !diff.updated?.length)) return;
+    this.#drawDiagnostics(changed);
+  }
+
+  #getLineStarts(source) {
+    const starts = [0];
+    for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) starts.push(i + 1);
+    return starts;
+  }
+
+  #drawDiagnostics(onlyLines = null) {
+    const canvas = this.#diagnosticElement;
+    if (!canvas) return;
+    const context = canvas.getContext('2d');
+    if (!context) return;
+    const ratio = globalThis.devicePixelRatio || 1;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
+      canvas.width = Math.round(width * ratio);
+      canvas.height = Math.round(height * ratio);
+    }
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    const hostStyle = getComputedStyle(this.host);
+    const lineHeight = Number.parseFloat(hostStyle.lineHeight) || 21.7;
+    const paddingTop = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-top')) || 9;
+    const paddingLeft = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-left')) || 12;
+    const tabSize = Math.max(1, Number.parseInt(hostStyle.getPropertyValue('--editor-tab-size'), 10) || 2);
+    context.font = hostStyle.font || '14px ui-monospace, monospace';
+    context.textBaseline = 'alphabetic';
+    const tabWidth = context.measureText(' '.repeat(tabSize)).width;
+    const source = this.#model.source;
+    const lineStarts = this.#getLineStarts(source);
+    const lines = onlyLines ?? new Set(lineStarts.map((_, index) => index));
+    for (const lineIndex of lines) {
+      const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
+      context.clearRect(0, top, width, lineHeight + 1);
+    }
+    const measureX = (line, offset) => {
+      const text = line.slice(0, Math.max(0, offset));
+      let position = paddingLeft - this.#scrollLeft;
+      let segmentStart = 0;
+      for (let index = 0; index < text.length; index++) {
+        if (text[index] !== '\\t') continue;
+        if (index > segmentStart) position += context.measureText(text.slice(segmentStart, index)).width;
+        const relative = position - paddingLeft + this.#scrollLeft;
+        position = paddingLeft - this.#scrollLeft + (Math.floor(relative / tabWidth) + 1) * tabWidth;
+        segmentStart = index + 1;
+      }
+      if (segmentStart < text.length) position += context.measureText(text.slice(segmentStart)).width;
+      return position;
+    };
+    for (const diagnostic of this.#model.diagnostics) {
+      const start = Number(diagnostic?.start), end = Number(diagnostic?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start > source.length) continue;
       const rangeEnd = Math.min(source.length, end);
       for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
+        if (!lines.has(lineIndex)) continue;
         const lineStart = lineStarts[lineIndex];
         const nextStart = lineStarts[lineIndex + 1] ?? source.length;
-        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10
-          ? nextStart - 1 : nextStart;
-        const from = Math.max(start, lineStart);
-        const to = Math.min(rangeEnd, lineEnd);
-        const isZeroWidth = start === end && start >= lineStart && start <= lineEnd;
-        if (to <= from && !isZeroWidth) continue;
-
+        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
+        const from = Math.max(start, lineStart), to = Math.min(rangeEnd, lineEnd);
+        const zeroWidth = start === end && start >= lineStart && start <= lineEnd;
+        if (to <= from && !zeroWidth) continue;
         const line = source.slice(lineStart, lineEnd);
         const x1 = measureX(line, from - lineStart);
         let x2 = measureX(line, to - lineStart);
-        if (isZeroWidth || x2 - x1 < 2) x2 = x1 + Math.max(7, context.measureText(' ').width * 1.5);
-
-        const underlineY = paddingTop + lineIndex * lineHeight +
-          Math.min(lineHeight - 2, baselineOffset + 3) - this.#scrollTop;
+        if (zeroWidth || x2 - x1 < 2) x2 = x1 + Math.max(7, context.measureText(' ').width * 1.5);
+        const underlineY = paddingTop + lineIndex * lineHeight + Math.min(lineHeight - 2, 15) - this.#scrollTop;
         if (underlineY < -lineHeight || underlineY > height + lineHeight) continue;
-
         const severity = String(diagnostic.severity ?? 'error').toLowerCase();
-        context.strokeStyle = severity === 'warning' ? '#d19a24'
-          : severity === 'info' || severity === 'hint' ? '#3987c9' : '#e45649';
+        context.strokeStyle = severity === 'warning' ? '#d19a24' : severity === 'info' || severity === 'hint' ? '#3987c9' : '#e45649';
         context.lineWidth = 1.35;
         context.lineCap = 'round';
         context.beginPath();
-        const wave = 3.5;
         context.moveTo(x1, underlineY);
-        let px = x1;
-        let up = true;
+        let px = x1, up = true;
         while (px < x2) {
-          const nextX = Math.min(x2, px + wave / 2);
+          const nextX = Math.min(x2, px + 1.75);
           context.lineTo(nextX, underlineY + (up ? -1.5 : 1.5));
-          px = nextX;
-          up = !up;
+          px = nextX; up = !up;
         }
         context.stroke();
       }
