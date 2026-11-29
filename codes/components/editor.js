@@ -104,6 +104,8 @@ class Editor extends HTMLElement {
   #analysisCache = null;
   #analysisParsed = null;
   #analysisSourceText = null;
+  #diagnostics = [];
+  #diagnosticSource = null;
   #timer = 0;
   #loadId = 0;
   #connected = false;
@@ -482,6 +484,8 @@ class Editor extends HTMLElement {
     this.#analysisCache = null;
     this.#analysisParsed = null;
     this.#analysisSourceText = null;
+    this.#diagnostics = [];
+    this.#diagnosticSource = null;
 
     try {
       await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
@@ -591,7 +595,11 @@ class Editor extends HTMLElement {
 
   #getTokens(source) {
     const Lexer = this.#lexer;
-    if (!Lexer || source.length > this.#maxHighlightLength) return null;
+    if (!Lexer || source.length > this.#maxHighlightLength) {
+      this.#diagnostics = [];
+      this.#diagnosticSource = source;
+      return null;
+    }
 
     try {
       const tokens = this.#tokenizeSource(source);
@@ -599,10 +607,16 @@ class Editor extends HTMLElement {
       if (this.#parser?.parse) {
         const parsed = this.#getParsedSource(tokens, source);
         const analysis = parsed?.ast ? this.#getAnalysis(parsed, source) : null;
+        this.#diagnostics = analysis?.diagnostics ?? parsed?.diagnostics ?? [];
+        this.#diagnosticSource = source;
         return applyAstHighlights(tokens, parsed?.ast, analysis?.analysis?.memberIndex);
       }
+      this.#diagnostics = [];
+      this.#diagnosticSource = source;
       return tokens;
     } catch (error) {
+      this.#diagnostics = [];
+      this.#diagnosticSource = source;
       debug.error('Editor', 'highlighting:failed', error);
       return null;
     }
@@ -612,7 +626,8 @@ class Editor extends HTMLElement {
     const source = this.#input.value;
     const tokens = this.#getTokens(source);
     const renderStartedAt = performance.now();
-    this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {});
+    this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {},
+      this.#diagnosticSource === source ? this.#diagnostics : []);
     this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
       tokenCount: tokens?.length ?? 0
@@ -634,7 +649,8 @@ class Editor extends HTMLElement {
       source,
       language: this.#lang,
       tokens: this.#getTokens(source),
-      styles: this.#lexer?.styles ?? {}
+      styles: this.#lexer?.styles ?? {},
+      diagnostics: this.#diagnosticSource === source ? this.#diagnostics : []
     });
   }
 
