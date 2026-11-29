@@ -52,7 +52,7 @@ export class JavaScriptParser extends Parser {
     const changedText = previousSource.slice(prefix, oldEnd) + source.slice(prefix, newEnd);
     // Structural edits can change statement ownership beyond the edited node.
     // Keep those on the conservative full-parse path until boundary tracking exists.
-    if (/[{}()[\\]`;\\r\\n]/.test(changedText)) return this.parse(tokens, source, context);
+    if (['{', '}', '(', ')', '[', ']', ';', '`', '\n', '\r'].some(char => changedText.includes(char))) return this.parse(tokens, source, context);
     const strictMode = regionStart > 0 && (context.strictMode ?? (
       previousBody[0]?.start === 0 &&
       previousSource.slice(0, previousBody[0].end).trimStart().startsWith('"use strict"')
