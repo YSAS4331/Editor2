@@ -49,10 +49,14 @@ export class JavaScriptParser extends Parser {
     const newRegionEnd = Math.max(regionStart, Math.min(source.length, regionEnd));
     const regionTokens = tokens.filter(token => token.start >= regionStart && token.end <= newRegionEnd);
 
-    const strictMode = context.strictMode ?? (
+    const changedText = previousSource.slice(prefix, oldEnd) + source.slice(prefix, newEnd);
+    // Structural edits can change statement ownership beyond the edited node.
+    // Keep those on the conservative full-parse path until boundary tracking exists.
+    if (/[{}()[\\]`;\\r\\n]/.test(changedText)) return this.parse(tokens, source, context);
+    const strictMode = regionStart > 0 && (context.strictMode ?? (
       previousBody[0]?.start === 0 &&
       previousSource.slice(0, previousBody[0].end).trimStart().startsWith('"use strict"')
-    );
+    ));
     const parsedRegion = this.parse(regionTokens, source, { ...context, strictMode });
     const replacement = parsedRegion.ast?.body ?? [];
 
