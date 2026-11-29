@@ -568,6 +568,11 @@ export class ScopeAnalyzer {
     // Parser incremental updates preserve unchanged top-level AST node identities,
     // so their member metadata can be reused without walking those subtrees again.
     const memberName = key => key?.name ?? key?.value ?? null;
+    const unwrapExpression = expression => {
+      let current = expression;
+      while (current?.type === 'ParenthesizedExpression') current = current.expression;
+      return current ?? null;
+    };
     const objectShape = expression => {
       if (!expression || expression.type !== 'ObjectExpression') return null;
       const members = [];
@@ -576,11 +581,12 @@ export class ScopeAnalyzer {
         const name = memberName(property.key);
         if (!name) continue;
         const value = property.value;
+        const unwrappedValue = unwrapExpression(value);
         const isFunction = property.kind === 'init' && !!(property.method ||
-          value?.type === 'FunctionExpression' ||
-          value?.type === 'ArrowFunctionExpression');
-        const returnsThis = isFunction && value?.body?.type === 'BlockStatement' &&
-          value.body.body?.some(statement =>
+          unwrappedValue?.type === 'FunctionExpression' ||
+          unwrappedValue?.type === 'ArrowFunctionExpression');
+        const returnsThis = isFunction && unwrappedValue?.body?.type === 'BlockStatement' &&
+          unwrappedValue.body.body?.some(statement =>
             statement.type === 'ReturnStatement' && statement.argument?.type === 'ThisExpression'
           );
         members.push(Object.freeze({
@@ -603,8 +609,9 @@ export class ScopeAnalyzer {
           members.add(name);
           // Function-valued instance fields (for example, this.run = () => {})
           // are callable members just like methods, including through inheritance.
-          if (node.right?.type === 'FunctionExpression' ||
-              node.right?.type === 'ArrowFunctionExpression') {
+          const assignedValue = unwrapExpression(node.right);
+          if (assignedValue?.type === 'FunctionExpression' ||
+              assignedValue?.type === 'ArrowFunctionExpression') {
             functions.add(name);
           }
         }
