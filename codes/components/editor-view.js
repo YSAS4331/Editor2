@@ -246,6 +246,12 @@ export class EditorView {
   #language;
   #actions;
   #unsubscribe = null;
+  #unsubscribeSelection = null;
+  #handleDocumentSelectionChange = () => {
+    if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
+    this.syncSelectionFromTextarea();
+    this.renderGutter();
+  };
   #lineCount = 0;
   #activeLine = 0;
   #onRender;
@@ -278,6 +284,7 @@ export class EditorView {
     this.#textarea.addEventListener('scroll', () => this.syncScroll());
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
     this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
+    this.#textarea.ownerDocument.addEventListener('selectionchange', this.#handleDocumentSelectionChange);
 
     this.connect();
   }
@@ -307,6 +314,16 @@ export class EditorView {
     debug.log('EditorView', 'connect');
     if (!this.#unsubscribe) {
       this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
+    }
+    if (!this.#unsubscribeSelection) {
+      this.#unsubscribeSelection = this.#core.on('selection-change', () => {
+        // Document edits map the old selection before the input adapter has
+        // applied the browser's post-edit selection. Wait for its final sync.
+        if (!this.#input.syncing) {
+          this.#syncRenderSelection();
+          this.renderGutter();
+        }
+      });
     }
     return this;
   }
@@ -443,6 +460,9 @@ export class EditorView {
     debug.log('EditorView', 'dispose');
     this.#unsubscribe?.();
     this.#unsubscribe = null;
+    this.#unsubscribeSelection?.();
+    this.#unsubscribeSelection = null;
+    this.#textarea.ownerDocument.removeEventListener('selectionchange', this.#handleDocumentSelectionChange);
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
   }
