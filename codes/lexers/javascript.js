@@ -581,7 +581,7 @@ export class JavaScriptLexer extends Lexer {
       else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
       else if (before?.value === '.' || before?.value === '?.') type = 'property';
       else if (after?.value === ':' && before?.value !== '?') type = 'property';
-      else if (after?.value === '(' && !control.has(token.value)) type = 'function';
+      else if (after?.value === '(' && !control.has(token.value) && !CONTEXTUAL_KEYWORDS.has(token.value)) type = 'function';
       else if (/^[A-Z][A-Z0-9_]*$/.test(token.value)) type = 'constant';
       if (type) tokens[index] = Object.freeze({ ...token, type });
     }
