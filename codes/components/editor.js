@@ -107,8 +107,6 @@ class Editor extends HTMLElement {
   #timer = 0;
   #loadId = 0;
   #connected = false;
-  #composing = false;
-  #imeNavigationKey = false;
   #maxHighlightLength = 100000;
   #performanceStats = Object.freeze({});
   constructor() {
@@ -315,11 +313,11 @@ class Editor extends HTMLElement {
   }
 
   async #updateCompletions(force = false) {
-    if (this.#composing || this.#input.readOnly || this.#input.disabled) return;
+    if (this.#input.isComposing || this.#input.readOnly || this.#input.disabled) return;
     const requestId = ++this.#completionRequestId;
     const position = this.#input.selectionStart;
     const result = await this.getCompletions({ position, force });
-    if (requestId !== this.#completionRequestId || this.#composing) return;
+    if (requestId !== this.#completionRequestId || this.#input.isComposing) return;
     if (!result.shouldShow) {
       this.#hideCompletions();
       return;
@@ -637,7 +635,7 @@ class Editor extends HTMLElement {
 
   #scheduleHighlight() {
     clearTimeout(this.#timer);
-    if (this.#composing) return;
+    if (this.#input.isComposing) return;
     if (!this.#lexer || this.#input.value.length > this.#maxHighlightLength) {
       this.#renderHighlight();
       this.#renderStatus();
@@ -661,7 +659,7 @@ class Editor extends HTMLElement {
 
   #bindEvents() {
     this.#input.addEventListener('input', event => {
-      debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
+      debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
@@ -675,14 +673,11 @@ class Editor extends HTMLElement {
       this.#updateCompletions();
     });
     this.#input.addEventListener('keyup', event => {
-      debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
+      debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       // IME may end its composition event before the navigation key is released.
       // Consume that matching keyup before touching editor selection or completions.
-      if (this.#imeNavigationKey) {
-        this.#imeNavigationKey = false;
-        return;
-      }
-      if (event.isComposing || this.#composing || event.key === 'Process' || event.keyCode === 229) return;
+      if (this.#input.consumeImeNavigationKey()) return;
+      if (event.isComposing || this.#input.isComposing || event.key === 'Process' || event.keyCode === 229) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       // ArrowUp/Down navigate the visible completion list. Refreshing it on
@@ -694,17 +689,16 @@ class Editor extends HTMLElement {
       }
     });
     this.#input.addEventListener('select', () => {
-      debug.log('IME Trace', 'select', { composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
+      debug.log('IME Trace', 'select', { composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       // Selection changes can be emitted by the IME while moving conversion candidates.
       // Do not let them refresh completions during or immediately after IME navigation.
-      if (this.#composing || this.#imeNavigationKey) return;
+      if (this.#input.isComposing || this.#input.imeNavigationKey) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       this.#updateCompletions();
     });
 
     this.#input.addEventListener('compositionstart', () => {
-      this.#composing = true;
       // Invalidate pending async completion requests and hide the popup:
       // IME owns navigation keys until composition has fully ended.
       this.#completionRequestId++;
@@ -713,19 +707,15 @@ class Editor extends HTMLElement {
       debug.log('IME Trace', 'compositionstart', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
     });
     this.#input.addEventListener('compositionend', () => {
-      this.#composing = false;
       this.#view.syncFromTextarea();
       this.#view.setComposing(false);
-      debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#imeNavigationKey });
+      debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#input.imeNavigationKey });
       this.#scheduleHighlight();
-      if (!this.#imeNavigationKey) this.#updateCompletions();
+      if (!this.#input.imeNavigationKey) this.#updateCompletions();
     });
 
     this.#input.addEventListener('keydown', event => {
-      debug.log('IME Trace', 'keydown', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
-      if (this.#composing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
-        this.#imeNavigationKey = true;
-      }
+      debug.log('IME Trace', 'keydown', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       this.#handleKeydown(event);
     });
 
@@ -1002,7 +992,7 @@ class Editor extends HTMLElement {
   }
 
   #handleKeydown(event) {
-    if (event.isComposing || this.#composing || event.key === 'Process') return;
+    if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
