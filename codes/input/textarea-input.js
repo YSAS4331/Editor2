@@ -13,6 +13,8 @@ export class TextAreaInput {
   #core;
   #state;
   #syncing = false;
+  #isComposing = false;
+  #imeNavigationKey = false;
 
   constructor({ element, core } = {}) {
     if (!element || !core?.document || !core?.selections) {
@@ -21,6 +23,13 @@ export class TextAreaInput {
     this.#element = element;
     this.#core = core;
     this.#state = new TextAreaState(element);
+    element.addEventListener('compositionstart', () => { this.#isComposing = true; });
+    element.addEventListener('compositionend', () => { this.#isComposing = false; });
+    element.addEventListener('keydown', event => {
+      if (this.#isComposing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
+        this.#imeNavigationKey = true;
+      }
+    });
   }
 
   get element() { return this.#element; }
@@ -57,6 +66,13 @@ export class TextAreaInput {
   get style() { return this.#element.style; }
   get state() { return this.#state.snapshot(); }
   get syncing() { return this.#syncing; }
+  get isComposing() { return this.#isComposing; }
+  get imeNavigationKey() { return this.#imeNavigationKey; }
+  consumeImeNavigationKey() {
+    const value = this.#imeNavigationKey;
+    this.#imeNavigationKey = false;
+    return value;
+  }
 
   syncFromInput() {
     if (this.#syncing) return false;
