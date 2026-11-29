@@ -569,68 +569,11 @@ export class JavaScriptLexer extends Lexer {
     const significant = tokens.map((token, index) => ({ token, index }))
       .filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
     const control = new Set(['if','for','while','switch','catch','with']);
-    const valueAt = offset => significant[offset]?.token?.value;
-    const isMethodKeyAt = offset => {
-      const value = valueAt(offset);
-      if (value === '[') {
-        let depth = 0;
-        for (let n = offset; n < significant.length; n++) {
-          if (valueAt(n) === '[') depth++;
-          else if (valueAt(n) === ']' && --depth === 0) {
-            return valueAt(n + 1) === '(';
-          }
-        }
-        return false;
-      }
-      return Boolean(significant[offset]?.token) &&
-        valueAt(offset + 1) === '(';
-    };
-    const classBodyRanges = [];
-    for (let n = 0; n < significant.length; n++) {
-      if (valueAt(n) !== 'class') continue;
-      let open = n + 1;
-      while (open < significant.length &&
-          !['{', ';', '}'].includes(valueAt(open))) open++;
-      if (valueAt(open) !== '{') continue;
-      let depth = 0;
-      for (let end = open; end < significant.length; end++) {
-        if (valueAt(end) === '{') depth++;
-        else if (valueAt(end) === '}' && --depth === 0) {
-          classBodyRanges.push([open, end]);
-          break;
-        }
-      }
-    }
-    const insideClassBody = n =>
-      classBodyRanges.some(([start, end]) => n > start && n < end);
-
     for (let n = 0; n < significant.length; n++) {
       const { token, index } = significant[n];
       const before = significant[n - 1]?.token;
       const beforeBefore = significant[n - 2]?.token;
       const after = significant[n + 1]?.token;
-
-      // Contextual words are highlighted only when they act as class/object
-      // member modifiers or accessor prefixes. Elsewhere they remain identifiers.
-      if (token.type === 'identifier') {
-        if (token.value === 'static' && insideClassBody(n) &&
-            valueAt(n + 1) !== '(' && valueAt(n + 1) !== '=' &&
-            valueAt(n + 1) !== ';' && valueAt(n + 1) !== '}') {
-          tokens[index] = Object.freeze({ ...token, type: 'contextualKeyword' });
-          continue;
-        }
-        if (['get', 'set'].includes(token.value) &&
-            isMethodKeyAt(n + 1)) {
-          tokens[index] = Object.freeze({ ...token, type: 'contextualKeyword' });
-          continue;
-        }
-        if (token.value === 'async' &&
-            (isMethodKeyAt(n + 1) ||
-             (valueAt(n + 1) === '*' && isMethodKeyAt(n + 2)))) {
-          tokens[index] = Object.freeze({ ...token, type: 'contextualKeyword' });
-          continue;
-        }
-      }
 
       // In this completion/highlighting model, "extends" is recognized
       // here only for an anonymous class expression, not after a class name.
