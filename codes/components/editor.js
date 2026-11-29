@@ -255,12 +255,13 @@ class Editor extends HTMLElement {
     for (let scope = activeScope; scope; scope = scope.parent) {
       scopeDistance.set(scope.id, distance++);
     }
-    // A lexical binding shadows outer declarations throughout its scope,
-    // including the TDZ before its declaration. Hoisted declarations (var,
-    // functions, and parameters) are also visible before their source position.
-    // Scope membership, not declaration.start, determines visibility.
+    // Completion follows source order: lexical declarations become candidates
+    // only at/after their declaration. Hoisted declarations remain visible earlier.
+    // This lets an outer function remain a useful completion before a later let/const.
+    const hoistedKinds = new Set(['var', 'function', 'param', 'function-name']);
     const visibleSymbols = (analysis?.symbols ?? []).filter(symbol =>
-      visibleScopeIds.has(symbol.scopeId)
+      visibleScopeIds.has(symbol.scopeId) &&
+      (hoistedKinds.has(symbol.kind) || symbol.declaration?.start <= position)
     ).sort((a, b) =>
       (scopeDistance.get(a.scopeId) ?? Infinity) -
       (scopeDistance.get(b.scopeId) ?? Infinity)
