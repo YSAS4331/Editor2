@@ -63,6 +63,10 @@ export function applyAstHighlights(tokens, ast) {
     if (value.type === 'ForOfStatement' && value.left && value.right) {
       markBetween('of', value.left.end, value.right.start);
     }
+    if (value.type === 'UsingDeclaration') {
+      const firstBinding = value.declarations?.[0]?.id;
+      if (firstBinding) markBetween('using', value.start, firstBinding.start);
+    }
 
     if (value.type === 'ImportDeclaration' && value.source) {
       const lastSpecifier = value.specifiers?.at(-1);
