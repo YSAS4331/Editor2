@@ -123,10 +123,45 @@ export class JavaScriptParser extends Parser {
       if(withSemi)semi();
       return node('VariableDeclaration',kw.start,previous?.end ?? declarations.at(-1)?.end ?? kw.end,{kind:kw.value,declarations});
     };
+    const usingDeclaration = (withSemi=true, allowIn=true, awaitFlag=false, declarationStart=null, forHead=false) => {
+      const kw=expect('using');
+      const declarations=[];
+      const bindingStart=start(cur());
+      const bindingId=binding();
+      if (bindingId.type !== 'Identifier') {
+        report('using 宣言には単純な識別子が必要です。', input.find(token => token.start === bindingStart) ?? cur(), 'js-using-binding');
+      }
+      let init=null;
+      if (eat('=')) init=assignment(allowIn);
+      else if (!forHead) report('using 宣言には初期値が必要です。',cur(),'js-using-initializer');
+      declarations.push(node('VariableDeclarator',bindingStart,init?.end ?? bindingId.end,{id:bindingId,init}));
+      if (!forHead) {
+        while (eat(',')) {
+          const s=start(cur()), nextBinding=binding();
+          if (nextBinding.type !== 'Identifier') report('using 宣言には単純な識別子が必要です。',input.find(token=>token.start===s) ?? cur(),'js-using-binding');
+          let nextInit=null;
+          if (eat('=')) nextInit=assignment(allowIn);
+          else report('using 宣言には初期値が必要です。',cur(),'js-using-initializer');
+          declarations.push(node('VariableDeclarator',s,nextInit?.end ?? nextBinding.end,{id:nextBinding,init:nextInit}));
+        }
+        if (withSemi) semi();
+      }
+      const startAt=declarationStart ?? kw?.start ?? bindingStart;
+      return node('UsingDeclaration',startAt,previous?.end ?? declarations.at(-1)?.end ?? kw?.end ?? startAt,{
+        kind:awaitFlag?'await using':'using',
+        await:awaitFlag,
+        declarations
+      });
+    };
     const statement = () => {
       if(eat(';'))return node('EmptyStatement',previous.start,previous.end);
       if(val()==='{')return block();
       if(['const','let','var'].includes(val()))return variable();
+      if(val()==='using' && isId(cur(1))) return usingDeclaration(true,true,false);
+      if(val()==='await' && val(1)==='using' && isId(cur(2))) {
+        const awaitToken=take();
+        return usingDeclaration(true,true,true,awaitToken.start);
+      }
       if(val()==='function')return functionNode(true);
       if(val()==='async' && val(1)==='function')return functionNode(true,true);
       if(val()==='if') {
@@ -182,11 +217,23 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='for') {
         const s=take().start;const awaitFlag=!!eat('await');expect('(');let init=null;
-        if(val()!==';')init=['const','let','var'].includes(val())?variable(false,false):expression(0,false);
+        if(val()!==';') {
+          const declarationAwait=val()==='await' && val(1)==='using';
+          if (declarationAwait) {
+            const awaitToken=take();
+            init=usingDeclaration(false,false,true,awaitToken.start,true);
+          } else if (val()==='using' && isId(cur(1))) {
+            init=usingDeclaration(false,false,false,null,true);
+          } else {
+            init=['const','let','var'].includes(val())?variable(false,false):expression(0,false);
+          }
+        }
         if(val()==='in'||val()==='of') {
           const op=take().value,right=expression();expect(')');const body=statement();
+          if (init?.type==='UsingDeclaration' && op!=='of') report('using 宣言は for...of でのみ使用できます。',input.find(token=>token.start===init.start) ?? previous,'js-using-for-of');
           return node(op==='in'?'ForInStatement':'ForOfStatement',s,body.end,{left:init,right,body,await:awaitFlag});
         }
+        if(init?.type==='UsingDeclaration') report('using 宣言は for...of で使用してください。',input.find(token=>token.start===init.start) ?? previous,'js-using-for-of');
         expect(';');const test=val()===';'?null:expression();expect(';');const update=val()===')'?null:expression();expect(')');const body=statement();
         return node('ForStatement',s,body.end,{init,test,update,body});
       }
