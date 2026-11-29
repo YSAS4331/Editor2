@@ -110,6 +110,7 @@ class Editor extends HTMLElement {
   #composing = false;
   #imeNavigationKey = false;
   #maxHighlightLength = 100000;
+  #performanceStats = Object.freeze({});
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
@@ -191,6 +192,14 @@ class Editor extends HTMLElement {
   get renderer() { return this.#view.rendererId; }
   set renderer(value) { this.setAttribute('renderer', String(value || 'dom')); }
   get parser() { return this.#parser; }
+  get performanceStats() { return this.#performanceStats; }
+
+  #recordPerformance(stage, durationMs, details = {}) {
+    this.#performanceStats = Object.freeze({
+      ...this.#performanceStats,
+      [stage]: Object.freeze({ durationMs: Number(durationMs.toFixed(3)), ...details })
+    });
+  }
 
   async parse() {
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
@@ -211,7 +220,12 @@ class Editor extends HTMLElement {
     if (this.#analysisParsed === parsed && this.#analysisSourceText === source &&
         this.#analysisCache) return this.#analysisCache;
 
+    const analysisStartedAt = performance.now();
     const analysis = ScopeAnalyzer.analyze(parsed.ast, source);
+    this.#recordPerformance('scopeAnalyzer', performance.now() - analysisStartedAt, {
+      ...analysis.incremental,
+      cacheHit: false
+    });
     const result = Object.freeze({
       ...parsed,
       symbols: analysis.symbols,
@@ -487,6 +501,10 @@ class Editor extends HTMLElement {
 
     if (this.#tokenSource === source && this.#tokenLanguage === this.#lang &&
         Array.isArray(this.#tokenCache)) {
+      this.#recordPerformance('lexer', 0, {
+        cacheHit: true, mode: 'cached', sourceLength: source.length,
+        tokenCount: this.#tokenCache.length
+      });
       return this.#tokenCache;
     }
 
@@ -497,10 +515,13 @@ class Editor extends HTMLElement {
     };
 
     try {
-      const tokens = this.#tokenCache && this.#tokenLanguage === this.#lang &&
-          typeof Lexer.tokenizeIncremental === 'function'
+      const incremental = !!(this.#tokenCache && this.#tokenLanguage === this.#lang &&
+        typeof Lexer.tokenizeIncremental === 'function');
+      const lexerStartedAt = performance.now();
+      const tokens = incremental
         ? Lexer.tokenizeIncremental(source, this.#tokenSource, this.#tokenCache, context)
         : Lexer.tokenize(source, context);
+      const lexerDuration = performance.now() - lexerStartedAt;
 
       if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
       // Incremental lexers validate the changed suffix and reuse previously
@@ -511,6 +532,10 @@ class Editor extends HTMLElement {
         Lexer.validateTokens(source, tokens);
       }
 
+      this.#recordPerformance('lexer', lexerDuration, {
+        cacheHit: false, mode: incremental ? 'incremental' : 'full',
+        sourceLength: source.length, tokenCount: tokens.length
+      });
       this.#tokenCache = tokens;
       this.#tokenSource = source;
       this.#tokenLanguage = this.#lang;
@@ -525,16 +550,28 @@ class Editor extends HTMLElement {
   }
 
   #getParsedSource(tokens, source) {
-    if (this.#parseSourceText === source && this.#parseCache) return this.#parseCache;
+    if (this.#parseSourceText === source && this.#parseCache) {
+      this.#recordPerformance('parser', 0, {
+        cacheHit: true, mode: 'cached', sourceLength: source.length
+      });
+      return this.#parseCache;
+    }
     const Parser = this.#parser;
     if (!Parser?.parse) return null;
     const context = { language: this.#lang, editor: this };
     const previousSource = this.#parseSourceText;
     const previousTokens = this.#parseTokens;
     const previousResult = this.#parseCache;
-    const result = previousResult && typeof Parser.parseIncremental === 'function'
+    const incremental = !!(previousResult && typeof Parser.parseIncremental === 'function');
+    const parserStartedAt = performance.now();
+    const result = incremental
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
+    this.#recordPerformance('parser', performance.now() - parserStartedAt, {
+      cacheHit: false, mode: incremental ? 'incremental' : 'full',
+      sourceLength: source.length, tokenCount: tokens.length,
+      diagnosticCount: result?.diagnostics?.length ?? 0
+    });
     this.#parseSourceText = source;
     this.#parseTokens = tokens;
     this.#parseCache = result;
