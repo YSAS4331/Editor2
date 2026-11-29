@@ -140,7 +140,7 @@ const STYLE = `
       background: transparent;
     }
     .surface.plain .highlight { display: none; }
-    .surface.composing .highlight { visibility: hidden; }
+    .surface.composing .highlight { visibility: visible; }
     .surface.composing .highlight-cursor { visibility: hidden; }
     .highlight-cursor {
       position: absolute;
@@ -161,13 +161,14 @@ const STYLE = `
       .highlight-cursor { animation: none; }
     }
     .surface.composing textarea {
-      color: var(--one-fg);
-      -webkit-text-fill-color: var(--one-fg);
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
     }
     .surface.composing textarea::selection {
-      color: var(--one-fg);
-      -webkit-text-fill-color: var(--one-fg);
-      background: rgba(75,145,220,.28);
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
     }
     .surface.plain textarea {
       color: var(--one-fg);
@@ -310,6 +311,34 @@ export class EditorView {
       this.#resizeObserver.observe(root.querySelector('.surface'));
     }
     this.#textarea.addEventListener('scroll', () => this.syncScroll());
+    this.#textarea.addEventListener('input', () => {
+      if (!this.#input.isComposing || this.#rendererId !== 'canvas') return;
+      const start = this.#textarea.selectionStart;
+      const end = this.#textarea.selectionEnd;
+      this.#renderModel = {
+        ...(this.#renderModel ?? {}),
+        source: this.#textarea.value,
+        tokens: null,
+        styles: {},
+        plain: true,
+        selection: {
+          start: Math.min(start, end),
+          end: Math.max(start, end),
+          cursor: end,
+          focused: this.#root.activeElement === this.#textarea
+        }
+      };
+      this.#renderer.render(this.#renderModel);
+      this.syncScroll();
+    });
+    this.#textarea.addEventListener('compositionend', () => {
+      // Let the browser dispatch the final composition input before restoring
+      // tokenized rendering from the document model.
+      requestAnimationFrame(() => {
+        this.setComposing(false);
+        this.#onRender();
+      });
+    });
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
     this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
 
