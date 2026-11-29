@@ -188,7 +188,7 @@ class Editor extends HTMLElement {
 
   get core() { return this.#core; }
   get renderer() { return this.#view.rendererId; }
-  set renderer(value) { this.setAttribute('renderer', String(value || 'dom')); }
+  set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
   get performanceStats() { return this.#performanceStats; }
 
