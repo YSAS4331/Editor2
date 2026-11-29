@@ -52,7 +52,7 @@ export class JavaScriptParser extends Parser {
       val() === 'async' && (isMethodKeyAt(1) || val(1) === '*' && isMethodKeyAt(2));
     const id = () => {
       const t=cur();
-      if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as'].includes(t.value)) {
+      if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as','await','yield','let'].includes(t.value)) {
         take(); return node('Identifier',t.start,t.end,{name:t.value});
       }
       report('識別子が必要です。');
@@ -170,7 +170,8 @@ export class JavaScriptParser extends Parser {
         const body=statement();
         return node('WithStatement',keyword.start,body.end,{object,body});
       }
-      if(['const','let','var'].includes(val()))return variable();
+      if(val()==='const' || val()==='var' ||
+          val()==='let' && cur(1) && !['=',';','(','.','?.',')'].includes(val(1))) return variable();
       if(val()==='using' && isId(cur(1))) return usingDeclaration(true,true,false);
       if(val()==='await' && val(1)==='using' && isId(cur(2))) {
         const awaitToken=take();
