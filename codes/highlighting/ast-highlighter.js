@@ -63,10 +63,30 @@ export function applyAstHighlights(tokens, ast) {
     if (value.type === 'ForOfStatement' && value.left && value.right) {
       markBetween('of', value.left.end, value.right.start);
     }
+    if (value.type === 'VariableDeclaration') {
+      const firstBinding = value.declarations?.[0]?.id;
+      if (firstBinding && ['let','const','var'].includes(value.kind)) {
+        markBetween(value.kind, value.start, firstBinding.start);
+      }
+    }
     if (value.type === 'UsingDeclaration') {
       const firstBinding = value.declarations?.[0]?.id;
-      if (firstBinding) markBetween('using', value.start, firstBinding.start);
+      if (firstBinding) {
+        markBetween('using', value.start, firstBinding.start);
+        if (value.await) markBetween('await', value.start, firstBinding.start);
+      }
     }
+    if (value.type === 'ImportDeclaration' && value.phase && value.phase !== 'evaluation') {
+      const firstSpecifier = value.specifiers?.[0];
+      if (firstSpecifier) markBetween(value.phase, value.start, firstSpecifier.start);
+    }
+    if (value.type === 'ImportExpression' && ['defer','source'].includes(value.phase)) {
+      markBetween(value.phase, value.start, value.source?.start ?? value.end);
+    }
+    if (value.type === 'MetaProperty' && value.meta && value.property) {
+      markBetween(value.property.name, value.meta.end, value.property.end);
+    }
+    if (value.type === 'StaticBlock') markBetween('static', value.start, value.body?.[0]?.start ?? value.end);
 
     if (value.type === 'ImportDeclaration' && value.source) {
       const lastSpecifier = value.specifiers?.at(-1);
