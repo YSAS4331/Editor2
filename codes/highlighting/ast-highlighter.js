@@ -28,7 +28,7 @@ export function applyAstHighlights(tokens, ast) {
       return;
     }
 
-    if ((value.type === 'MethodDefinition' || value.type === 'Property') &&
+    if ((value.type === 'MethodDefinition' || value.type === 'Property' || value.type === 'PropertyDefinition') &&
         Number.isFinite(value.start) && Number.isFinite(value.key?.start)) {
       const prefixStart = value.start;
       const prefixEnd = value.key.start;
@@ -36,7 +36,7 @@ export function applyAstHighlights(tokens, ast) {
           (value.type === 'Property' && value.method && value.kind === 'init')) {
         semanticTypes.set(value.key.start, 'function');
       }
-      if (value.type === 'MethodDefinition' && value.static) {
+      if ((value.type === 'MethodDefinition' || value.type === 'PropertyDefinition') && value.static) {
         markBetween('static', prefixStart, prefixEnd);
       }
       if (value.kind === 'get' || value.kind === 'set') {
