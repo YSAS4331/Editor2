@@ -492,20 +492,18 @@ export class ScopeAnalyzer {
       scopeReferences.push(item);
 
       const environmentToken = environmentTokens.get(item.scope);
-      let cachedBindings = referenceResolutionCache.get(item.node);
-      if (!cachedBindings) referenceResolutionCache.set(item.node, cachedBindings = []);
-      const cachedBinding = cachedBindings.find(entry =>
-        entry.name === item.node.name && entry.environmentToken === environmentToken
-      );
+      const cachedBinding = referenceResolutionCache.get(item.node);
       let symbol;
-      if (cachedBinding) {
+      if (cachedBinding &&
+          cachedBinding.name === item.node.name &&
+          cachedBinding.environmentToken === environmentToken) {
         symbol = cachedBinding.declaration
           ? declarationSymbols.get(cachedBinding.declaration) ?? null
           : null;
         resolvedReferencesReused++;
       } else {
         symbol = table.resolve(item.scope, item.node.name);
-        cachedBindings.push({
+        referenceResolutionCache.set(item.node, {
           name: item.node.name,
           environmentToken,
           declaration: symbol?.declaration ?? null
