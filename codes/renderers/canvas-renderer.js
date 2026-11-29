@@ -293,8 +293,8 @@ export class CanvasRenderer extends Renderer {
 
   #updateDiagnostics(diff, previousSource = this.#model.source) {
     const source = this.#model.source;
-    const previousLines = String(previousSource).split('\\n');
-    const currentLines = source.split('\\n');
+    const previousLines = String(previousSource).split('\n');
+    const currentLines = source.split('\n');
     if (previousLines.length !== currentLines.length) {
       this.#drawDiagnostics();
       return;
