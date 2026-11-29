@@ -41,6 +41,8 @@ export class MemberResolver {
     const reverseValues = new Map();
     const functions = new Map();
     const calls = [];
+    const iterationBindings = [];
+    const memberCalls = [];
     const addReverseValue = (name, value) => {
       if (!name || !value) return;
       const values = reverseValues.get(name) ?? [];
@@ -59,8 +61,15 @@ export class MemberResolver {
       } else if (node.type === 'AssignmentExpression' &&
           node.operator === '=' && node.left?.type === 'Identifier') {
         addReverseValue(node.left.name, node.right);
-      } else if (node.type === 'CallExpression' && node.callee?.type === 'Identifier') {
-        calls.push(node);
+      } else if (node.type === 'ForOfStatement' || node.type === 'ForInStatement') {
+        const declaration = node.left?.type === 'VariableDeclaration'
+          ? node.left.declarations?.[0]?.id : node.left;
+        if (declaration?.type === 'Identifier' && node.type === 'ForOfStatement') {
+          iterationBindings.push({ name: declaration.name, source: node.right });
+        }
+      } else if (node.type === 'CallExpression') {
+        if (node.callee?.type === 'Identifier') calls.push(node);
+        if (node.callee?.type === 'MemberExpression') memberCalls.push(node);
       }
       for (const child of childNodes(node)) collect(child);
     };
@@ -138,6 +147,7 @@ export class MemberResolver {
     const visited = new Set();
     const activeFunctions = new Set();
     const parameterEnvironments = [];
+    const inferredBindings = new Map();
     const resolve = (node, receiver = thisValue, seen = new Set(), depth = 0) => {
       if (!node || depth > 24) return null;
       if (visited.has(node)) return null;
@@ -150,6 +160,7 @@ export class MemberResolver {
         for (let i = parameterEnvironments.length - 1; i >= 0; i--) {
           if (parameterEnvironments[i].has(node.name)) return parameterEnvironments[i].get(node.name);
         }
+        if (inferredBindings.has(node.name)) return inferredBindings.get(node.name);
         if (seen.has(node.name)) return null;
         const init = bindings.get(node.name);
         const next = new Set(seen);
@@ -309,6 +320,38 @@ export class MemberResolver {
         activeFunctions.delete(node);
       }
     };
+
+    const addInferredBinding = (name, value) => {
+      if (!name || !value) return;
+      const existing = inferredBindings.get(name);
+      inferredBindings.set(name, existing ? merge([existing, value]) : value);
+    };
+    // for (const item of items): item receives the array element shape.
+    for (const binding of iterationBindings) {
+      const source = resolve(binding.source, thisValue);
+      if (source?.kind === 'builtin' && source.builtin === 'Array') {
+        addInferredBinding(binding.name, source.element);
+      }
+    }
+    // Callback parameters inherit the receiver element (Array methods) or
+    // the fulfilled value (Promise.then/catch/finally).
+    for (const call of memberCalls) {
+      const method = memberName(call.callee);
+      const target = resolve(call.callee.object, thisValue);
+      let argumentValue = null;
+      if (target?.kind === 'builtin' && target.builtin === 'Array' &&
+          ['map','filter','find','findLast','findIndex','findLastIndex','some','every','forEach','flatMap'].includes(method)) {
+        argumentValue = target.element;
+      } else if (target?.kind === 'builtin' && target.builtin === 'Promise' &&
+          ['then','catch','finally'].includes(method)) {
+        argumentValue = target.element;
+      }
+      const callback = call.arguments?.[0];
+      if (!argumentValue || !callback ||
+          !['ArrowFunctionExpression','FunctionExpression'].includes(callback.type)) continue;
+      const parameter = callback.params?.[0];
+      if (parameter?.type === 'Identifier') addInferredBinding(parameter.name, argumentValue);
+    }
 
     return resolve(expression, thisValue);
   }
