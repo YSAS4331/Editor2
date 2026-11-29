@@ -247,6 +247,7 @@ export class EditorView {
   #actions;
   #unsubscribe = null;
   #unsubscribeSelection = null;
+  #selectionListenerAttached = false;
   #handleDocumentSelectionChange = () => {
     if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
     this.syncSelectionFromTextarea();
@@ -284,7 +285,6 @@ export class EditorView {
     this.#textarea.addEventListener('scroll', () => this.syncScroll());
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
     this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
-    this.#textarea.ownerDocument.addEventListener('selectionchange', this.#handleDocumentSelectionChange);
 
     this.connect();
   }
@@ -312,6 +312,10 @@ export class EditorView {
 
   connect() {
     debug.log('EditorView', 'connect');
+    if (!this.#selectionListenerAttached) {
+      this.#textarea.ownerDocument.addEventListener('selectionchange', this.#handleDocumentSelectionChange);
+      this.#selectionListenerAttached = true;
+    }
     if (!this.#unsubscribe) {
       this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
     }
@@ -462,7 +466,10 @@ export class EditorView {
     this.#unsubscribe = null;
     this.#unsubscribeSelection?.();
     this.#unsubscribeSelection = null;
-    this.#textarea.ownerDocument.removeEventListener('selectionchange', this.#handleDocumentSelectionChange);
+    if (this.#selectionListenerAttached) {
+      this.#textarea.ownerDocument.removeEventListener('selectionchange', this.#handleDocumentSelectionChange);
+      this.#selectionListenerAttached = false;
+    }
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
   }
