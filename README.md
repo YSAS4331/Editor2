@@ -70,6 +70,7 @@ Lexer 側で定義できるようにしたい機能の例です。
 - **DiagnosticManager** は言語に依存しない診断情報のスナップショットを管理し、更新ごとに `added`・`removed`・`updated`・`unchanged` の差分を提供します。
 - **Editor** は Parser / Analyzer の診断情報を統合して DiagnosticManager に渡します。Renderer は診断情報を表示する責務を持ち、診断の生成・管理は行いません。
 - 診断情報の位置は文書オフセットで表します。編集で位置が移動した同一診断は、差分上 `updated` として扱います。
+- CanvasRenderer は診断表示を専用 Canvas レイヤーに分離します。編集時は変更された行と診断差分が影響する行だけを消去・再描画し、行数が変わる編集やスクロール・リサイズ時は全体を再描画します。
 
 ## Project structure
 
