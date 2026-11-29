@@ -166,7 +166,7 @@ class Editor extends HTMLElement {
     } else if (name === 'value' && newValue !== this.value) {
       this.value = newValue || '';
     } else if (name === 'renderer') {
-      this.#view.setRenderer(newValue || 'dom');
+      this.#view.setRenderer(newValue || 'canvas');
       this.#render();
     } else if (name === 'placeholder') {
       this.#placeholder = newValue || '';
@@ -447,7 +447,7 @@ class Editor extends HTMLElement {
       this.#view.input.setValue(this.getAttribute('value') || '');
     }
     this.#view.setPlaceholder(this.#placeholder);
-    this.#view.setRenderer(this.getAttribute('renderer') || 'dom');
+    this.#view.setRenderer(this.getAttribute('renderer') || 'canvas');
     this.#syncReadOnly();
     this.#view.setLanguage(this.#lang);
   }
