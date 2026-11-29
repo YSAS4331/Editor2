@@ -310,12 +310,14 @@ export class JavaScriptLexer extends Lexer {
     pairs: Object.freeze({
       enabled: true,
       rules: Object.freeze([
-        // The opening brace of a template interpolation is code, even though
-        // the caret is still inside the surrounding template token.
+        // Treat the opening brace after a template interpolation marker as a pair.
         Object.freeze({
           type: 'function',
-          match: context => context.event?.key === '{' &&
-            context.before.endsWith('        ...['"', "'", '`'].map(open => Object.freeze({
+          match: context => context.event?.key === '{' && context.before.endsWith('$')
+            ? { open: '{', close: '}' }
+            : null
+        }),
+        ...['"', "'", '`'].map(open => Object.freeze({
           type: 'string',
           open,
           close: open,
