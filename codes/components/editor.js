@@ -635,8 +635,15 @@ class Editor extends HTMLElement {
 
   #scheduleHighlight() {
     clearTimeout(this.#timer);
-    if (this.#input.isComposing) return;
     if (!this.#lexer || this.#input.value.length > this.#maxHighlightLength) {
+      this.#renderHighlight();
+      this.#renderStatus();
+      return;
+    }
+    // IME composition updates are provisional, but they still need lexical
+    // highlighting. Render the current textarea value immediately instead
+    // of suspending highlighting until compositionend.
+    if (this.#input.isComposing) {
       this.#renderHighlight();
       this.#renderStatus();
       return;
