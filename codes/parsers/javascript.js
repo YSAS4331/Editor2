@@ -71,9 +71,65 @@ export class JavaScriptParser extends Parser {
       return Object.freeze(result);
     };
 
+    // Preserve unchanged nested AST nodes inside reparsed top-level statements.
+    // This gives semantic-analysis caches stable identities below the Program body.
+    const nodeText = (node, text) =>
+      node && typeof node.type === 'string' &&
+      Number.isInteger(node.start) && Number.isInteger(node.end)
+        ? text.slice(node.start, node.end)
+        : null;
+    const mergeUnchanged = (oldValue, newValue) => {
+      if (Array.isArray(newValue)) {
+        const oldItems = Array.isArray(oldValue) ? oldValue : [];
+        const used = new Set();
+        return newValue.map((next, index) => {
+          if (!next || typeof next !== 'object') return next;
+          const nextText = nodeText(next, source);
+          let match = -1;
+          if (nextText !== null) {
+            match = oldItems.findIndex((candidate, candidateIndex) =>
+              !used.has(candidateIndex) &&
+              candidate?.type === next.type &&
+              nodeText(candidate, previousSource) === nextText
+            );
+          }
+          if (match >= 0) {
+            used.add(match);
+            const candidate = oldItems[match];
+            return candidate.start === next.start
+              ? candidate
+              : shift(candidate, next.start - candidate.start);
+          }
+          const positional = oldItems[index];
+          if (positional && next && positional.type === next.type) used.add(index);
+          return mergeUnchanged(positional, next);
+        });
+      }
+      if (!newValue || typeof newValue !== 'object') return newValue;
+      if (typeof newValue.type === 'string') {
+        const oldText = nodeText(oldValue, previousSource);
+        const newText = nodeText(newValue, source);
+        if (oldValue?.type === newValue.type && oldText !== null && oldText === newText) {
+          return oldValue.start === newValue.start
+            ? oldValue
+            : shift(oldValue, newValue.start - oldValue.start);
+        }
+      }
+      const result = {};
+      for (const [key, value] of Object.entries(newValue)) {
+        result[key] = Array.isArray(value)
+          ? mergeUnchanged(oldValue?.[key], value)
+          : value && typeof value === 'object'
+            ? mergeUnchanged(oldValue?.[key], value)
+            : value;
+      }
+      return Object.freeze(result);
+    };
+    const oldRegion = previousBody.slice(first, last + 1);
+    const mergedReplacement = mergeUnchanged(oldRegion, replacement);
     const before = previousBody.slice(0, first);
     const after = previousBody.slice(last + 1).map(item => delta ? shift(item, delta) : item);
-    const body = [...before, ...replacement, ...after];
+    const body = [...before, ...mergedReplacement, ...after];
     const ast = this.createNode('Program', 0, source.length, {
       sourceType: context.sourceType ?? previousResult.ast.sourceType ?? 'script',
       body
