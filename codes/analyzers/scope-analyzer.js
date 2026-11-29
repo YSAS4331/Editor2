@@ -594,17 +594,25 @@ export class ScopeAnalyzer {
       }
       return Object.freeze(members);
     };
-    const collectThisMembers = (node, members) => {
+    const collectThisMembers = (node, members, functions) => {
       if (!node || typeof node !== 'object') return;
       if (node.type === 'AssignmentExpression' && node.left?.type === 'MemberExpression' &&
           node.left.object?.type === 'ThisExpression' && !node.left.computed) {
         const name = memberName(node.left.property);
-        if (name) members.add(name);
+        if (name) {
+          members.add(name);
+          // Function-valued instance fields (for example, this.run = () => {})
+          // are callable members just like methods, including through inheritance.
+          if (node.right?.type === 'FunctionExpression' ||
+              node.right?.type === 'ArrowFunctionExpression') {
+            functions.add(name);
+          }
+        }
       }
       for (const [key, value] of Object.entries(node)) {
         if (['type','start','end'].includes(key)) continue;
-        if (Array.isArray(value)) value.forEach(child => collectThisMembers(child, members));
-        else if (value && typeof value === 'object') collectThisMembers(value, members);
+        if (Array.isArray(value)) value.forEach(child => collectThisMembers(child, members, functions));
+        else if (value && typeof value === 'object') collectThisMembers(value, members, functions);
       }
     };
     const classShape = (node, name) => {
@@ -627,7 +635,7 @@ export class ScopeAnalyzer {
             (member.static ? staticMethods : instanceMethods).push({ name: key, node: member });
           }
         }
-        if (!member.static && member.body) collectThisMembers(member.body, instanceFields);
+        if (!member.static && member.body) collectThisMembers(member.body, instanceFields, instanceFunctions);
       }
       return {
         name, superClass: node.superClass?.name ?? null,
