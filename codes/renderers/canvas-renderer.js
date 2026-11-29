@@ -91,8 +91,6 @@ export class CanvasRenderer extends Renderer {
     if (!context) return;
 
     const hostStyle = getComputedStyle(this.host);
-    const textarea = this.host.querySelector('textarea');
-    const textStyle = textarea ? getComputedStyle(textarea) : hostStyle;
     const ratio = globalThis.devicePixelRatio || 1;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
@@ -106,12 +104,12 @@ export class CanvasRenderer extends Renderer {
     context.clearRect(0, 0, width, height);
     if (this.#model.plain) return;
 
-    context.font = textStyle.font || hostStyle.font;
+    context.font = hostStyle.font || '14px ui-monospace, monospace';
     context.textBaseline = 'alphabetic';
-    const lineHeight = Number.parseFloat(textStyle.lineHeight) || 21.7;
-    const paddingTop = Number.parseFloat(textStyle.paddingTop) || 9;
-    const paddingLeft = Number.parseFloat(textStyle.paddingLeft) || 12;
-    const tabSize = Math.max(1, Number.parseInt(textStyle.tabSize, 10) || 2);
+    const lineHeight = Number.parseFloat(hostStyle.lineHeight) || 21.7;
+    const paddingTop = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-top')) || 9;
+    const paddingLeft = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-left')) || 12;
+    const tabSize = Math.max(1, Number.parseInt(hostStyle.getPropertyValue('--editor-tab-size'), 10) || 2);
     const defaultColor = hostStyle.color || '#383a42';
     const metrics = context.measureText('Mg');
     const glyphHeight = (metrics.actualBoundingBoxAscent || 10) +
