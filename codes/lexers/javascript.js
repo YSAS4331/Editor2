@@ -151,7 +151,7 @@ export class JavaScriptLexer extends Lexer {
       priority: 0,
       match: ({ previousWord, significant, prefix }) =>
         previousWord === 'import' ||
-        (significant.at(-2)?.value === 'import' && ['d','de','s','so'].some(value => value.startsWith(prefix.toLowerCase()))),
+        (significant.at(-2)?.value === 'import' && ['defer','source'].some(value => value.startsWith(prefix.toLowerCase()))),
       items: () => [
         { label: 'defer', insertText: 'defer', kind: 'keyword', detail: 'Deferred module evaluation' },
         { label: 'source', insertText: 'source', kind: 'keyword', detail: 'Module source phase' }
@@ -160,7 +160,8 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'using-binding',
       priority: 0,
-      match: ({ previousWord }) => previousWord === 'using',
+      match: ({ previousWord, significant }) =>
+        previousWord === 'using' || significant.at(-2)?.value === 'using',
       items: () => [
         { label: 'resource = …', insertText: 'resource = ', kind: 'snippet', detail: 'Resource declaration' }
       ]
