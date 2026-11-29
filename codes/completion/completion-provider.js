@@ -104,7 +104,7 @@ export class CompletionProvider {
       } else {
         const receiver = MemberResolver.findReceiver(ast, dot.start);
         const resolved = receiver
-          ? MemberResolver.resolve(ast, receiver, { memberIndex })
+          ? MemberResolver.resolve(ast, receiver, { memberIndex, symbols })
           : null;
         if (resolved?.kind === 'object' || resolved?.kind === 'class-instance') {
           for (const member of resolved.members ?? []) {
