@@ -211,6 +211,16 @@ export class MemberResolver {
         return classValue(node.callee.name);
       }
       if (node.type === 'MemberExpression') {
+        // Promise is a global constructor with static methods as well as an instance type.
+        if (node.object?.type === 'Identifier' && node.object.name === 'Promise') {
+          const staticMethods = ['resolve', 'reject', 'all', 'allSettled', 'any', 'race'];
+          const staticName = node.computed
+            ? (node.property?.value != null ? String(node.property.value) : null)
+            : node.property?.name ?? node.property?.value ?? null;
+          if (staticMethods.includes(staticName)) {
+            return { kind: 'intrinsic-function', intrinsic: `Promise.${staticName}`, receiver: null };
+          }
+        }
         const base = resolve(node.object, receiver, seen, depth + 1);
         const key = node.computed
           ? (node.property?.value != null ? String(node.property.value) : null)
@@ -238,6 +248,14 @@ export class MemberResolver {
         if (callee?.kind === 'class') return classValue(callee.name);
         if (callee?.kind === 'intrinsic-function') {
           const { intrinsic, receiver: target } = callee;
+          if (intrinsic === 'Promise.resolve') {
+            const value = node.arguments?.[0]
+              ? resolve(node.arguments[0], receiver, seen, depth + 1)
+              : null;
+            return value?.kind === 'builtin' && value.builtin === 'Promise'
+              ? value : builtinValue('Promise', value);
+          }
+          if (intrinsic === 'Promise.reject') return builtinValue('Promise', null);
           if (target?.builtin === 'Array') {
             if (intrinsic === 'map') {
               const callback = node.arguments?.[0];
@@ -248,7 +266,23 @@ export class MemberResolver {
               return builtinValue('Array', element);
             }
             if (intrinsic === 'filter') return builtinValue('Array', target.element);
-            if (['slice','concat','toReversed','toSorted','toSpliced','flat','flatMap'].includes(intrinsic)) {
+            if (intrinsic === 'flatMap') {
+              const callback = node.arguments?.[0];
+              const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
+              const mapped = fn?.kind === 'function'
+                ? resolveFunctionReturn(fn, seen, depth + 1, [target.element])
+                : null;
+              // flatMap removes one array layer from each callback result.
+              return builtinValue('Array',
+                mapped?.kind === 'builtin' && mapped.builtin === 'Array'
+                  ? mapped.element : mapped);
+            }
+            if (intrinsic === 'flat') {
+              return builtinValue('Array',
+                target.element?.kind === 'builtin' && target.element.builtin === 'Array'
+                  ? target.element.element : target.element);
+            }
+            if (['slice','concat','toReversed','toSorted','toSpliced'].includes(intrinsic)) {
               return builtinValue('Array', target.element);
             }
             if (['find','findLast','pop','shift','at'].includes(intrinsic)) return target.element;
@@ -260,9 +294,12 @@ export class MemberResolver {
           if (target?.builtin === 'Promise' && intrinsic === 'then') {
             const callback = node.arguments?.[0];
             const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
-            return builtinValue('Promise', fn?.kind === 'function'
+            const result = fn?.kind === 'function'
               ? resolveFunctionReturn(fn, seen, depth + 1, [target.element])
-              : target.element);
+              : target.element;
+            // Promise.then adopts a returned Promise instead of nesting it.
+            return result?.kind === 'builtin' && result.builtin === 'Promise'
+              ? result : builtinValue('Promise', result);
           }
           return null;
         }
@@ -333,8 +370,9 @@ export class MemberResolver {
         addInferredBinding(binding.name, source.element);
       }
     }
-    // Callback parameters inherit the receiver element (Array methods) or
-    // the fulfilled value (Promise.then/catch/finally).
+    // Callback parameters inherit the receiver element for Array methods,
+    // or the fulfilled value for Promise.then. catch receives a rejection
+    // reason and finally receives no argument, so neither is inferred here.
     for (const call of memberCalls) {
       const method = memberName(call.callee);
       const target = resolve(call.callee.object, thisValue);
@@ -343,7 +381,7 @@ export class MemberResolver {
           ['map','filter','find','findLast','findIndex','findLastIndex','some','every','forEach','flatMap'].includes(method)) {
         argumentValue = target.element;
       } else if (target?.kind === 'builtin' && target.builtin === 'Promise' &&
-          ['then','catch','finally'].includes(method)) {
+          method === 'then') {
         argumentValue = target.element;
       }
       const callback = call.arguments?.[0];
