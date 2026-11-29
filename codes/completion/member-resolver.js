@@ -88,6 +88,17 @@ export class MemberResolver {
       }
       return { kind: 'class-instance', className: name, members: [...members.values()] };
     };
+    const builtinMembers = {
+      String: ['at','charAt','charCodeAt','codePointAt','concat','endsWith','includes','indexOf','lastIndexOf','localeCompare','match','matchAll','normalize','padEnd','padStart','repeat','replace','replaceAll','search','slice','split','startsWith','substring','toLowerCase','toLocaleLowerCase','toUpperCase','toLocaleUpperCase','trim','trimStart','trimEnd','valueOf','toString'],
+      Array: ['at','concat','copyWithin','entries','every','fill','filter','find','findIndex','findLast','findLastIndex','flat','flatMap','forEach','includes','indexOf','join','keys','lastIndexOf','map',' pop','pop','push','reduce','reduceRight','reverse','shift','slice','some','sort','splice','toReversed','toSorted','toSpliced','unshift','values','with'],
+      Promise: ['catch','finally','then']
+    };
+    const builtinValue = (type, element = null) => ({
+      kind: 'builtin', builtin: type, element,
+      members: (builtinMembers[type] ?? []).filter(name => name.trim()).map(name => ({
+        name, kind: 'function', intrinsic: name, builtin: type
+      }))
+    });
     const merge = values => {
       const shapes = values.filter(value => value?.kind === 'object' || value?.kind === 'class-instance');
       if (!shapes.length) return values.find(Boolean) ?? null;
@@ -117,6 +128,18 @@ export class MemberResolver {
         next.add(node.name);
         return resolve(init, receiver, next, depth + 1);
       }
+      if (['StringLiteral','NumericLiteral','BooleanLiteral','NullLiteral','RegExpLiteral','Literal'].includes(node.type)) {
+        if (node.type === 'StringLiteral' || typeof node.value === 'string') return builtinValue('String');
+        if (node.type === 'NumericLiteral' || typeof node.value === 'number') return builtinValue('Number');
+        if (node.type === 'RegExpLiteral') return builtinValue('RegExp');
+        return null;
+      }
+      if (node.type === 'ArrayExpression') {
+        const elements = (node.elements ?? []).filter(Boolean).map(element =>
+          resolve(element.type === 'SpreadElement' ? element.argument : element, receiver, seen, depth + 1)
+        ).filter(Boolean);
+        return builtinValue('Array', merge(elements));
+      }
       if (node.type === 'ThisExpression') return receiver;
       if (node.type === 'ObjectExpression') {
         const members = [];
@@ -142,9 +165,15 @@ export class MemberResolver {
       }
       if (node.type === 'MemberExpression') {
         const base = resolve(node.object, receiver, seen, depth + 1);
-        const name = memberName(node);
-        const member = base?.members?.find(item => item.name === name);
+        const key = node.computed
+          ? (node.property?.value != null ? String(node.property.value) : null)
+          : node.property?.name ?? node.property?.value ?? null;
+        if (base?.kind === 'builtin' && base.builtin === 'Array' && /^\\d+$/.test(key ?? '')) {
+          return base.element;
+        }
+        const member = base?.members?.find(item => item.name === key);
         if (!member) return null;
+        if (member.intrinsic) return { kind: 'intrinsic-function', intrinsic: member.intrinsic, receiver: base };
         if (member.kind === 'function' && member.functionNode) {
           return functionValue(member.functionNode, member.functionNode.type === 'ArrowFunctionExpression' ? receiver : base);
         }
@@ -154,6 +183,32 @@ export class MemberResolver {
         const callee = resolve(node.callee, receiver, seen, depth + 1);
         if (callee?.kind === 'function') return resolveFunctionReturn(callee, seen, depth + 1);
         if (callee?.kind === 'class') return classValue(callee.name);
+        if (callee?.kind === 'intrinsic-function') {
+          const { intrinsic, receiver: target } = callee;
+          if (target?.builtin === 'Array') {
+            if (intrinsic === 'map') {
+              const callback = node.arguments?.[0];
+              const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
+              const element = fn?.kind === 'function' ? resolveFunctionReturn(fn, seen, depth + 1) : target.element;
+              return builtinValue('Array', element);
+            }
+            if (intrinsic === 'filter') return builtinValue('Array', target.element);
+            if (['slice','concat','toReversed','toSorted','toSpliced','flat','flatMap'].includes(intrinsic)) {
+              return builtinValue('Array', target.element);
+            }
+            if (['find','findLast','pop','shift','at'].includes(intrinsic)) return target.element;
+            if (['every','some','includes','indexOf','lastIndexOf'].includes(intrinsic)) return null;
+          }
+          if (target?.builtin === 'String' && ['split','match','matchAll'].includes(intrinsic)) {
+            return builtinValue('Array', intrinsic === 'split' ? builtinValue('String') : null);
+          }
+          if (target?.builtin === 'Promise' && intrinsic === 'then') {
+            const callback = node.arguments?.[0];
+            const fn = callback ? resolve(callback, target, seen, depth + 1) : null;
+            return builtinValue('Promise', fn?.kind === 'function' ? resolveFunctionReturn(fn, seen, depth + 1) : target.element);
+          }
+          return null;
+        }
         return null;
       }
       if (node.type === 'FunctionExpression' || node.type === 'FunctionDeclaration' ||
@@ -166,7 +221,10 @@ export class MemberResolver {
       }
       if (node.type === 'SequenceExpression') return resolve(node.right, receiver, seen, depth + 1);
       if (node.type === 'AssignmentExpression') return resolve(node.right, receiver, seen, depth + 1);
-      if (node.type === 'AwaitExpression') return resolve(node.argument, receiver, seen, depth + 1);
+      if (node.type === 'AwaitExpression') {
+        const value = resolve(node.argument, receiver, seen, depth + 1);
+        return value?.kind === 'builtin' && value.builtin === 'Promise' ? value.element : value;
+      }
       return null;
       } finally {
         visited.delete(node);
