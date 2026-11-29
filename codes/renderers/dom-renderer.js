@@ -92,7 +92,7 @@ export class DOMRenderer extends Renderer {
     ];
     this.#tokens = nextTokens;
 
-    const needsTrailing = source.endsWith('\\n');
+    const needsTrailing = source.endsWith('\n');
     if (needsTrailing && !this.#trailing) {
       this.#trailing = this.host.ownerDocument.createTextNode(' ');
       this.#element.append(this.#trailing);
