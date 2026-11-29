@@ -91,7 +91,7 @@ export class JavaScriptParser extends Parser {
             const s=previous.start, argument=binding();
             properties.push(node('RestElement',s,argument.end,{argument}));
           } else {
-            const key=id(); let value=key;
+            const key=propertyName(); let value=key;
             if(eat(':')) value=binding();
             properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value}));
           }
@@ -362,7 +362,7 @@ export class JavaScriptParser extends Parser {
           specifiers.push(node('ImportNamespaceSpecifier',local.start,local.end,{local}));
         } else if(eat('{')) {
           while(cur()&&val()!=='}') {
-            const imported=cur()?.type==='string' ? primary() : id();
+            const imported=cur()?.type==='string' ? primary() : propertyName();
             const local=eat('as') ? id() : imported;
             specifiers.push(node('ImportSpecifier',imported.start,local.end,{imported,local}));
             if(!eat(',')) break;
@@ -392,8 +392,22 @@ export class JavaScriptParser extends Parser {
     const exportNode = () => {
       const s=take().start;let declaration=null,exportKind='named',specifiers=[];
       if(eat('default')){exportKind='default';declaration=val()==='function'?functionNode(false):val()==='class'?classNode(false):expression();if(!['FunctionExpression','ClassExpression'].includes(declaration.type))semi();}
-      else if(eat('*')){exportKind='all';if(eat('from'))declaration=primary();semi();}
-      else if(eat('{')){while(cur()&&val()!=='}'){const local=id(), exported=eat('as')?id():local;specifiers.push(node('ExportSpecifier',local.start,exported.end,{local,exported}));if(!eat(','))break;}expect('}');if(eat('from'))declaration=primary();semi();}
+      else if(eat('*')){
+        exportKind='all';
+        if(eat('as')) specifiers.push(node('ExportNamespaceSpecifier',previous.start,id().end,{exported:node('Identifier',previous.start,previous.end,{name:previous.value})}));
+        if(eat('from')) declaration=primary();
+        semi();
+      }
+      else if(eat('{')){
+        while(cur()&&val()!=='}'){
+          const local=id(), exported=eat('as')?propertyName():local;
+          specifiers.push(node('ExportSpecifier',local.start,exported.end,{local,exported}));
+          if(!eat(','))break;
+        }
+        expect('}');
+        if(eat('from'))declaration=primary();
+        semi();
+      }
       else declaration=statement();
       return node(exportKind==='default'?'ExportDefaultDeclaration':exportKind==='all'?'ExportAllDeclaration':'ExportNamedDeclaration',s,previous?.end ?? declaration?.end ?? s,{declaration,specifiers,source:exportKind==='all'?declaration:null});
     };
