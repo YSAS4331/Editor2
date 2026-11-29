@@ -533,6 +533,10 @@ export class JavaScriptParser extends Parser {
         if(eat('*')) generator=true;
         if(isAccessorPrefix()) kind=take().value;
         const key=classKey();
+        // A normal instance method named "constructor" is the class
+        // constructor, not an instance member available through instances.
+        if (!isStatic && kind === 'method' && key.type === 'Identifier' &&
+            key.name === 'constructor') kind = 'constructor';
         if(val()==='(') {
           const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
           asyncDepth=async?outerAsyncDepth+1:0;
