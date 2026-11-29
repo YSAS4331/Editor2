@@ -261,13 +261,13 @@ export class CanvasRenderer extends Renderer {
     }
     const lineStart = lineStarts[lineIndex] ?? 0;
     const lineEnd = lineStarts[lineIndex + 1] ?? source.length;
-    const line = source.slice(lineStart, lineEnd).replace(/\\n$/, '');
+    const line = source.slice(lineStart, lineEnd).replace(/\n$/, '');
     const text = line.slice(0, Math.max(0, Math.min(line.length, cursor - lineStart)));
 
     let x = paddingLeft - this.#scrollLeft;
     let segmentStart = 0;
     for (let index = 0; index < text.length; index++) {
-      if (text[index] !== '\\t') continue;
+      if (text[index] !== '\t') continue;
       if (index > segmentStart) {
         x += context.measureText(text.slice(segmentStart, index)).width;
       }
