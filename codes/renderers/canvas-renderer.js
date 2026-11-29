@@ -44,6 +44,8 @@ export class CanvasRenderer extends Renderer {
 
   render(model = {}) {
     this.mount();
+    const previousSource = this.#model.source;
+    const previousCursor = this.#selection.cursor;
     this.#model = {
       source: String(model.source ?? ''),
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
@@ -55,14 +57,34 @@ export class CanvasRenderer extends Renderer {
     this.host.classList.toggle('plain', this.#model.plain);
     this.#draw();
     this.#drawCursor();
+    if (previousSource !== this.#model.source ||
+        previousCursor !== this.#selection.cursor) {
+      this.#resetCursorBlink();
+    }
     return this;
   }
 
   setSelection(selection = {}) {
-    this.#selection = { ...this.#selection, ...selection };
+    const previous = this.#selection;
+    this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
     this.#drawCursor();
+    if (previous.cursor !== this.#selection.cursor ||
+        previous.focused !== this.#selection.focused ||
+        (previous.start !== this.#selection.start && this.#selection.start === this.#selection.end)) {
+      this.#resetCursorBlink();
+    }
     return this;
+  }
+
+  #resetCursorBlink() {
+    const element = this.#cursorElement;
+    if (!element || !this.#selection.focused ||
+        this.#selection.start !== this.#selection.end) return;
+    for (const animation of element.getAnimations()) {
+      animation.currentTime = 0;
+      animation.play();
+    }
   }
 
   setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
