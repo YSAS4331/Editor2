@@ -158,6 +158,16 @@ const STYLE = `
       color: var(--one-fg);
       -webkit-text-fill-color: var(--one-fg);
     }
+    .surface.canvas-renderer textarea {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
+    }
+    .surface.canvas-renderer textarea::selection {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
+    }
     textarea {
       z-index: 1;
       resize: none;
@@ -255,6 +265,8 @@ export class EditorView {
       this.#resizeObserver.observe(root.querySelector('.surface'));
     }
     this.#textarea.addEventListener('scroll', () => this.syncScroll());
+    this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
+    this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
 
     this.connect();
   }
@@ -273,6 +285,7 @@ export class EditorView {
     this.#renderer?.dispose();
     this.#renderer = new RendererClass({ host: this.#root.querySelector('.surface') }).mount();
     this.#rendererId = key;
+    this.#surface.classList.toggle('canvas-renderer', key === 'canvas');
     if (this.#renderModel) this.#renderer.render(this.#renderModel);
     this.syncScroll();
     debug.log('EditorView', 'renderer:changed', { renderer: key });
@@ -292,11 +305,30 @@ export class EditorView {
   }
 
   syncSelectionFromTextarea() {
-    return this.#input.syncSelectionFromInput();
+    this.#input.syncSelectionFromInput();
+    this.#syncRenderSelection();
+    return this;
   }
 
   syncToTextarea() {
-    return this.#input.syncToInput();
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    return this;
+  }
+
+  #syncRenderSelection() {
+    if (!this.#renderer || !this.#core?.document) return;
+    const selection = this.#core.selections.primary;
+    const anchor = this.#core.document.getOffsetAt(selection.anchor);
+    const active = this.#core.document.getOffsetAt(selection.active);
+    const next = {
+      start: Math.min(anchor, active),
+      end: Math.max(anchor, active),
+      cursor: active,
+      focused: this.#root.activeElement === this.#textarea
+    };
+    this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
+    this.#renderer.setSelection?.(next);
   }
 
   setLanguage(value) { this.#language.textContent = String(value ?? ''); }
@@ -331,11 +363,24 @@ export class EditorView {
       source,
       tokens,
       styles,
-      plain: !Array.isArray(tokens)
+      plain: !Array.isArray(tokens),
+      selection: this.#getRenderSelection()
     };
     this.#renderer.render(this.#renderModel);
     this.syncScroll();
     return this;
+  }
+
+  #getRenderSelection() {
+    const selection = this.#core.selections.primary;
+    const anchor = this.#core.document.getOffsetAt(selection.anchor);
+    const active = this.#core.document.getOffsetAt(selection.active);
+    return {
+      start: Math.min(anchor, active),
+      end: Math.max(anchor, active),
+      cursor: active,
+      focused: this.#root.activeElement === this.#textarea
+    };
   }
 
   renderGutter(source = this.#textarea.value) {
