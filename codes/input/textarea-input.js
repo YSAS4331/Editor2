@@ -24,6 +24,37 @@ export class TextAreaInput {
   }
 
   get element() { return this.#element; }
+  get value() { return this.#element.value; }
+  set value(value) { this.#element.value = String(value ?? ''); this.#state.capture(this.#element); }
+  get selectionStart() { return this.#element.selectionStart; }
+  set selectionStart(value) { this.#element.selectionStart = value; this.#state.capture(this.#element); }
+  get selectionEnd() { return this.#element.selectionEnd; }
+  set selectionEnd(value) { this.#element.selectionEnd = value; this.#state.capture(this.#element); }
+  get selectionDirection() { return this.#element.selectionDirection; }
+  get readOnly() { return this.#element.readOnly; }
+  set readOnly(value) { this.#element.readOnly = Boolean(value); }
+  get disabled() { return this.#element.disabled; }
+  set disabled(value) { this.#element.disabled = Boolean(value); }
+  get placeholder() { return this.#element.placeholder; }
+  set placeholder(value) { this.#element.placeholder = String(value ?? ''); }
+  get scrollTop() { return this.#element.scrollTop; }
+  set scrollTop(value) { this.#element.scrollTop = value; }
+  get scrollLeft() { return this.#element.scrollLeft; }
+  set scrollLeft(value) { this.#element.scrollLeft = value; }
+  addEventListener(...args) { return this.#element.addEventListener(...args); }
+  focus(options) { return this.#element.focus(options); }
+  select() { return this.#element.select(); }
+  setRangeText(...args) {
+    const result = this.#element.setRangeText(...args);
+    this.#state.capture(this.#element);
+    return result;
+  }
+  setSelectionRange(...args) {
+    const result = this.#element.setSelectionRange(...args);
+    this.#state.capture(this.#element);
+    return result;
+  }
+  get style() { return this.#element.style; }
   get state() { return this.#state.snapshot(); }
   get syncing() { return this.#syncing; }
 
