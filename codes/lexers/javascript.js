@@ -7,7 +7,7 @@ const KEYWORDS = new Set([
   'try','typeof','var','void','while','with','enum'
 ]);
 const CONTEXTUAL_KEYWORDS = new Set([
-  'as','async','await','from','get','let','meta','of','set','static','target','using','yield'
+  'as','async','await','from','get','let','of','set','static','using','yield'
 ]);
 const LITERALS = new Set(['true','false','null']);
 const OPERATORS = [
@@ -104,6 +104,7 @@ export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
+  static specialIdentifiers = Object.freeze(['meta','target']);
   static futureReservedWords = Object.freeze(['implements','interface','package','private','protected','public']);
   static legacyFutureReservedWords = Object.freeze(['abstract','boolean','byte','char','double','final','float','goto','int','long','native','short','synchronized','throws','transient','volatile']);
   static literals = Object.freeze([...LITERALS]);
@@ -118,6 +119,26 @@ export class JavaScriptLexer extends Lexer {
       match: ({ previousWord }) => ['const', 'let', 'var'].includes(previousWord),
       items: () => [
         { label: 'name = …', insertText: 'name = ', kind: 'snippet', detail: 'Variable declaration' }
+      ]
+    },
+    {
+      id: 'import-meta-property',
+      priority: 0,
+      showWithoutPrefix: true,
+      match: ({ significant }) => significant.at(-1)?.value==='.' && significant.at(-2)?.value==='import',
+      items: () => [
+        { label: 'meta', insertText: 'meta', kind: 'keyword', detail: 'Module metadata' },
+        { label: 'defer', insertText: 'defer', kind: 'keyword', detail: 'Deferred import' },
+        { label: 'source', insertText: 'source', kind: 'keyword', detail: 'Module source import' }
+      ]
+    },
+    {
+      id: 'new-target-property',
+      priority: 0,
+      showWithoutPrefix: true,
+      match: ({ significant }) => significant.at(-1)?.value==='.' && significant.at(-2)?.value==='new',
+      items: () => [
+        { label: 'target', insertText: 'target', kind: 'keyword', detail: 'New target meta-property' }
       ]
     },
     {
