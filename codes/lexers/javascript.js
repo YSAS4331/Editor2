@@ -121,6 +121,15 @@ export class JavaScriptLexer extends Lexer {
       ]
     },
     {
+      id: 'import-phase',
+      priority: 0,
+      match: ({ previousWord }) => previousWord === 'import',
+      items: () => [
+        { label: 'defer', insertText: 'defer', kind: 'keyword', detail: 'Deferred module evaluation' },
+        { label: 'source', insertText: 'source', kind: 'keyword', detail: 'Module source phase' }
+      ]
+    },
+    {
       id: 'using-binding',
       priority: 0,
       match: ({ previousWord }) => previousWord === 'using',
