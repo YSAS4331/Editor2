@@ -8,6 +8,40 @@ const memberIndexCache = new WeakMap();
  * This is a semantic analysis pass, separate from parsing.
  */
 export class ScopeAnalyzer {
+  /**
+   * Returns the scopes that must be reconsidered after an edit in the previous
+   * document. The result includes the narrowest containing scope, its nested
+   * scopes, and every scope that depends on declarations resolved from it.
+   */
+  static getAffectedScopes(analysis, range = {}) {
+    const index = analysis?.scopeIndex;
+    if (!Array.isArray(index) || !index.length) return [];
+    const start = Number.isFinite(range.start) ? range.start : 0;
+    const end = Number.isFinite(range.end) ? range.end : start;
+    const containing = index
+      .filter(scope => scope.start <= start && scope.end >= end)
+      .sort((a, b) => (a.end - a.start) - (b.end - b.start));
+    const target = containing[0] ?? index.find(scope => scope.type === 'global');
+    if (!target) return [];
+
+    const byId = new Map(index.map(scope => [scope.id, scope]));
+    const affected = new Set([target.id]);
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const scope of index) {
+        if (affected.has(scope.id)) continue;
+        if (affected.has(scope.parentId) ||
+            scope.dependsOn.some(id => affected.has(id)) ||
+            scope.dependedBy.some(id => affected.has(id))) {
+          affected.add(scope.id);
+          changed = true;
+        }
+      }
+    }
+    return [...affected].map(id => byId.get(id)).filter(Boolean);
+  }
+
   static analyze(ast, source = '') {
     const table = new SymbolTable();
     const diagnostics = [];
