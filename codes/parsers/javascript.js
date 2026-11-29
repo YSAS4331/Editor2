@@ -514,7 +514,10 @@ export class JavaScriptParser extends Parser {
         if(t.value==='yield' && (val()===';'||val()==='}'||!cur()||lineBreakBeforeCurrent()))
           return node('YieldExpression',t.start,t.end,{argument:null,delegate:false});
         const delegate=t.value==='yield' && !!eat('*');
-        const argument=t.value==='yield' ? assignment(allowIn) : prefix(allowIn);
+        // Await binds around a complete postfix expression: `await fetch()`
+        // must parse as AwaitExpression(CallExpression), not CallExpression(AwaitExpression).
+        const argument=t.value==='yield' ? assignment(allowIn) :
+          t.value==='await' ? postfix(prefix(allowIn)) : prefix(allowIn);
         if(t.value==='yield') return node('YieldExpression',t.start,argument.end,{argument,delegate});
         const type=t.value==='await'?'AwaitExpression':t.value==='++'||t.value==='--'?'UpdateExpression':'UnaryExpression';
         return node(type,t.start,argument.end,{operator:t.value,argument,prefix:true});
