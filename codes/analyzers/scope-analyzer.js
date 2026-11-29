@@ -69,7 +69,7 @@ export class ScopeAnalyzer {
         initializer,
         initialValue: initializer ? source.slice(initializer.start, initializer.end) : null,
         bindingPath,
-        mutable: kind !== 'const' && kind !== 'import' && kind !== 'function-name'
+        mutable: !['const','using','await using','import','function-name'].includes(kind)
       }));
       visitPatternDefaults(pattern, lexicalScope);
     };
@@ -101,6 +101,19 @@ export class ScopeAnalyzer {
           node.declarations?.forEach(declarator => {
             const declarationScope = node.kind === 'var' ? getVarScope(scope) : scope;
             bindPattern(declarator.id, declarationScope, node.kind, !!declarator.init, declarator.init, scope);
+            if (declarator.init) visit(declarator.init, scope, declarator, 'init');
+          });
+          return;
+        case 'UsingDeclaration':
+          node.declarations?.forEach(declarator => {
+            bindPattern(
+              declarator.id,
+              scope,
+              node.await ? 'await using' : 'using',
+              !!declarator.init,
+              declarator.init,
+              scope
+            );
             if (declarator.init) visit(declarator.init, scope, declarator, 'init');
           });
           return;
