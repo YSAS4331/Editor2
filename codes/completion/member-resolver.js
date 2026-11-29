@@ -84,8 +84,13 @@ export class MemberResolver {
       return object([...members.values()]);
     };
 
+    const visited = new Set();
+    const activeFunctions = new Set();
     const resolve = (node, receiver = thisValue, seen = new Set(), depth = 0) => {
       if (!node || depth > 24) return null;
+      if (visited.has(node)) return null;
+      visited.add(node);
+      try {
       if (node.type === 'ChainExpression' || node.type === 'ParenthesizedExpression') {
         return resolve(node.expression, receiver, seen, depth + 1);
       }
@@ -149,11 +154,16 @@ export class MemberResolver {
       if (node.type === 'AssignmentExpression') return resolve(node.right, receiver, seen, depth + 1);
       if (node.type === 'AwaitExpression') return resolve(node.argument, receiver, seen, depth + 1);
       return null;
+      } finally {
+        visited.delete(node);
+      }
     };
 
     const resolveFunctionReturn = (fn, seen, depth) => {
       const node = fn.node;
-      if (!node) return null;
+      if (!node || activeFunctions.has(node)) return null;
+      activeFunctions.add(node);
+      try {
       if (node.type === 'ArrowFunctionExpression' && node.body?.type !== 'BlockStatement') {
         return resolve(node.body, fn.receiver, seen, depth + 1);
       }
@@ -169,6 +179,9 @@ export class MemberResolver {
       };
       walk(node.body);
       return merge(returns);
+      } finally {
+        activeFunctions.delete(node);
+      }
     };
 
     return resolve(expression, thisValue);
