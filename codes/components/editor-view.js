@@ -448,7 +448,7 @@ export class EditorView {
   }
 
   #handleCoreChange() {
-    if (this.#input.syncing) return;
+    if (this.#input.syncing || this.#input.isComposing) return;
     debug.log('EditorView', 'core-change');
     this.syncToTextarea();
     this.#onRender();
