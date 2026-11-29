@@ -18,6 +18,10 @@ export class JavaScriptParser extends Parser {
     const diagnostics = [];
     let i = 0, previous = null;
     const moduleMode = (context.sourceType ?? 'script') === 'module';
+    const firstToken = input[0];
+    const hasUseStrictDirective = firstToken?.type==='string' &&
+      firstToken.value.slice(1,-1)==='use strict';
+    let strictDepth = moduleMode || hasUseStrictDirective ? 1 : 0;
     let asyncDepth = 0, generatorDepth = 0, functionDepth = 0;
     const cur = (n=0) => input[i+n] ?? null;
     const val = (n=0) => cur(n)?.value ?? '';
@@ -55,6 +59,15 @@ export class JavaScriptParser extends Parser {
     const id = () => {
       const t=cur();
       if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as','await','yield','let'].includes(t.value)) {
+        if (strictDepth && ['implements','interface','package','private','protected','public','static','yield','let'].includes(t.value)) {
+          report(`「${t.value}」は strict mode では識別子として使用できません。`,t,'js-strict-reserved-word');
+        }
+        if ((asyncDepth>0 || (moduleMode && functionDepth===0)) && t.value==='await') {
+          report('await はこの位置で識別子として使用できません。',t,'js-await-reserved');
+        }
+        if (generatorDepth>0 && t.value==='yield') {
+          report('yield はジェネレーター内で識別子として使用できません。',t,'js-yield-reserved');
+        }
         take(); return node('Identifier',t.start,t.end,{name:t.value});
       }
       report('識別子が必要です。');
@@ -124,7 +137,12 @@ export class JavaScriptParser extends Parser {
       asyncDepth=async?outerAsyncDepth+1:0;
       generatorDepth=generator?outerGeneratorDepth+1:0;
       functionDepth=outerFunctionDepth+1;
-      const params=parameters(), body=block();
+      const params=parameters();
+      const bodyHasStrictDirective = val()==='{' && cur(1)?.type==='string' &&
+        cur(1).value.slice(1,-1)==='use strict';
+      if (bodyHasStrictDirective) strictDepth++;
+      const body=block();
+      if (bodyHasStrictDirective) strictDepth--;
       asyncDepth=outerAsyncDepth;
       generatorDepth=outerGeneratorDepth;
       functionDepth=outerFunctionDepth;
@@ -185,7 +203,7 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='with') {
         const keyword=take();
-        if (moduleMode) report('with 文は strict mode では使用できません。',keyword,'js-with-strict');
+        if (strictDepth) report('with 文は strict mode では使用できません。',keyword,'js-with-strict');
         expect('(');
         const object=expression();
         expect(')');
@@ -297,6 +315,8 @@ export class JavaScriptParser extends Parser {
       const s=take().start;let name=null;if(val()!=='extends'&&val()!=='{')name=id();
       else if(declaration)report('class 宣言には名前が必要です。');
       let superClass=null;if(eat('extends'))superClass=expression(15);
+      const previousStrictDepth=strictDepth;
+      strictDepth++;
       const open=expect('{'), body=[];
       const classKey = () => {
         if(eat('#')) { const privateId=propertyName(); return node('PrivateIdentifier',previous.start,privateId.end,{name:privateId.name}); }
@@ -338,6 +358,7 @@ export class JavaScriptParser extends Parser {
         }
       }
       const close=expect('}');
+      strictDepth=previousStrictDepth;
       const classBody=node('ClassBody',open?.start ?? s,close?.end ?? previous?.end ?? s,{body});
       return node(declaration?'ClassDeclaration':'ClassExpression',s,classBody.end,{id:name,superClass,body:classBody});
     };
@@ -394,7 +415,10 @@ export class JavaScriptParser extends Parser {
       if(eat('default')){exportKind='default';declaration=val()==='function'?functionNode(false):val()==='class'?classNode(false):expression();if(!['FunctionExpression','ClassExpression'].includes(declaration.type))semi();}
       else if(eat('*')){
         exportKind='all';
-        if(eat('as')) specifiers.push(node('ExportNamespaceSpecifier',previous.start,id().end,{exported:node('Identifier',previous.start,previous.end,{name:previous.value})}));
+        if(eat('as')) {
+          const asToken=previous, exported=id();
+          specifiers.push(node('ExportNamespaceSpecifier',asToken.start,exported.end,{exported}));
+        }
         if(eat('from')) declaration=primary();
         semi();
       }
