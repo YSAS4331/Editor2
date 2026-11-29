@@ -36,8 +36,11 @@ export class MemberResolver {
     return best;
   }
 
-  static resolve(ast, expression, { thisValue = null, memberIndex = null } = {}) {
+  static resolve(ast, expression, { thisValue = null, memberIndex = null, symbols = [] } = {}) {
     const bindings = new Map();
+    for (const symbol of symbols) {
+      if (symbol?.name && symbol.initializer) bindings.set(symbol.name, symbol.initializer);
+    }
     const collect = node => {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
       if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
@@ -122,7 +125,7 @@ export class MemberResolver {
         const member = base?.members?.find(item => item.name === name);
         if (!member) return null;
         if (member.kind === 'function' && member.functionNode) {
-          return functionValue(member.functionNode, base);
+          return functionValue(member.functionNode, member.functionNode.type === 'ArrowFunctionExpression' ? receiver : base);
         }
         return member.value ? resolve(member.value, base, seen, depth + 1) : null;
       }
