@@ -10,6 +10,7 @@ import { EditorView } from './editor-view.js';
 import Editor from './editor.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { debug } from '../debug.js';
+import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 
 class Viewer extends HTMLElement {
   static get observedAttributes() {
@@ -189,6 +190,11 @@ class Viewer extends HTMLElement {
       });
       if (typeof this.#lexer.validateTokens === 'function') this.#lexer.validateTokens(source, tokens);
       else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+
+      if (this.#parser?.parse) {
+        const parsed = this.#parser.parse(tokens, source, { language: this.#lang, viewer: this });
+        return applyAstHighlights(tokens, parsed?.ast);
+      }
       return tokens;
     } catch (error) {
       debug.error('Viewer', 'highlighting:failed', error);
