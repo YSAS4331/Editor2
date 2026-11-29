@@ -311,8 +311,15 @@ export class ScopeAnalyzer {
     const scopeDependencies = new Map();
     const scopeDependsOn = new Map();
     const unresolvedReferences = new Map();
+    const referencesByScope = new Map();
+    const resolvedReferenceScopes = new Map();
     for (const item of references) {
+      let scopeReferences = referencesByScope.get(item.scope);
+      if (!scopeReferences) referencesByScope.set(item.scope, scopeReferences = []);
+      scopeReferences.push(item);
+
       const symbol = table.resolve(item.scope, item.node.name);
+      resolvedReferenceScopes.set(item, symbol?.scope.id ?? null);
       if (!symbol) {
         let unresolved = unresolvedReferences.get(item.scope);
         if (!unresolved) unresolvedReferences.set(item.scope, unresolved = new Set());
@@ -502,14 +509,13 @@ export class ScopeAnalyzer {
         start: scope.node?.start ?? 0,
         end: scope.node?.end ?? scope.node?.start ?? 0,
         declarations: Object.freeze(declared.map(symbol => symbol.name)),
-        references: Object.freeze(references
-          .filter(item => item.scope === scope)
+        references: Object.freeze((referencesByScope.get(scope) ?? [])
           .map(item => Object.freeze({
             name: item.node.name,
             start: item.node.start,
             end: item.node.end,
             write: item.write,
-            resolvedScopeId: table.resolve(item.scope, item.node.name)?.scope.id ?? null
+            resolvedScopeId: resolvedReferenceScopes.get(item)
           }))),
         unresolved: Object.freeze([...(unresolvedReferences.get(scope) ?? [])]),
         dependsOn: Object.freeze([...(scopeDependsOn.get(scope) ?? [])].map(item => item.id)),
