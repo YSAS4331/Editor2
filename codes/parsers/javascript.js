@@ -18,7 +18,7 @@ export class JavaScriptParser extends Parser {
     const diagnostics = [];
     let i = 0, previous = null;
     const moduleMode = (context.sourceType ?? 'script') === 'module';
-    let asyncDepth = 0, generatorDepth = 0;
+    let asyncDepth = 0, generatorDepth = 0, functionDepth = 0;
     const cur = (n=0) => input[i+n] ?? null;
     const val = (n=0) => cur(n)?.value ?? '';
     const start = t => t?.start ?? source.length;
@@ -120,12 +120,14 @@ export class JavaScriptParser extends Parser {
     const functionNode = (declaration=true, async=false) => {
       const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
       let name=null; if(val()!=='(')name=id(); else if(declaration)report('関数宣言には名前が必要です。');
-      const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+      const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
       asyncDepth=async?outerAsyncDepth+1:0;
       generatorDepth=generator?outerGeneratorDepth+1:0;
+      functionDepth=outerFunctionDepth+1;
       const params=parameters(), body=block();
       asyncDepth=outerAsyncDepth;
       generatorDepth=outerGeneratorDepth;
+      functionDepth=outerFunctionDepth;
       return node(declaration?'FunctionDeclaration':'FunctionExpression',s,body.end,{id:name,params,body,async,generator});
     };
     const variable = (withSemi=true, allowIn=true) => {
@@ -141,7 +143,7 @@ export class JavaScriptParser extends Parser {
     };
     const usingDeclaration = (withSemi=true, allowIn=true, awaitFlag=false, declarationStart=null, forHead=false) => {
       const kw=expect('using');
-      if (awaitFlag && !asyncDepth && !moduleMode) {
+      if (awaitFlag && !asyncDepth && (!moduleMode || functionDepth>0)) {
         report('await using はモジュールまたは async 関数内でのみ使用できます。',kw,'js-await-using-context');
       }
       const declarations=[];
@@ -252,7 +254,7 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='for') {
         const s=take().start;const awaitFlag=!!eat('await');
-        if (awaitFlag && !asyncDepth && !moduleMode) report('for await はモジュールまたは async 関数内でのみ使用できます。',previous,'js-for-await-context');
+        if (awaitFlag && !asyncDepth && (!moduleMode || functionDepth>0)) report('for await はモジュールまたは async 関数内でのみ使用できます。',previous,'js-for-await-context');
         expect('(');let init=null;
         if(val()!==';') {
           const declarationAwait=val()==='await' && val(1)==='using';
@@ -307,10 +309,10 @@ export class JavaScriptParser extends Parser {
         let isStatic=false, kind='method', async=false, generator=false;
         if(val()==='static' && val(1)==='{') {
           const staticToken=take();
-          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
-          asyncDepth=0; generatorDepth=0;
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+          asyncDepth=0; generatorDepth=0; functionDepth=outerFunctionDepth+1;
           const staticBody=block();
-          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
           body.push(node('StaticBlock',staticToken.start,staticBody.end,{body:staticBody.body}));
           continue;
         }
@@ -320,11 +322,12 @@ export class JavaScriptParser extends Parser {
         if(isAccessorPrefix()) kind=take().value;
         const key=classKey();
         if(val()==='(') {
-          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
           asyncDepth=async?outerAsyncDepth+1:0;
           generatorDepth=generator?outerGeneratorDepth+1:0;
+          functionDepth=outerFunctionDepth+1;
           const params=parameters(), methodBody=block();
-          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
           body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic,kind,async,generator}));
         } else {
           let value=null;
@@ -409,7 +412,7 @@ export class JavaScriptParser extends Parser {
     const assignment = (allowIn=true) => expression(2,allowIn);
     const prefix = allowIn => {
       const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
-      const contextualAwait = t.value==='await' && (asyncDepth>0 || moduleMode);
+      const contextualAwait = t.value==='await' && (asyncDepth>0 || (moduleMode && functionDepth===0));
       const contextualYield = t.value==='yield' && generatorDepth>0;
       if((PREFIX.has(t.value) && (t.value!=='await' || contextualAwait) && (t.value!=='yield' || contextualYield))||t.value==='++'||t.value==='--'){
         take();
@@ -430,18 +433,20 @@ export class JavaScriptParser extends Parser {
         }
         if(close>=0 && input[close+1]?.value==='=>') {
           const asyncToken=take();
-          asyncDepth++;
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+          asyncDepth=outerAsyncDepth+1; generatorDepth=0; functionDepth=outerFunctionDepth+1;
           const params=parameters(); expect('=>');
           const body=val()==='{'?block():assignment();
-          asyncDepth--;
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
           return node('ArrowFunctionExpression',asyncToken.start,body.end,{params,body,async:true,expression:body.type!=='BlockStatement'});
         }
       }
       if(t.value==='async' && isId(cur(1)) && val(2)==='=>') {
         const asyncToken=take(), parameter=id(); take();
-        asyncDepth++;
+        const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+        asyncDepth=outerAsyncDepth+1; generatorDepth=0; functionDepth=outerFunctionDepth+1;
         const body=val()==='{'?block():assignment();
-        asyncDepth--;
+        asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
         return node('ArrowFunctionExpression',asyncToken.start,body.end,{params:[parameter],body,async:true,expression:body.type!=='BlockStatement'});
       }
       if(t.value==='function')return functionNode(false);
@@ -562,12 +567,13 @@ export class JavaScriptParser extends Parser {
             let valueNode=key, shorthand=true, method=false;
             if(eat(':')) { valueNode=assignment(); shorthand=false; }
             else if(val()==='(') {
-              const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+              const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
               asyncDepth=async?outerAsyncDepth+1:0;
               generatorDepth=generator?outerGeneratorDepth+1:0;
+              functionDepth=outerFunctionDepth+1;
               const params=parameters();
               const methodBody=block();
-              asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
+              asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
               valueNode=node('FunctionExpression',key.start,methodBody.end,{id:null,params,body:methodBody,async,generator,expression:false});
               shorthand=false; method=true;
             } else if(async || generator || kind!=='init') report('メソッド定義が必要です。',cur());
@@ -606,7 +612,10 @@ export class JavaScriptParser extends Parser {
               : [expressionNode];
             params=flatten(params[0]);
           }
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+          asyncDepth=0; generatorDepth=0; functionDepth=outerFunctionDepth+1;
           const body=val()==='{'?block():assignment();
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
           e=node('ArrowFunctionExpression',e.start,body.end,{params,body,async:false,expression:body.type!=='BlockStatement'});
           continue;
         }
