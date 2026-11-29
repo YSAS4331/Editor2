@@ -190,7 +190,7 @@ export class CompletionProvider {
         if (!symbol?.name) continue;
         candidates.push({
           label: symbol.name, insertText: symbol.name,
-          kind: symbol.kind === 'function' ||
+          kind: ['function', 'function-name'].includes(symbol.kind) ||
             ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
               ? 'function'
               : symbol.kind === 'class' || symbol.initializer?.type === 'ClassExpression' ? 'class'
