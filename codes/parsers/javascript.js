@@ -49,7 +49,7 @@ export class JavaScriptParser extends Parser {
     const isAccessorPrefix = () =>
       ['get','set'].includes(val()) && isMethodKeyAt(1);
     const isAsyncMethodPrefix = () =>
-      val() === 'async' && isMethodKeyAt(1);
+      val() === 'async' && (isMethodKeyAt(1) || val(1) === '*' && isMethodKeyAt(2));
     const id = () => {
       const t=cur();
       if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as'].includes(t.value)) {
