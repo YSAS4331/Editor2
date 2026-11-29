@@ -38,18 +38,44 @@ export class MemberResolver {
 
   static resolve(ast, expression, { thisValue = null, memberIndex = null, symbols = [] } = {}) {
     const bindings = new Map();
+    const reverseValues = new Map();
+    const functions = new Map();
+    const calls = [];
+    const addReverseValue = (name, value) => {
+      if (!name || !value) return;
+      const values = reverseValues.get(name) ?? [];
+      values.push(value);
+      reverseValues.set(name, values);
+    };
     const collect = node => {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
       if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
         bindings.set(node.id.name, node.init);
       } else if (node.type === 'FunctionDeclaration' && node.id) {
         bindings.set(node.id.name, node);
+        functions.set(node.id.name, node);
       } else if (node.type === 'ClassDeclaration' && node.id) {
         bindings.set(node.id.name, node);
+      } else if (node.type === 'AssignmentExpression' &&
+          node.operator === '=' && node.left?.type === 'Identifier') {
+        addReverseValue(node.left.name, node.right);
+      } else if (node.type === 'CallExpression' && node.callee?.type === 'Identifier') {
+        calls.push(node);
       }
       for (const child of childNodes(node)) collect(child);
     };
     collect(ast);
+    // Infer parameter values backwards from known call sites:
+    // fn(value) -> parameter "value" can inherit the argument's shape.
+    for (const call of calls) {
+      const fn = functions.get(call.callee.name);
+      if (!fn) continue;
+      fn.params?.forEach((param, index) => {
+        if (param?.type === 'Identifier' && call.arguments?.[index]) {
+          addReverseValue(param.name, call.arguments[index]);
+        }
+      });
+    }
     // The editor supplies visible symbols ordered from inner to outer scope.
     // Overlay them after the AST scan so lexical shadowing wins.
     for (const symbol of [...symbols].reverse()) {
@@ -122,11 +148,16 @@ export class MemberResolver {
       if (node.type === 'Identifier') {
         if (seen.has(node.name)) return null;
         const init = bindings.get(node.name);
-        if (!init) return classValue(memberIndex?.instances?.[node.name]) ??
-          (classInfo(node.name) ? { kind: 'class', name: node.name } : null);
         const next = new Set(seen);
         next.add(node.name);
-        return resolve(init, receiver, next, depth + 1);
+        const inferred = [];
+        if (init) inferred.push(resolve(init, receiver, next, depth + 1));
+        for (const value of reverseValues.get(node.name) ?? []) {
+          inferred.push(resolve(value, receiver, next, depth + 1));
+        }
+        if (inferred.some(Boolean)) return merge(inferred);
+        return classValue(memberIndex?.instances?.[node.name]) ??
+          (classInfo(node.name) ? { kind: 'class', name: node.name } : null);
       }
       if (['StringLiteral','NumericLiteral','BooleanLiteral','NullLiteral','RegExpLiteral','Literal'].includes(node.type)) {
         if (node.type === 'StringLiteral' || typeof node.value === 'string') return builtinValue('String');
