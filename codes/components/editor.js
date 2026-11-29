@@ -19,6 +19,7 @@ import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
+import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 
 class Editor extends HTMLElement {
   static lexers = lexerRegistry.languages;
@@ -447,6 +448,12 @@ class Editor extends HTMLElement {
       });
       if (typeof Lexer.validateTokens === 'function') Lexer.validateTokens(source, tokens);
       else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+
+      // Semantic styling is derived from the AST, never from Lexer lookahead.
+      if (this.#parser?.parse) {
+        const parsed = this.#parser.parse(tokens, source, { language: this.#lang, editor: this });
+        return applyAstHighlights(tokens, parsed?.ast);
+      }
       return tokens;
     } catch (error) {
       debug.error('Editor', 'highlighting:failed', error);
