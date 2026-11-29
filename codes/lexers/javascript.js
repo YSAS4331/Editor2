@@ -575,14 +575,6 @@ export class JavaScriptLexer extends Lexer {
       const beforeBefore = significant[n - 2]?.token;
       const after = significant[n + 1]?.token;
 
-      // In this completion/highlighting model, "extends" is recognized
-      // here only for an anonymous class expression, not after a class name.
-      if (token.value === 'extends' && before?.value === 'class' &&
-          ['=', '(', ':', 'return', '=>', ','].includes(beforeBefore?.value)) {
-        tokens[index] = Object.freeze({ ...token, type: 'keyword' });
-        continue;
-      }
-
       if (token.type !== 'identifier') continue;
       let type = null;
       if (before?.value === 'function') type = 'function';
