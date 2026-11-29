@@ -388,7 +388,7 @@ export class JavaScriptLexer extends Lexer {
     const enclosingTemplate = templateRanges
       .filter(range => range.start <= commonPrefix && commonPrefix < range.end &&
         oldChangeEnd <= range.end)
-      .sort((a, b) => a.start - b.start || b.end - a.end)[0];
+      .sort((a, b) => b.start - a.start || a.end - b.end)[0];
 
     if (enclosingTemplate) {
       const restartOffset = enclosingTemplate.start;
@@ -402,7 +402,7 @@ export class JavaScriptLexer extends Lexer {
       // boundary may move. Re-scan from this template to EOF in that case.
       const oldChanged = previousSource.slice(commonPrefix, oldChangeEnd);
       const newChanged = source.slice(commonPrefix, newChangeEnd);
-      const boundarySensitive = /[\`\\]/.test(oldChanged + newChanged);
+      const boundarySensitive = /[\`\\$\{\}\/]/.test(oldChanged + newChanged);
 
       if (!boundarySensitive && newTemplateEnd <= source.length) {
         const regionSource = source.slice(restartOffset, newTemplateEnd);
