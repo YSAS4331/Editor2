@@ -1,5 +1,8 @@
 import { SymbolTable } from './symbol-table.js';
 
+// Reuses member-index results for unchanged top-level AST nodes.
+const memberIndexCache = new WeakMap();
+
 /**
  * Builds lexical scopes and resolves declarations/references from an ESTree-style AST.
  * This is a semantic analysis pass, separate from parsing.
@@ -307,9 +310,8 @@ export class ScopeAnalyzer {
     }
 
     // Build recursive member metadata for dot completion.
-    const classes = new Map();
-    const instances = new Map();
-    const objects = new Map();
+    // Parser incremental updates preserve unchanged top-level AST node identities,
+    // so their member metadata can be reused without walking those subtrees again.
     const memberName = key => key?.name ?? key?.value ?? null;
     const objectShape = expression => {
       if (!expression || expression.type !== 'ObjectExpression') return null;
@@ -362,12 +364,9 @@ export class ScopeAnalyzer {
         if (member.type === 'PropertyDefinition') {
           (member.static ? statics : instanceFields).add(key);
         } else {
-          // A class constructor initializes instances; it is not an instance member.
-          // Keep static members named "constructor" as ordinary static members.
           const isConstructor = !member.static &&
             member.type === 'MethodDefinition' && member.kind === 'constructor';
           if (!isConstructor) target.add(key);
-          // Keep method AST nodes so call-result inference can inspect return statements.
           if (member.kind === 'method' && !isConstructor) {
             functions.add(key);
             (member.static ? staticMethods : instanceMethods).push({ name: key, node: member });
@@ -383,7 +382,7 @@ export class ScopeAnalyzer {
         instanceMethods, staticMethods
       };
     };
-    const indexNode = node => {
+    const indexNode = (node, classes, instances, objects) => {
       if (!node || typeof node !== 'object') return;
       if (node.type === 'ClassDeclaration' || node.type === 'ClassExpression') {
         const name = node.id?.name;
@@ -403,11 +402,33 @@ export class ScopeAnalyzer {
       }
       for (const [key, value] of Object.entries(node)) {
         if (['type','start','end'].includes(key)) continue;
-        if (Array.isArray(value)) value.forEach(indexNode);
-        else if (value && typeof value === 'object') indexNode(value);
+        if (Array.isArray(value)) value.forEach(child => indexNode(child, classes, instances, objects));
+        else if (value && typeof value === 'object') indexNode(value, classes, instances, objects);
       }
     };
-    indexNode(ast);
+    const classes = new Map();
+    const instances = new Map();
+    const objects = new Map();
+    const topLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
+    for (const statement of topLevelNodes) {
+      if (!statement || typeof statement !== 'object') continue;
+      let cached = memberIndexCache.get(statement);
+      if (!cached) {
+        const localClasses = new Map();
+        const localInstances = new Map();
+        const localObjects = new Map();
+        indexNode(statement, localClasses, localInstances, localObjects);
+        cached = Object.freeze({
+          classes: Object.freeze([...localClasses]),
+          instances: Object.freeze([...localInstances]),
+          objects: Object.freeze([...localObjects])
+        });
+        memberIndexCache.set(statement, cached);
+      }
+      for (const [name, value] of cached.classes) classes.set(name, value);
+      for (const [name, value] of cached.instances) instances.set(name, value);
+      for (const [name, value] of cached.objects) objects.set(name, value);
+    }
     const memberIndex = Object.freeze({
       classes: Object.freeze([...classes.values()].map(item => Object.freeze({
         ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static),
