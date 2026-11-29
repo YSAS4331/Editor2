@@ -38,9 +38,6 @@ export class MemberResolver {
 
   static resolve(ast, expression, { thisValue = null, memberIndex = null, symbols = [] } = {}) {
     const bindings = new Map();
-    for (const symbol of symbols) {
-      if (symbol?.name && symbol.initializer) bindings.set(symbol.name, symbol.initializer);
-    }
     const collect = node => {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
       if (node.type === 'VariableDeclarator' && node.id?.type === 'Identifier' && node.init) {
@@ -53,6 +50,11 @@ export class MemberResolver {
       for (const child of childNodes(node)) collect(child);
     };
     collect(ast);
+    // The editor supplies visible symbols ordered from inner to outer scope.
+    // Overlay them after the AST scan so lexical shadowing wins.
+    for (const symbol of [...symbols].reverse()) {
+      if (symbol?.name && symbol.initializer) bindings.set(symbol.name, symbol.initializer);
+    }
 
     const classInfo = name => memberIndex?.classes?.find(item => item.name === name) ?? null;
     const object = members => ({ kind: 'object', members });
