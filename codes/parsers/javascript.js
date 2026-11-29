@@ -156,6 +156,20 @@ export class JavaScriptParser extends Parser {
     const statement = () => {
       if(eat(';'))return node('EmptyStatement',previous.start,previous.end);
       if(val()==='{')return block();
+      if(isId(cur()) && val(1)===':') {
+        const label=id();
+        take();
+        const body=statement();
+        return node('LabeledStatement',label.start,body.end,{label,body});
+      }
+      if(val()==='with') {
+        const keyword=take();
+        expect('(');
+        const object=expression();
+        expect(')');
+        const body=statement();
+        return node('WithStatement',keyword.start,body.end,{object,body});
+      }
       if(['const','let','var'].includes(val()))return variable();
       if(val()==='using' && isId(cur(1))) return usingDeclaration(true,true,false);
       if(val()==='await' && val(1)==='using' && isId(cur(2))) {
@@ -268,6 +282,12 @@ export class JavaScriptParser extends Parser {
         if(eat(';'))continue;
         const m=start(cur());
         let isStatic=false, kind='method', async=false, generator=false;
+        if(val()==='static' && val(1)==='{') {
+          const staticToken=take();
+          const staticBody=block();
+          body.push(node('StaticBlock',staticToken.start,staticBody.end,{body:staticBody.body}));
+          continue;
+        }
         if(val()==='static' && !['(',';','=','}'].includes(val(1))) { take(); isStatic=true; }
         if(isAsyncMethodPrefix()) { take(); async=true; }
         if(eat('*')) generator=true;
@@ -289,18 +309,51 @@ export class JavaScriptParser extends Parser {
       return node(declaration?'ClassDeclaration':'ClassExpression',s,classBody.end,{id:name,superClass,body:classBody});
     };
     const importNode = () => {
-      const s=take().start,specifiers=[];let sourceNode=null;
-      if(cur()?.type==='string')sourceNode=primary();
+      const s=take().start,specifiers=[];
+      let sourceNode=null, phase='evaluation';
+      if ((val()==='defer' && val(1)==='*') ||
+          (val()==='source' && isId(cur(1)) && val(2)==='from')) {
+        phase=take().value;
+      }
+      if(cur()?.type==='string') sourceNode=primary();
       else {
-        if(isId(cur())){const local=id();specifiers.push(node('ImportDefaultSpecifier',local.start,local.end,{local}));eat(',');}
-        if(eat('*')){expect('as');const local=id();specifiers.push(node('ImportNamespaceSpecifier',local.start,local.end,{local}));}
-        else if(eat('{')) {
-          while(cur()&&val()!=='}'){const imported=id(),local=eat('as')?id():imported;specifiers.push(node('ImportSpecifier',imported.start,local.end,{imported,local}));if(!eat(','))break;}
+        if(isId(cur())) {
+          const local=id();
+          specifiers.push(node('ImportDefaultSpecifier',local.start,local.end,{local}));
+          eat(',');
+        }
+        if(eat('*')) {
+          expect('as');
+          const local=id();
+          specifiers.push(node('ImportNamespaceSpecifier',local.start,local.end,{local}));
+        } else if(eat('{')) {
+          while(cur()&&val()!=='}') {
+            const imported=cur()?.type==='string' ? primary() : id();
+            const local=eat('as') ? id() : imported;
+            specifiers.push(node('ImportSpecifier',imported.start,local.end,{imported,local}));
+            if(!eat(',')) break;
+          }
           expect('}');
         }
-        if(eat('from'))sourceNode=primary();
+        if(eat('from')) sourceNode=primary();
       }
-      semi();return node('ImportDeclaration',s,previous?.end ?? sourceNode?.end ?? s,{specifiers,source:sourceNode});
+      let attributes=null;
+      if (eat('with')) {
+        const open=expect('{'), entries=[];
+        while(cur()&&val()!=='}') {
+          const key=cur()?.type==='string' ? primary() : id();
+          expect(':');
+          const value=primary();
+          entries.push(node('ImportAttribute',key.start,value.end,{key,value}));
+          if(!eat(',')) break;
+        }
+        const close=expect('}');
+        attributes=node('ImportAttributes',open?.start ?? previous?.start ?? s,close?.end ?? previous?.end ?? s,{entries});
+      }
+      semi();
+      return node('ImportDeclaration',s,previous?.end ?? sourceNode?.end ?? s,{
+        specifiers,source:sourceNode,phase,attributes
+      });
     };
     const exportNode = () => {
       const s=take().start;let declaration=null,exportKind='named',specifiers=[];
@@ -355,6 +408,44 @@ export class JavaScriptParser extends Parser {
       }
       if(t.value==='function')return functionNode(false);
       if(t.value==='class')return classNode(false);
+      if(t.value==='new' && val(1)==='.' && val(2)==='target') {
+        const keyword=take(); take(); const property=take();
+        return node('MetaProperty',keyword.start,property.end,{
+          meta:node('Identifier',keyword.start,keyword.end,{name:'new'}),
+          property:node('Identifier',property.start,property.end,{name:'target'})
+        });
+      }
+      if(t.value==='import' && val(1)==='.' && ['meta','defer','source'].includes(val(2))) {
+        const keyword=take(); take(); const property=take();
+        const meta=node('MetaProperty',keyword.start,property.end,{
+          meta:node('Identifier',keyword.start,keyword.end,{name:'import'}),
+          property:node('Identifier',property.start,property.end,{name:property.value})
+        });
+        if(property.value==='meta') return meta;
+        if(eat('(')) {
+          const args=[];
+          while(cur()&&val()!==')') { args.push(assignment()); if(!eat(',')) break; }
+          const close=expect(')');
+          return node('ImportExpression',keyword.start,close?.end ?? previous?.end ?? property.end,{
+            source:args[0] ?? null,
+            options:args[1] ?? null,
+            phase:property.value
+          });
+        }
+        report('import.defer または import.source の後には「(」が必要です。',cur());
+        return meta;
+      }
+      if(t.value==='import' && val(1)==='(') {
+        const keyword=take(); take();
+        const args=[];
+        while(cur()&&val()!==')') { args.push(assignment()); if(!eat(',')) break; }
+        const close=expect(')');
+        return node('ImportExpression',keyword.start,close?.end ?? previous?.end ?? keyword.end,{
+          source:args[0] ?? null,
+          options:args[1] ?? null,
+          phase:'evaluation'
+        });
+      }
       if(t.value==='new'){
         take();
         let callee=primary();
