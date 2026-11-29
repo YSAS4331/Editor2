@@ -504,7 +504,14 @@ export class JavaScriptParser extends Parser {
       strictDepth++;
       const open=expect('{'), body=[];
       const classKey = () => {
-        if(eat('#')) { const privateId=propertyName(); return node('PrivateIdentifier',previous.start,privateId.end,{name:privateId.name}); }
+        // The lexer emits a private name (for example, #run) as one
+        // identifier token, so consume that token directly.
+        if(cur()?.type === 'identifier' && cur().value.startsWith('#')) {
+          const privateToken=take();
+          return node('PrivateIdentifier',privateToken.start,privateToken.end,{
+            name:privateToken.value.slice(1)
+          });
+        }
         if(eat('[')) { const key=expression(); const close=expect(']'); return node('ComputedPropertyName',key.start,close?.end ?? key.end,{expression:key}); }
         return propertyName();
       };
