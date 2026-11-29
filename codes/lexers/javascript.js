@@ -342,10 +342,10 @@ export class JavaScriptLexer extends Lexer {
    * Template literals are conservatively handled by a full pass because
    * their interpolation state can span arbitrary lines.
    */
-  static tokenizeIncremental(source, previousSource, previousTokens) {
+  static tokenizeIncremental(source, previousSource, previousTokens, context = {}) {
     if (typeof source !== 'string' || typeof previousSource !== 'string' ||
         !Array.isArray(previousTokens) || !previousTokens.length) {
-      return this.tokenize(source);
+      return this.tokenize(source, context);
     }
     if (source === previousSource) return previousTokens;
 
@@ -356,12 +356,98 @@ export class JavaScriptLexer extends Lexer {
       commonPrefix++;
     }
 
-    // A template may leave code-mode state open across lines. Until the
-    // lexer exposes resumable template state, never guess at that boundary.
-    if (previousTokens.some(token => token.type === 'template') ||
-        previousTokens.some((token, index) =>
-          token.value === '${' && previousTokens.slice(index + 1).some(next => next.type === 'template'))) {
-      return this.tokenize(source);
+    let commonSuffix = 0;
+    while (commonSuffix < previousSource.length - commonPrefix &&
+           commonSuffix < source.length - commonPrefix &&
+           previousSource.charCodeAt(previousSource.length - 1 - commonSuffix) ===
+             source.charCodeAt(source.length - 1 - commonSuffix)) {
+      commonSuffix++;
+    }
+    const oldChangeEnd = previousSource.length - commonSuffix;
+    const newChangeEnd = source.length - commonSuffix;
+    const delta = source.length - previousSource.length;
+
+    // Locate complete template-literal ranges, including their \${...}
+    // expressions and any nested template literals.
+    const templateRanges = [];
+    const templateStack = [];
+    for (const token of previousTokens) {
+      if (token.type !== 'template') continue;
+      const starts = token.value.startsWith('\`');
+      const ends = token.value.endsWith('\`');
+      if (starts && ends) {
+        templateRanges.push({ start: token.start, end: token.end });
+      } else if (starts) {
+        templateStack.push({ start: token.start });
+      } else if (ends && templateStack.length) {
+        const opened = templateStack.pop();
+        templateRanges.push({ start: opened.start, end: token.end });
+      }
+    }
+
+    const enclosingTemplate = templateRanges
+      .filter(range => range.start <= commonPrefix && commonPrefix < range.end &&
+        oldChangeEnd <= range.end)
+      .sort((a, b) => a.start - b.start || b.end - a.end)[0];
+
+    if (enclosingTemplate) {
+      const restartOffset = enclosingTemplate.start;
+      const oldTemplateEnd = enclosingTemplate.end;
+      const newTemplateEnd = oldTemplateEnd + delta;
+      const prefixTokens = previousTokens.filter(token => token.end <= restartOffset);
+      const previousSignificant = [...prefixTokens].reverse()
+        .find(token => token.type !== 'plain' && token.type !== 'comment') ?? null;
+
+      // If the edit changes a template delimiter or escape, its closing
+      // boundary may move. Re-scan from this template to EOF in that case.
+      const oldChanged = previousSource.slice(commonPrefix, oldChangeEnd);
+      const newChanged = source.slice(commonPrefix, newChangeEnd);
+      const boundarySensitive = /[\`\\]/.test(oldChanged + newChanged);
+
+      if (!boundarySensitive && newTemplateEnd <= source.length) {
+        const regionSource = source.slice(restartOffset, newTemplateEnd);
+        const regionTokens = this.tokenize(regionSource, {
+          ...context,
+          initialPrevious: previousSignificant,
+          prefixTokens: previousSignificant ? [previousSignificant] : []
+        }).map(token => Object.freeze({
+          ...token,
+          start: token.start + restartOffset,
+          end: token.end + restartOffset
+        }));
+
+        const last = regionTokens.at(-1);
+        if (last?.type === 'template' && last.value.endsWith('\`') &&
+            last.end === newTemplateEnd) {
+          const suffixTokens = previousTokens
+            .filter(token => token.start >= oldTemplateEnd)
+            .map(token => Object.freeze({
+              ...token,
+              start: token.start + delta,
+              end: token.end + delta
+            }));
+          return [...prefixTokens, ...regionTokens, ...suffixTokens];
+        }
+      }
+
+      const suffixSource = source.slice(restartOffset);
+      const suffixTokens = this.tokenize(suffixSource, {
+        ...context,
+        initialPrevious: previousSignificant,
+        prefixTokens: previousSignificant ? [previousSignificant] : []
+      }).map(token => Object.freeze({
+        ...token,
+        start: token.start + restartOffset,
+        end: token.end + restartOffset
+      }));
+      return [...prefixTokens, ...suffixTokens];
+    }
+
+    // If a template is unterminated, its lexical state is not safely
+    // resumable. Otherwise restart a few tokens before the edit to preserve
+    // context-sensitive token classification.
+    if (previousTokens.some(token => token.type === 'template')) {
+      return this.tokenize(source, context);
     }
 
     let changedIndex = previousTokens.findIndex(token => token.end > commonPrefix);
@@ -374,6 +460,7 @@ export class JavaScriptLexer extends Lexer {
 
     const suffixSource = source.slice(restartOffset);
     const suffixTokens = this.tokenize(suffixSource, {
+      ...context,
       initialPrevious: previousSignificant,
       prefixTokens: previousSignificant ? [previousSignificant] : []
     }).map(token => Object.freeze({
@@ -384,7 +471,6 @@ export class JavaScriptLexer extends Lexer {
 
     return [...prefixTokens, ...suffixTokens];
   }
-
 
   static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
