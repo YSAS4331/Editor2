@@ -301,7 +301,9 @@ export class EditorView {
   }
 
   syncFromTextarea() {
-    return this.#input.syncFromInput();
+    this.#input.syncFromInput();
+    this.#syncRenderSelection();
+    return this;
   }
 
   syncSelectionFromTextarea() {
