@@ -119,6 +119,14 @@ export class JavaScriptLexer extends Lexer {
       ]
     },
     {
+      id: 'using-binding',
+      priority: 0,
+      match: ({ previousWord }) => previousWord === 'using',
+      items: () => [
+        { label: 'resource = …', insertText: 'resource = ', kind: 'snippet', detail: 'Resource declaration' }
+      ]
+    },
+    {
       id: 'function-name',
       priority: 0,
       match: ({ previousWord }) => previousWord === 'function',
