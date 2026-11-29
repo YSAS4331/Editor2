@@ -104,6 +104,7 @@ export class CanvasRenderer extends Renderer {
     this.#scrollTop = Number(scrollTop) || 0;
     this.#scrollLeft = Number(scrollLeft) || 0;
     this.#draw();
+    this.#drawCursor();
     return this;
   }
 
