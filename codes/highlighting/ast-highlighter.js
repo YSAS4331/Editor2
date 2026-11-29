@@ -20,8 +20,8 @@ export function applyAstHighlights(tokens, ast) {
     }
     for (let index = low; index < tokens.length && tokens[index].start < end; index++) {
       const token = tokens[index];
-      if (token.type === 'identifier' && token.value === word &&
-          token.end <= end && !contextual.has(token.start)) return token;
+      if (['identifier','property','function','className','contextualKeyword'].includes(token.type) &&
+          token.value === word && token.end <= end && !contextual.has(token.start)) return token;
     }
     return null;
   };
