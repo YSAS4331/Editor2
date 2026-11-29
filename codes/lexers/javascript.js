@@ -405,7 +405,7 @@ export class JavaScriptLexer extends Lexer {
       // boundary may move. Re-scan from this template to EOF in that case.
       const oldChanged = previousSource.slice(commonPrefix, oldChangeEnd);
       const newChanged = source.slice(commonPrefix, newChangeEnd);
-      const boundarySensitive = /[\`\\$\{\}\/]/.test(oldChanged + newChanged);
+      const boundarySensitive = /[\`\\$\{\}\/\[\]]/.test(oldChanged + newChanged);
 
       if (!boundarySensitive && newTemplateEnd <= source.length) {
         const regionSource = source.slice(restartOffset, newTemplateEnd);
