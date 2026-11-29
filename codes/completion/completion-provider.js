@@ -8,9 +8,13 @@ import { MemberResolver } from './member-resolver.js';
 export class CompletionProvider {
   static complete({ lexer = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
     const before = source.slice(0, position);
-    const match = before.match(/[$_\p{ID_Continue}]+$/u);
-    const prefix = match?.[0] ?? '';
     const tokens = lexer?.tokenize?.(source) ?? [];
+    // Derive the partial identifier from lexer tokens, not source-text regex.
+    const identifierTokenTypes = new Set(['identifier', 'className', 'property', 'function', 'contextualKeyword', 'keyword', 'constant']);
+    const prefixToken = tokens.find(token =>
+      identifierTokenTypes.has(token.type) && token.start <= position && position <= token.end
+    );
+    const prefix = prefixToken ? source.slice(prefixToken.start, position) : '';
 
     // Never offer code completions inside strings, templates, or comments.
     const insideLiteralOrComment = tokens.some(token => {
