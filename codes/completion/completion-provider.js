@@ -193,7 +193,8 @@ export class CompletionProvider {
           kind: ['function', 'function-name'].includes(symbol.kind) ||
             ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
               ? 'function'
-              : symbol.kind === 'class' || symbol.initializer?.type === 'ClassExpression' ? 'class'
+              : ['class', 'class-name'].includes(symbol.kind) ||
+                symbol.initializer?.type === 'ClassExpression' ? 'class'
               : symbol.kind === 'param' ? 'parameter'
               : 'variable',
           detail: symbol.kind === 'const' &&
