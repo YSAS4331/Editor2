@@ -275,6 +275,7 @@ export class ScopeAnalyzer {
     // lets a later incremental pass invalidate only scopes that depend on a
     // changed declaration, rather than treating every edit as globally relevant.
     const scopeDependencies = new Map();
+    const scopeDependsOn = new Map();
     const unresolvedReferences = new Map();
     for (const item of references) {
       const symbol = table.resolve(item.scope, item.node.name);
@@ -289,6 +290,9 @@ export class ScopeAnalyzer {
         let dependents = scopeDependencies.get(symbol.scope);
         if (!dependents) scopeDependencies.set(symbol.scope, dependents = new Set());
         dependents.add(item.scope);
+        let dependencies = scopeDependsOn.get(item.scope);
+        if (!dependencies) scopeDependsOn.set(item.scope, dependencies = new Set());
+        dependencies.add(symbol.scope);
       }
       let access = symbol.accessMap.get(item.node);
       if (!access) {
@@ -474,12 +478,7 @@ export class ScopeAnalyzer {
             resolvedScopeId: table.resolve(item.scope, item.node.name)?.scope.id ?? null
           }))),
         unresolved: Object.freeze([...(unresolvedReferences.get(scope) ?? [])]),
-        dependsOn: Object.freeze([...new Set(declared.flatMap(symbol =>
-          symbol.references.map(node => {
-            const referenceItem = references.find(item => item.node === node);
-            return referenceItem ? table.resolve(referenceItem.scope, node.name)?.scope.id : null;
-          }).filter(id => id != null && id !== scope.id)
-        ))]),
+        dependsOn: Object.freeze([...(scopeDependsOn.get(scope) ?? [])].map(item => item.id)),
         dependedBy: Object.freeze(dependedBy)
       });
     }));
