@@ -3,6 +3,11 @@ import { SymbolTable } from './symbol-table.js';
 // Reuses member-index results for unchanged top-level AST nodes.
 const memberIndexCache = new WeakMap();
 
+// Semantic visit events are cached per top-level AST statement. Incremental
+// parsing preserves unchanged statement identities, so only changed statements
+// need to be traversed again; cached events are replayed into the fresh symbol table.
+const scopeFragmentCache = new WeakMap();
+
 /**
  * Builds lexical scopes and resolves declarations/references from an ESTree-style AST.
  * This is a semantic analysis pass, separate from parsing.
@@ -56,6 +61,12 @@ export class ScopeAnalyzer {
     const diagnostics = [];
     const references = [];
     const root = table.createScope('global', null, ast);
+    let activeFragment = null;
+    const addReference = (node, scope, write = false, writeDetail = null) => {
+      const item = { node, scope, write, writeDetail };
+      references.push(item);
+      activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail });
+    };
 
     const report = (message, node, code) => diagnostics.push(Object.freeze({
       message,
@@ -120,7 +131,7 @@ export class ScopeAnalyzer {
       visitPatternDefaults(pattern, lexicalScope);
     };
     const reference = (node, scope, write = false, writeDetail = null) => {
-      if (node?.type === 'Identifier') references.push({ node, scope, write, writeDetail });
+      if (node?.type === 'Identifier') addReference(node, scope, write, writeDetail);
       else if (node?.type === 'ArrayPattern' || node?.type === 'ArrayExpression') node.elements?.forEach(item => reference(item?.type === 'RestElement' ? item.argument : item, scope, write, writeDetail));
       else if (node?.type === 'ObjectPattern' || node?.type === 'ObjectExpression') node.properties?.forEach(property => {
         if (property.type === 'RestElement' || property.type === 'SpreadElement') reference(property.argument, scope, write, writeDetail);
@@ -294,7 +305,7 @@ export class ScopeAnalyzer {
           if (parent?.type === 'MemberExpression' && key === 'property' && !parent.computed) return;
           if (parent?.type === 'Property' && key === 'key' && !parent.computed && !parent.shorthand) return;
           if (parent?.type === 'VariableDeclarator' && key === 'id') return;
-          references.push({ node, scope, write: false, writeDetail: null });
+          addReference(node, scope, false, null);
           return;
         case 'Property':
           if (node.computed) visit(node.key, scope, node, 'key');
@@ -313,7 +324,63 @@ export class ScopeAnalyzer {
       }
     };
 
-    visit(ast, root);
+    const topLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
+    const originalCreateScope = table.createScope.bind(table);
+    const originalDeclare = table.declare.bind(table);
+
+    for (const statement of topLevelNodes) {
+      if (!statement || typeof statement !== 'object') continue;
+      const cached = scopeFragmentCache.get(statement);
+      if (cached) {
+        const scopes = new Map([[0, root]]);
+        for (const event of cached.events) {
+          if (event.type === 'scope') {
+            const parent = scopes.get(event.parentId) ?? root;
+            const created = originalCreateScope(event.scopeType, parent, event.node);
+            scopes.set(event.scopeId, created);
+          } else if (event.type === 'declare') {
+            // Go through the normal declaration helper so duplicate diagnostics
+            // and declaration semantics remain identical to a fresh traversal.
+            const target = scopes.get(event.scopeId) ?? root;
+            declare(target, event.name, event.kind, event.node, event.options);
+          } else if (event.type === 'reference') {
+            const target = scopes.get(event.scopeId) ?? root;
+            references.push({ node: event.node, scope: target, write: event.write, writeDetail: event.writeDetail });
+          }
+        }
+        continue;
+      }
+
+      const events = [];
+      const scopeIds = new Map([[root, 0]]);
+      let nextScopeId = 1;
+      activeFragment = { events, scopeIds };
+      table.createScope = (scopeType = 'block', parent = null, node = null) => {
+        const parentId = scopeIds.get(parent) ?? 0;
+        const created = originalCreateScope(scopeType, parent, node);
+        const scopeId = nextScopeId++;
+        scopeIds.set(created, scopeId);
+        events.push({ type: 'scope', scopeId, parentId, scopeType, node });
+        return created;
+      };
+      table.declare = (scope, name, kind, node, options = {}) => {
+        events.push({
+          type: 'declare',
+          scopeId: scopeIds.get(scope) ?? 0,
+          name, kind, node,
+          options: { ...options, bindingPath: options.bindingPath ? [...options.bindingPath] : [] }
+        });
+        return originalDeclare(scope, name, kind, node, options);
+      };
+      try {
+        visit(statement, root, ast?.type === 'Program' ? ast : null, 'body');
+        scopeFragmentCache.set(statement, Object.freeze({ events: Object.freeze(events) }));
+      } finally {
+        table.createScope = originalCreateScope;
+        table.declare = originalDeclare;
+        activeFragment = null;
+      }
+    }
     // Track cross-scope name dependencies while resolving references. This index
     // lets a later incremental pass invalidate only scopes that depend on a
     // changed declaration, rather than treating every edit as globally relevant.
