@@ -17,6 +17,8 @@ export class JavaScriptParser extends Parser {
     const input = tokens.filter(t => t.type !== 'plain' && t.type !== 'comment');
     const diagnostics = [];
     let i = 0, previous = null;
+    const moduleMode = (context.sourceType ?? 'script') === 'module';
+    let asyncDepth = 0, generatorDepth = 0;
     const cur = (n=0) => input[i+n] ?? null;
     const val = (n=0) => cur(n)?.value ?? '';
     const start = t => t?.start ?? source.length;
@@ -58,6 +60,15 @@ export class JavaScriptParser extends Parser {
       report('識別子が必要です。');
       if(t && ![';',',',')','}',']'].includes(t.value)) take();
       return node('Identifier',start(t),start(t),{name:''});
+    };
+    const propertyName = () => {
+      const t=cur();
+      if (!t) return id();
+      if (t.type==='keyword' || isId(t)) {
+        take();
+        return node('Identifier',t.start,t.end,{name:t.value});
+      }
+      return primary();
     };
     const lineBreakBeforeCurrent = () => !!(previous && cur() &&
       /[\r\n\u2028\u2029]/.test(source.slice(previous.end,cur().start)));
@@ -109,7 +120,11 @@ export class JavaScriptParser extends Parser {
     const functionNode = (declaration=true, async=false) => {
       const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
       let name=null; if(val()!=='(')name=id(); else if(declaration)report('関数宣言には名前が必要です。');
+      if (async) asyncDepth++;
+      if (generator) generatorDepth++;
       const params=parameters(), body=block();
+      if (async) asyncDepth--;
+      if (generator) generatorDepth--;
       return node(declaration?'FunctionDeclaration':'FunctionExpression',s,body.end,{id:name,params,body,async,generator});
     };
     const variable = (withSemi=true, allowIn=true) => {
@@ -275,9 +290,9 @@ export class JavaScriptParser extends Parser {
       let superClass=null;if(eat('extends'))superClass=expression(15);
       const open=expect('{'), body=[];
       const classKey = () => {
-        if(eat('#')) { const privateId=id(); return node('PrivateIdentifier',previous.start,privateId.end,{name:privateId.name}); }
+        if(eat('#')) { const privateId=propertyName(); return node('PrivateIdentifier',previous.start,privateId.end,{name:privateId.name}); }
         if(eat('[')) { const key=expression(); const close=expect(']'); return node('ComputedPropertyName',key.start,close?.end ?? key.end,{expression:key}); }
-        return primary();
+        return propertyName();
       };
       while(cur()&&val()!=='}') {
         if(eat(';'))continue;
@@ -379,7 +394,9 @@ export class JavaScriptParser extends Parser {
     const assignment = (allowIn=true) => expression(2,allowIn);
     const prefix = allowIn => {
       const t=cur();if(!t){report('式が必要です。');return node('InvalidExpression',source.length,source.length);}
-      if(PREFIX.has(t.value)||t.value==='++'||t.value==='--'){
+      const contextualAwait = t.value==='await' && (asyncDepth>0 || moduleMode);
+      const contextualYield = t.value==='yield' && generatorDepth>0;
+      if((PREFIX.has(t.value) && (t.value!=='await' || contextualAwait) && (t.value!=='yield' || contextualYield))||t.value==='++'||t.value==='--'){
         take();
         if(t.value==='yield' && (val()===';'||val()==='}'||!cur()||lineBreakBeforeCurrent()))
           return node('YieldExpression',t.start,t.end,{argument:null,delegate:false});
@@ -397,14 +414,19 @@ export class JavaScriptParser extends Parser {
           else if(input[j].value===')' && --depth===0) { close=j; break; }
         }
         if(close>=0 && input[close+1]?.value==='=>') {
-          const asyncToken=take(), params=parameters(); expect('=>');
+          const asyncToken=take();
+          asyncDepth++;
+          const params=parameters(); expect('=>');
           const body=val()==='{'?block():assignment();
+          asyncDepth--;
           return node('ArrowFunctionExpression',asyncToken.start,body.end,{params,body,async:true,expression:body.type!=='BlockStatement'});
         }
       }
       if(t.value==='async' && isId(cur(1)) && val(2)==='=>') {
         const asyncToken=take(), parameter=id(); take();
+        asyncDepth++;
         const body=val()==='{'?block():assignment();
+        asyncDepth--;
         return node('ArrowFunctionExpression',asyncToken.start,body.end,{params:[parameter],body,async:true,expression:body.type!=='BlockStatement'});
       }
       if(t.value==='function')return functionNode(false);
@@ -451,8 +473,8 @@ export class JavaScriptParser extends Parser {
         take();
         let callee=primary();
         while(cur()) {
-          if(eat('.')) { const property=id(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false}); continue; }
-          if(eat('?.')) { const property=id(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false,optional:true}); continue; }
+          if(eat('.')) { const property=propertyName(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false}); continue; }
+          if(eat('?.')) { const property=propertyName(); callee=node('MemberExpression',callee.start,property.end,{object:callee,property,computed:false,optional:true}); continue; }
           if(eat('[')) { const property=expression(); const close=expect(']'); callee=node('MemberExpression',callee.start,close?.end ?? property.end,{object:callee,property,computed:true}); continue; }
           break;
         }
@@ -520,7 +542,7 @@ export class JavaScriptParser extends Parser {
             if(isAccessorPrefix()) kind=take().value;
             let key;
             if(eat('[')) { const expressionKey=expression(); const close=expect(']'); key=node('ComputedPropertyName',expressionKey.start,close?.end ?? expressionKey.end,{expression:expressionKey}); computed=true; }
-            else key=primary();
+            else key=propertyName();
             let valueNode=key, shorthand=true, method=false;
             if(eat(':')) { valueNode=assignment(); shorthand=false; }
             else if(val()==='(') {
@@ -541,8 +563,8 @@ export class JavaScriptParser extends Parser {
     const postfix = initial => {
       let e=initial;
       while(cur()) {
-        if(eat('.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false});continue;}
-        if(eat('?.')){const property=id();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false,optional:true});continue;}
+        if(eat('.')){const property=propertyName();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false});continue;}
+        if(eat('?.')){const property=propertyName();e=node('MemberExpression',e.start,property.end,{object:e,property,computed:false,optional:true});continue;}
         if(eat('[')){const property=expression(),close=expect(']');e=node('MemberExpression',e.start,close?.end ?? property.end,{object:e,property,computed:true});continue;}
         if(eat('(')){
           const args=[];
