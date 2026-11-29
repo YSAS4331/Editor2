@@ -60,7 +60,7 @@ export class MemberResolver {
     const object = members => ({ kind: 'object', members });
     const functionValue = (node, receiver) => ({ kind: 'function', node, receiver });
     const memberName = node => node?.computed
-      ? (node.property?.type === 'Literal' || /Literal$/.test(node.property?.type ?? '')
+      ? (typeof node.property?.value === 'string' || typeof node.property?.value === 'number'
           ? String(node.property.value) : null)
       : node?.property?.name ?? node?.property?.value ?? null;
     const classValue = name => {
@@ -90,7 +90,7 @@ export class MemberResolver {
     };
     const builtinMembers = {
       String: ['at','charAt','charCodeAt','codePointAt','concat','endsWith','includes','indexOf','lastIndexOf','localeCompare','match','matchAll','normalize','padEnd','padStart','repeat','replace','replaceAll','search','slice','split','startsWith','substring','toLowerCase','toLocaleLowerCase','toUpperCase','toLocaleUpperCase','trim','trimStart','trimEnd','valueOf','toString'],
-      Array: ['at','concat','copyWithin','entries','every','fill','filter','find','findIndex','findLast','findLastIndex','flat','flatMap','forEach','includes','indexOf','join','keys','lastIndexOf','map',' pop','pop','push','reduce','reduceRight','reverse','shift','slice','some','sort','splice','toReversed','toSorted','toSpliced','unshift','values','with'],
+      Array: ['at','concat','copyWithin','entries','every','fill','filter','find','findIndex','findLast','findLastIndex','flat','flatMap','forEach','includes','indexOf','join','keys','lastIndexOf','map','pop','push','reduce','reduceRight','reverse','shift','slice','some','sort','splice','toReversed','toSorted','toSpliced','unshift','values','with'],
       Promise: ['catch','finally','then']
     };
     const builtinValue = (type, element = null) => ({
@@ -146,7 +146,8 @@ export class MemberResolver {
         for (const property of node.properties ?? []) {
           if (property.type === 'SpreadElement') continue;
           const name = property.computed
-            ? (/Literal$/.test(property.key?.type ?? '') ? String(property.key.value) : null)
+            ? (typeof property.key?.value === 'string' || typeof property.key?.value === 'number'
+                ? String(property.key.value) : null)
             : property.key?.name ?? property.key?.value ?? null;
           if (!name) continue;
           const value = property.value;
