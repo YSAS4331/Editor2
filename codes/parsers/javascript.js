@@ -93,7 +93,7 @@ export class JavaScriptParser extends Parser {
     const firstToken = input[0];
     const hasUseStrictDirective = firstToken?.type==='string' &&
       firstToken.value.slice(1,-1)==='use strict';
-    let strictDepth = moduleMode || hasUseStrictDirective ? 1 : 0;
+    let strictDepth = moduleMode || hasUseStrictDirective || context.strictMode ? 1 : 0;
     let asyncDepth = 0, generatorDepth = 0, functionDepth = 0;
     const cur = (n=0) => input[i+n] ?? null;
     const val = (n=0) => cur(n)?.value ?? '';
