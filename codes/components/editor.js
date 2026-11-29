@@ -99,7 +99,7 @@ class Editor extends HTMLElement {
   #tokenSource = null;
   #tokenLanguage = null;
   #parseCache = null;
-  #parseSource = null;
+  #parseSourceText = null;
   #parseTokens = null;
   #timer = 0;
   #loadId = 0;
@@ -196,7 +196,7 @@ class Editor extends HTMLElement {
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#tokenizeSource(source);
-    const result = this.#parseSource(tokens, source);
+    const result = this.#getParsedSource(tokens, source);
     debug.log('Editor', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
     return result;
   }
@@ -441,7 +441,7 @@ class Editor extends HTMLElement {
     this.#tokenSource = null;
     this.#tokenLanguage = null;
     this.#parseCache = null;
-    this.#parseSource = null;
+    this.#parseSourceText = null;
     this.#parseTokens = null;
 
     try {
@@ -510,18 +510,18 @@ class Editor extends HTMLElement {
     }
   }
 
-  #parseSource(tokens, source) {
-    if (this.#parseSource === source && this.#parseCache) return this.#parseCache;
+  #getParsedSource(tokens, source) {
+    if (this.#parseSourceText === source && this.#parseCache) return this.#parseCache;
     const Parser = this.#parser;
     if (!Parser?.parse) return null;
     const context = { language: this.#lang, editor: this };
-    const previousSource = this.#parseSource;
+    const previousSource = this.#parseSourceText;
     const previousTokens = this.#parseTokens;
     const previousResult = this.#parseCache;
     const result = previousResult && typeof Parser.parseIncremental === 'function'
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
-    this.#parseSource = source;
+    this.#parseSourceText = source;
     this.#parseTokens = tokens;
     this.#parseCache = result;
     return result;
@@ -535,7 +535,7 @@ class Editor extends HTMLElement {
       const tokens = this.#tokenizeSource(source);
       // Semantic styling is derived from the AST, never from Lexer lookahead.
       if (this.#parser?.parse) {
-        const parsed = this.#parseSource(tokens, source);
+        const parsed = this.#getParsedSource(tokens, source);
         return applyAstHighlights(tokens, parsed?.ast);
       }
       return tokens;
