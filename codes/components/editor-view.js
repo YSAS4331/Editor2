@@ -248,10 +248,18 @@ export class EditorView {
   #unsubscribe = null;
   #unsubscribeSelection = null;
   #selectionListenerAttached = false;
+  #selectionFrame = 0;
   #handleDocumentSelectionChange = () => {
-    if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
-    this.syncSelectionFromTextarea();
-    this.renderGutter();
+    // Text-control selectionchange can be queued while the browser is still
+    // finalizing an edit at a line boundary. Sample it on the next frame so
+    // the input event can first synchronize the document and final caret.
+    if (this.#selectionFrame) cancelAnimationFrame(this.#selectionFrame);
+    this.#selectionFrame = requestAnimationFrame(() => {
+      this.#selectionFrame = 0;
+      if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
+      this.syncSelectionFromTextarea();
+      this.renderGutter();
+    });
   };
   #lineCount = 0;
   #activeLine = 0;
@@ -469,6 +477,10 @@ export class EditorView {
     if (this.#selectionListenerAttached) {
       this.#textarea.ownerDocument.removeEventListener('selectionchange', this.#handleDocumentSelectionChange);
       this.#selectionListenerAttached = false;
+    }
+    if (this.#selectionFrame) {
+      cancelAnimationFrame(this.#selectionFrame);
+      this.#selectionFrame = 0;
     }
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
