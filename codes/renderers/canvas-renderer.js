@@ -9,7 +9,7 @@ export class CanvasRenderer extends Renderer {
 
   #element = null;
   #cursorElement = null;
-  #model = { source: '', tokens: null, styles: {}, plain: false };
+  #model = { source: '', tokens: null, styles: {}, diagnostics: [], plain: false };
   #scrollTop = 0;
   #scrollLeft = 0;
   #selection = { start: 0, end: 0, cursor: 0, focused: false };
@@ -50,6 +50,7 @@ export class CanvasRenderer extends Renderer {
       source: String(model.source ?? ''),
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
       styles: model.styles ?? {},
+      diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
       plain: Boolean(model.plain),
       selection: model.selection ?? this.#selection
     };
@@ -247,6 +248,53 @@ export class CanvasRenderer extends Renderer {
       }
     }
 
+    // Diagnostics use source offsets, so every language can share the same
+    // underline renderer without exposing language-specific AST node shapes.
+    for (const diagnostic of this.#model.diagnostics) {
+      const start = Number(diagnostic?.start);
+      const end = Number(diagnostic?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start < 0 || end < start || start > source.length) continue;
+
+      const rangeEnd = Math.min(source.length, end);
+      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
+        const lineStart = lineStarts[lineIndex];
+        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
+        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10
+          ? nextStart - 1 : nextStart;
+        const from = Math.max(start, lineStart);
+        const to = Math.min(rangeEnd, lineEnd);
+        const isZeroWidth = start === end && start >= lineStart && start <= lineEnd;
+        if (to <= from && !isZeroWidth) continue;
+
+        const line = source.slice(lineStart, lineEnd);
+        const x1 = measureX(line, from - lineStart);
+        let x2 = measureX(line, to - lineStart);
+        if (isZeroWidth || x2 - x1 < 2) x2 = x1 + Math.max(7, context.measureText(' ').width * 1.5);
+
+        const underlineY = paddingTop + lineIndex * lineHeight +
+          Math.min(lineHeight - 2, baselineOffset + 3) - this.#scrollTop;
+        if (underlineY < -lineHeight || underlineY > height + lineHeight) continue;
+
+        const severity = String(diagnostic.severity ?? 'error').toLowerCase();
+        context.strokeStyle = severity === 'warning' ? '#d19a24'
+          : severity === 'info' || severity === 'hint' ? '#3987c9' : '#e45649';
+        context.lineWidth = 1.35;
+        context.lineCap = 'round';
+        context.beginPath();
+        const wave = 3.5;
+        context.moveTo(x1, underlineY);
+        let px = x1;
+        let up = true;
+        while (px < x2) {
+          const nextX = Math.min(x2, px + wave / 2);
+          context.lineTo(nextX, underlineY + (up ? -1.5 : 1.5));
+          px = nextX;
+          up = !up;
+        }
+        context.stroke();
+      }
+    }
   }
 
   #drawCursor() {
