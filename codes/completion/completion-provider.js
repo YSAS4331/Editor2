@@ -5,9 +5,23 @@
  */
 import { MemberResolver } from './member-resolver.js';
 
-const getBindingInitializer = symbol => {
-  let expression = symbol?.initializer ?? null;
-  for (const segment of symbol?.bindingPath ?? []) {
+const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
+  if (!symbol || visited.has(symbol)) return null;
+  visited.add(symbol);
+
+  let expression = symbol.initializer ?? null;
+
+  // Destructuring from an identifier (for example, { foo: a } = obj)
+  // stores the identifier "obj" as the initializer. Follow that binding
+  // to the object/array initializer before resolving the binding path.
+  while (expression?.type === 'Identifier') {
+    const source = symbols.find(item => item.name === expression.name);
+    if (!source || visited.has(source)) return null;
+    visited.add(source);
+    expression = source.initializer ?? null;
+  }
+
+  for (const segment of symbol.bindingPath ?? []) {
     if (!expression) return null;
     if (segment.type === 'property' || segment.type === 'computed') {
       if (expression.type !== 'ObjectExpression') return null;
@@ -26,6 +40,14 @@ const getBindingInitializer = symbol => {
       // A rest binding represents a newly-created aggregate, not the
       // initializer of one specific property.
       return null;
+    }
+
+    // A property itself may alias another variable.
+    while (expression?.type === 'Identifier') {
+      const source = symbols.find(item => item.name === expression.name);
+      if (!source || visited.has(source)) return null;
+      visited.add(source);
+      expression = source.initializer ?? null;
     }
   }
   return expression;
@@ -196,7 +218,7 @@ export class CompletionProvider {
       });
       for (const symbol of visibleSymbols) {
         if (!symbol?.name) continue;
-        const initializer = getBindingInitializer(symbol);
+        const initializer = getBindingInitializer(symbol, symbols);
         const isFunction = ['function', 'function-name'].includes(symbol.kind) ||
           ['FunctionExpression', 'ArrowFunctionExpression'].includes(initializer?.type);
         const isClass = ['class', 'class-name'].includes(symbol.kind) ||
