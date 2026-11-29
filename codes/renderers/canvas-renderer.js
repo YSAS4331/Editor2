@@ -11,6 +11,7 @@ export class CanvasRenderer extends Renderer {
   #model = { source: '', tokens: null, styles: {}, plain: false };
   #scrollTop = 0;
   #scrollLeft = 0;
+  #selection = { start: 0, end: 0, cursor: 0, focused: false };
 
   get element() { return this.#element; }
 
@@ -40,9 +41,18 @@ export class CanvasRenderer extends Renderer {
       source: String(model.source ?? ''),
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
       styles: model.styles ?? {},
-      plain: Boolean(model.plain)
+      plain: Boolean(model.plain),
+      selection: model.selection ?? this.#selection
     };
+    this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
+    this.#draw();
+    return this;
+  }
+
+  setSelection(selection = {}) {
+    this.#selection = { ...this.#selection, ...selection };
+    this.#model.selection = this.#selection;
     this.#draw();
     return this;
   }
@@ -127,6 +137,46 @@ export class CanvasRenderer extends Renderer {
 
     let x = paddingLeft - this.#scrollLeft;
     let y = paddingTop + baselineOffset - this.#scrollTop;
+    const source = this.#model.source;
+    const selection = this.#model.selection ?? this.#selection;
+    const lineStarts = [0];
+    for (let index = 0; index < source.length; index++) {
+      if (source.charCodeAt(index) === 10) lineStarts.push(index + 1);
+    }
+    const measureX = (line, offset) => {
+      const text = line.slice(0, Math.max(0, offset));
+      let position = paddingLeft - this.#scrollLeft;
+      let segmentStart = 0;
+      for (let index = 0; index < text.length; index++) {
+        if (text[index] !== '\t') continue;
+        if (index > segmentStart) position += context.measureText(text.slice(segmentStart, index)).width;
+        const relative = position - paddingLeft + this.#scrollLeft;
+        position = paddingLeft - this.#scrollLeft +
+          (Math.floor(relative / tabWidth) + 1) * tabWidth;
+        segmentStart = index + 1;
+      }
+      if (segmentStart < text.length) position += context.measureText(text.slice(segmentStart)).width;
+      return position;
+    };
+
+    if (selection.start !== selection.end) {
+      context.fillStyle = 'rgba(75,145,220,.28)';
+      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
+        const lineStart = lineStarts[lineIndex];
+        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
+        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10
+          ? nextStart - 1 : nextStart;
+        const from = Math.max(selection.start, lineStart);
+        const to = Math.min(selection.end, lineEnd);
+        if (to <= from) continue;
+        const line = source.slice(lineStart, lineEnd);
+        const x1 = measureX(line, from - lineStart);
+        const x2 = measureX(line, to - lineStart);
+        const y = paddingTop + lineIndex * lineHeight - this.#scrollTop;
+        context.fillRect(x1, y, Math.max(1, x2 - x1), lineHeight);
+      }
+    }
+
     const drawText = (text, color) => {
       if (!text) return;
       context.fillStyle = color;
@@ -160,6 +210,17 @@ export class CanvasRenderer extends Renderer {
           y += lineHeight;
         }
       }
+    }
+
+    if (selection.focused && selection.start === selection.end) {
+      const lineIndex = Math.max(0, lineStarts.findLastIndex(start => start <= selection.cursor));
+      const lineStart = lineStarts[lineIndex] ?? 0;
+      const lineEnd = (lineStarts[lineIndex + 1] ?? source.length);
+      const line = source.slice(lineStart, lineEnd).replace(/\n$/, '');
+      const x = measureX(line, Math.min(line.length, selection.cursor - lineStart));
+      const y = paddingTop + lineIndex * lineHeight - this.#scrollTop;
+      context.fillStyle = defaultColor;
+      context.fillRect(Math.round(x) + 0.5, y, 1.25, lineHeight);
     }
   }
 }
