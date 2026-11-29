@@ -2,7 +2,7 @@ import { Renderer } from './renderer.js';
 
 /**
  * CanvasRenderer — draws tokenized source to a canvas overlay.
- * The textarea remains the input and selection surface.
+ * A separate input adapter owns browser text input and IME state.
  */
 export class CanvasRenderer extends Renderer {
   static id = 'canvas';
@@ -112,8 +112,6 @@ export class CanvasRenderer extends Renderer {
 
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    if (this.#model.plain) return;
-
     context.font = hostStyle.font || '14px ui-monospace, monospace';
     context.textBaseline = 'alphabetic';
     const lineHeight = Number.parseFloat(hostStyle.lineHeight) || 21.7;
