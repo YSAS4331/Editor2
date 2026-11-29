@@ -122,6 +122,7 @@ export class DOMRenderer extends Renderer {
   dispose() {
     if (this.disposed) return;
     this.clear();
+    this.#element?.remove();
     this.#spans = [];
     this.#tokens = [];
     this.#trailing = null;
