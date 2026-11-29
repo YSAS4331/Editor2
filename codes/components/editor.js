@@ -255,13 +255,11 @@ class Editor extends HTMLElement {
     for (let scope = activeScope; scope; scope = scope.parent) {
       scopeDistance.set(scope.id, distance++);
     }
-    // Completion follows source order: lexical declarations become candidates
-    // only at/after their declaration. Hoisted declarations remain visible earlier.
-    // This lets an outer function remain a useful completion before a later let/const.
-    const hoistedKinds = new Set(['var', 'function', 'param', 'function-name']);
+    // Lexical bindings shadow outer names throughout their scope, including
+    // their temporal dead zone (TDZ). Completion follows JavaScript name
+    // resolution rather than exposing an outer binding before initialization.
     const visibleSymbols = (analysis?.symbols ?? []).filter(symbol =>
-      visibleScopeIds.has(symbol.scopeId) &&
-      (hoistedKinds.has(symbol.kind) || symbol.declaration?.start <= position)
+      visibleScopeIds.has(symbol.scopeId)
     ).sort((a, b) =>
       (scopeDistance.get(a.scopeId) ?? Infinity) -
       (scopeDistance.get(b.scopeId) ?? Infinity)
