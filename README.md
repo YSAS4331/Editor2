@@ -64,6 +64,13 @@ Lexer 側で定義できるようにしたい機能の例です。
 
 大きな文書や解析負荷が高い場合にも、編集操作そのものが重くならない構成を優先します。
 
+### Diagnostics の共通契約
+
+- **Parser / Analyzer** は言語固有の解析結果から診断情報を生成します。診断情報は `message`・`start`・`end`・`severity`・`code`・`source` を共通形式として扱います。
+- **DiagnosticManager** は言語に依存しない診断情報のスナップショットを管理し、更新ごとに `added`・`removed`・`updated`・`unchanged` の差分を提供します。
+- **Editor** は Parser / Analyzer の診断情報を統合して DiagnosticManager に渡します。Renderer は診断情報を表示する責務を持ち、診断の生成・管理は行いません。
+- 診断情報の位置は文書オフセットで表します。編集で位置が移動した同一診断は、差分上 `updated` として扱います。
+
 ## Project structure
 
 ```text
