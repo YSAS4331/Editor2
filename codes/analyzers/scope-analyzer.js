@@ -322,10 +322,15 @@ export class ScopeAnalyzer {
         const isFunction = property.kind === 'init' && !!(property.method ||
           value?.type === 'FunctionExpression' ||
           value?.type === 'ArrowFunctionExpression');
+        const returnsThis = isFunction && value?.body?.type === 'BlockStatement' &&
+          value.body.body?.some(statement =>
+            statement.type === 'ReturnStatement' && statement.argument?.type === 'ThisExpression'
+          );
         members.push(Object.freeze({
           name,
           kind: isFunction ? 'function' : 'property',
           object: objectShape(value),
+          returnsThis,
           className: value?.type === 'NewExpression' && value.callee?.type === 'Identifier'
             ? value.callee.name : null
         }));
