@@ -362,9 +362,13 @@ export class ScopeAnalyzer {
         if (member.type === 'PropertyDefinition') {
           (member.static ? statics : instanceFields).add(key);
         } else {
-          target.add(key);
+          // A class constructor initializes instances; it is not an instance member.
+          // Keep static members named "constructor" as ordinary static members.
+          const isConstructor = !member.static &&
+            member.type === 'MethodDefinition' && member.kind === 'constructor';
+          if (!isConstructor) target.add(key);
           // Keep method AST nodes so call-result inference can inspect return statements.
-          if (member.kind === 'method') {
+          if (member.kind === 'method' && !isConstructor) {
             functions.add(key);
             (member.static ? staticMethods : instanceMethods).push({ name: key, node: member });
           }
