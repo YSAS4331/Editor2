@@ -13,6 +13,77 @@ const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await','yield'
 export class JavaScriptParser extends Parser {
   static langMap = ['js','javascript','mjs','cjs'];
 
+  static parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context = {}) {
+    const previousBody = previousResult?.ast?.body;
+    if (typeof previousSource !== 'string' || !Array.isArray(previousTokens) ||
+        !Array.isArray(previousBody) || !previousBody.length ||
+        typeof source !== 'string' || source === previousSource) {
+      return this.parse(tokens, source, context);
+    }
+
+    let prefix = 0;
+    const shared = Math.min(source.length, previousSource.length);
+    while (prefix < shared && source.charCodeAt(prefix) === previousSource.charCodeAt(prefix)) prefix++;
+    let suffix = 0;
+    while (suffix < previousSource.length - prefix && suffix < source.length - prefix &&
+      source.charCodeAt(source.length - 1 - suffix) === previousSource.charCodeAt(previousSource.length - 1 - suffix)) suffix++;
+    const oldEnd = previousSource.length - suffix;
+    const newEnd = source.length - suffix;
+    const delta = source.length - previousSource.length;
+
+    // Reparse the smallest safe top-level statement region, with one
+    // neighboring statement on either side to preserve ASI/context edges.
+    let first = previousBody.findIndex(item => item.end >= prefix);
+    if (first < 0) first = previousBody.length - 1;
+    let last = first;
+    for (let index = first; index < previousBody.length; index++) {
+      if (previousBody[index].start <= oldEnd) last = index;
+      else break;
+    }
+    first = Math.max(0, first - 1);
+    last = Math.min(previousBody.length - 1, Math.max(last, first) + 1);
+
+    const regionStart = previousBody[first].start;
+    const oldRegionEnd = previousBody[last].end;
+    const regionEnd = oldRegionEnd >= oldEnd ? oldRegionEnd + delta : oldRegionEnd;
+    const newRegionEnd = Math.max(regionStart, Math.min(source.length, regionEnd));
+    const regionTokens = tokens.filter(token => token.start >= regionStart && token.end <= newRegionEnd);
+
+    const strictMode = context.strictMode ?? (
+      previousBody[0]?.start === 0 &&
+      previousSource.slice(0, previousBody[0].end).trimStart().startsWith('"use strict"')
+    );
+    const parsedRegion = this.parse(regionTokens, source, { ...context, strictMode });
+    const replacement = parsedRegion.ast?.body ?? [];
+
+    const shift = (value, amount) => {
+      if (Array.isArray(value)) return value.map(item => shift(item, amount));
+      if (!value || typeof value !== 'object') return value;
+      const result = {};
+      for (const [key, item] of Object.entries(value)) {
+        if ((key === 'start' || key === 'end') && typeof item === 'number') result[key] = item + amount;
+        else result[key] = shift(item, amount);
+      }
+      return Object.freeze(result);
+    };
+
+    const before = previousBody.slice(0, first);
+    const after = previousBody.slice(last + 1).map(item => delta ? shift(item, delta) : item);
+    const body = [...before, ...replacement, ...after];
+    const ast = this.createNode('Program', 0, source.length, {
+      sourceType: context.sourceType ?? previousResult.ast.sourceType ?? 'script',
+      body
+    });
+
+    const diagnostics = [];
+    for (const diagnostic of previousResult.diagnostics ?? []) {
+      if (diagnostic.end <= regionStart) diagnostics.push(diagnostic);
+      else if (diagnostic.start >= oldRegionEnd) diagnostics.push(delta ? shift(diagnostic, delta) : diagnostic);
+    }
+    diagnostics.push(...(parsedRegion.diagnostics ?? []));
+    return this.createResult(ast, diagnostics);
+  }
+
   static parse(tokens, source, context = {}) {
     const input = tokens.filter(t => t.type !== 'plain' && t.type !== 'comment');
     const diagnostics = [];
