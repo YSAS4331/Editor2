@@ -83,7 +83,7 @@ class Editor extends HTMLElement {
   #root;
   #core;
   #view;
-  #textarea;
+  #input;
   #completionPopup;
   #completionItems = [];
   #completionIndex = 0;
@@ -129,7 +129,7 @@ class Editor extends HTMLElement {
       core: this.#core,
       onRender: () => this.#render()
     });
-    this.#textarea = this.#view.textarea;
+    this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
     this.#completionPopup.setAttribute('role', 'listbox');
     this.#completionPopup.hidden = true;
@@ -315,9 +315,9 @@ class Editor extends HTMLElement {
   }
 
   async #updateCompletions(force = false) {
-    if (this.#composing || this.#textarea.readOnly || this.#textarea.disabled) return;
+    if (this.#composing || this.#input.readOnly || this.#input.disabled) return;
     const requestId = ++this.#completionRequestId;
-    const position = this.#textarea.selectionStart;
+    const position = this.#input.selectionStart;
     const result = await this.getCompletions({ position, force });
     if (requestId !== this.#completionRequestId || this.#composing) return;
     if (!result.shouldShow) {
@@ -349,13 +349,13 @@ class Editor extends HTMLElement {
       button.append(detail);
       this.#completionPopup.append(button);
     }
-    const text = this.#textarea.value.slice(0, position);
+    const text = this.#input.value.slice(0, position);
     const lines = text.split('\n');
-    const lineHeight = Number.parseFloat(getComputedStyle(this.#textarea).lineHeight) || 22;
-    const fontSize = Number.parseFloat(getComputedStyle(this.#textarea).fontSize) || 14;
+    const lineHeight = Number.parseFloat(getComputedStyle(this.#input.element).lineHeight) || 22;
+    const fontSize = Number.parseFloat(getComputedStyle(this.#input).fontSize) || 14;
     const charWidth = fontSize * 0.602;
-    this.#completionPopup.style.top = (9 + (lines.length - 1) * lineHeight - this.#textarea.scrollTop + lineHeight) + 'px';
-    this.#completionPopup.style.left = (12 + lines[lines.length - 1].length * charWidth - this.#textarea.scrollLeft) + 'px';
+    this.#completionPopup.style.top = (9 + (lines.length - 1) * lineHeight - this.#input.scrollTop + lineHeight) + 'px';
+    this.#completionPopup.style.left = (12 + lines[lines.length - 1].length * charWidth - this.#input.scrollLeft) + 'px';
     this.#completionPopup.hidden = false;
   }
 
@@ -371,13 +371,13 @@ class Editor extends HTMLElement {
     const insertText = item.kind === 'function' && !item.insertText.includes('(')
       ? item.insertText + '()'
       : item.insertText;
-    this.#textarea.setRangeText(insertText, this.#completionFrom, this.#completionTo, 'end');
+    this.#input.setRangeText(insertText, this.#completionFrom, this.#completionTo, 'end');
     this.#view.syncFromTextarea();
     this.#view.syncSelectionFromTextarea();
     this.#render();
     this.#emitInput('insertText');
     this.#hideCompletions();
-    this.#textarea.focus();
+    this.#input.focus();
     return true;
   }
 
@@ -407,27 +407,28 @@ class Editor extends HTMLElement {
   get tab() { return this.#tab; }
   set tab(value) { this.#setTab(value); }
 
-  get textarea() { return this.#textarea; }
+  get textarea() { return this.#input.element; }
+  get input() { return this.#input; }
 
-  get selectionStart() { return this.#textarea.selectionStart; }
-  get selectionEnd() { return this.#textarea.selectionEnd; }
+  get selectionStart() { return this.#input.selectionStart; }
+  get selectionEnd() { return this.#input.selectionEnd; }
 
-  focus(options) { this.#textarea.focus(options); }
+  focus(options) { this.#input.focus(options); }
   select() {
-    this.#textarea.select();
+    this.#input.select();
     this.#view.syncSelectionFromTextarea();
   }
 
   setSelectionRange(start, end, direction) {
-    this.#textarea.setSelectionRange(start, end, direction);
+    this.#input.setSelectionRange(start, end, direction);
     this.#view.syncSelectionFromTextarea();
   }
 
   insertText(text) {
     const input = String(text ?? '');
-    const start = this.#textarea.selectionStart;
-    const end = this.#textarea.selectionEnd;
-    this.#textarea.setRangeText(input, start, end, 'end');
+    const start = this.#input.selectionStart;
+    const end = this.#input.selectionEnd;
+    this.#input.setRangeText(input, start, end, 'end');
     this.#view.syncFromTextarea();
     this.#render();
     this.#emitInput('insertText');
@@ -442,7 +443,7 @@ class Editor extends HTMLElement {
     this.#lang = this.#normalizeLang(this.getAttribute('lang') || 'plain');
     this.#placeholder = this.getAttribute('placeholder') || '';
     this.#setTab(this.getAttribute('tab') || '2');
-    if (this.hasAttribute('value') && !this.#textarea.value) {
+    if (this.hasAttribute('value') && !this.#input.value) {
       this.#view.input.setValue(this.getAttribute('value') || '');
     }
     this.#view.setPlaceholder(this.#placeholder);
@@ -605,7 +606,7 @@ class Editor extends HTMLElement {
   }
 
   #renderHighlight() {
-    const source = this.#textarea.value;
+    const source = this.#input.value;
     const tokens = this.#getTokens(source);
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {});
@@ -616,11 +617,11 @@ class Editor extends HTMLElement {
   }
 
   #renderGutter() {
-    this.#view.renderGutter(this.#textarea.value);
+    this.#view.renderGutter(this.#input.value);
   }
 
   #renderStatus() {
-    this.#view.renderStatus(this.#textarea.value);
+    this.#view.renderStatus(this.#input.value);
   }
 
   #render() {
@@ -637,7 +638,7 @@ class Editor extends HTMLElement {
   #scheduleHighlight() {
     clearTimeout(this.#timer);
     if (this.#composing) return;
-    if (!this.#lexer || this.#textarea.value.length > this.#maxHighlightLength) {
+    if (!this.#lexer || this.#input.value.length > this.#maxHighlightLength) {
       this.#renderHighlight();
       this.#renderStatus();
       return;
@@ -659,22 +660,22 @@ class Editor extends HTMLElement {
   }
 
   #bindEvents() {
-    this.#textarea.addEventListener('input', event => {
-      debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length });
+    this.#input.addEventListener('input', event => {
+      debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
       this.#updateCompletions();
     });
 
-    this.#textarea.addEventListener('change', () => this.#render());
-    this.#textarea.addEventListener('click', () => {
+    this.#input.addEventListener('change', () => this.#render());
+    this.#input.addEventListener('click', () => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       this.#updateCompletions();
     });
-    this.#textarea.addEventListener('keyup', event => {
-      debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
+    this.#input.addEventListener('keyup', event => {
+      debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       // IME may end its composition event before the navigation key is released.
       // Consume that matching keyup before touching editor selection or completions.
       if (this.#imeNavigationKey) {
@@ -692,8 +693,8 @@ class Editor extends HTMLElement {
         this.#updateCompletions();
       }
     });
-    this.#textarea.addEventListener('select', () => {
-      debug.log('IME Trace', 'select', { composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
+    this.#input.addEventListener('select', () => {
+      debug.log('IME Trace', 'select', { composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       // Selection changes can be emitted by the IME while moving conversion candidates.
       // Do not let them refresh completions during or immediately after IME navigation.
       if (this.#composing || this.#imeNavigationKey) return;
@@ -702,26 +703,26 @@ class Editor extends HTMLElement {
       this.#updateCompletions();
     });
 
-    this.#textarea.addEventListener('compositionstart', () => {
+    this.#input.addEventListener('compositionstart', () => {
       this.#composing = true;
       // Invalidate pending async completion requests and hide the popup:
       // IME owns navigation keys until composition has fully ended.
       this.#completionRequestId++;
       this.#hideCompletions();
       this.#view.setComposing(true);
-      debug.log('IME Trace', 'compositionstart', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length });
+      debug.log('IME Trace', 'compositionstart', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
     });
-    this.#textarea.addEventListener('compositionend', () => {
+    this.#input.addEventListener('compositionend', () => {
       this.#composing = false;
       this.#view.syncFromTextarea();
       this.#view.setComposing(false);
-      debug.log('IME Trace', 'compositionend', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, length: this.#textarea.value.length, imeNavigationKey: this.#imeNavigationKey });
+      debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#imeNavigationKey });
       this.#scheduleHighlight();
       if (!this.#imeNavigationKey) this.#updateCompletions();
     });
 
-    this.#textarea.addEventListener('keydown', event => {
-      debug.log('IME Trace', 'keydown', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd });
+    this.#input.addEventListener('keydown', event => {
+      debug.log('IME Trace', 'keydown', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#composing, imeNavigationKey: this.#imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
       if (this.#composing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
         this.#imeNavigationKey = true;
       }
@@ -739,9 +740,9 @@ class Editor extends HTMLElement {
       if (!button) return;
 
       if (button.dataset.action === 'clear') {
-        if (this.#textarea.disabled || this.#textarea.readOnly) return;
+        if (this.#input.disabled || this.#input.readOnly) return;
         this.value = '';
-        this.#textarea.focus();
+        this.#input.focus();
         this.#emitInput('deleteContent');
       }
 
@@ -750,7 +751,7 @@ class Editor extends HTMLElement {
           await navigator.clipboard.writeText(this.value);
           this.#view.setStatusText('Copied to clipboard');
         } catch {
-          this.#textarea.select();
+          this.#input.select();
           this.#view.setStatusText('Select the text and copy it');
         }
       }
@@ -759,7 +760,7 @@ class Editor extends HTMLElement {
 
 
   #applyAutoClosing(event) {
-    const textarea = this.#textarea;
+    const textarea = this.#input;
     const pairs = this.#lexer?.editor?.pairs;
     const rules = pairs?.rules;
     if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
@@ -872,7 +873,7 @@ class Editor extends HTMLElement {
     const config = this.#lexer?.editor?.indent;
     if (!config || config.enabled === false) return false;
 
-    const textarea = this.#textarea;
+    const textarea = this.#input;
     const source = textarea.value;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
@@ -1003,7 +1004,7 @@ class Editor extends HTMLElement {
   #handleKeydown(event) {
     if (event.isComposing || this.#composing || event.key === 'Process') return;
 
-    if (!this.#textarea.readOnly && !this.#textarea.disabled && this.#applyAutoClosing(event)) return;
+    if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
     if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
       if (event.key === 'ArrowDown') {
@@ -1037,13 +1038,13 @@ class Editor extends HTMLElement {
     }
 
     if ((event.ctrlKey || event.metaKey) && !event.altKey &&
-        !this.#textarea.readOnly && !this.#textarea.disabled) {
+        !this.#input.readOnly && !this.#input.disabled) {
       const modifier = event.metaKey ? 'meta' : 'ctrl';
       const key = [modifier, event.shiftKey ? 'shift' : null, event.key.toLowerCase()]
         .filter(Boolean).join('+');
       const dispatched = this.#core.keybindings.dispatch(key, this.#core.commands, {
-        editor: this, core: this.#core, readOnly: this.#textarea.readOnly,
-        disabled: this.#textarea.disabled
+        editor: this, core: this.#core, readOnly: this.#input.readOnly,
+        disabled: this.#input.disabled
       });
       if (dispatched.handled) {
         event.preventDefault();
@@ -1051,12 +1052,12 @@ class Editor extends HTMLElement {
       }
     }
 
-    if (!this.#textarea.readOnly && !this.#textarea.disabled && this.#applyIndentation(event)) return;
+    if (!this.#input.readOnly && !this.#input.disabled && this.#applyIndentation(event)) return;
 
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
-    if (this.#textarea.readOnly || this.#textarea.disabled) return;
+    if (this.#input.readOnly || this.#input.disabled) return;
 
-    const textarea = this.#textarea;
+    const textarea = this.#input;
     const start = textarea.selectionStart;
     const end = textarea.selectionEnd;
     const value = textarea.value;
