@@ -85,8 +85,24 @@ export class JavaScriptParser extends Parser {
       return primary();
     };
     const checkBindingName = identifier => {
-      if (strictDepth && identifier && ['eval','arguments'].includes(identifier.name)) {
-        report(`「${identifier.name}」は strict mode で宣言できません。`,input.find(token=>token.start===identifier.start),'js-strict-binding');
+      if (!identifier) return;
+      const name=identifier.name;
+      const token=input.find(item=>item.start===identifier.start);
+      const alwaysReserved=['break','case','catch','class','const','continue','debugger','default','delete','do','else','export','extends','false','finally','for','function','if','import','in','instanceof','new','null','return','super','switch','this','throw','true','try','typeof','var','void','while','with','enum'];
+      if (alwaysReserved.includes(name)) {
+        report(`「${name}」は識別子として使用できません。`,token,'js-reserved-binding');
+      }
+      if (strictDepth && ['implements','interface','package','private','protected','public','static','yield','let'].includes(name)) {
+        report(`「${name}」は strict mode では識別子として使用できません。`,token,'js-strict-reserved-word');
+      }
+      if ((moduleMode || asyncDepth>0) && name==='await') {
+        report('await はこの位置で識別子として使用できません。',token,'js-await-reserved');
+      }
+      if ((strictDepth || generatorDepth>0) && name==='yield') {
+        report('yield はこの位置で識別子として使用できません。',token,'js-yield-reserved');
+      }
+      if (strictDepth && ['eval','arguments'].includes(name)) {
+        report(`「${name}」は strict mode で宣言できません。`,token,'js-strict-binding');
       }
     };
     const bindingIdentifier = () => {
@@ -532,6 +548,7 @@ export class JavaScriptParser extends Parser {
       if(t.value==='class')return classNode(false);
       if(t.value==='new' && val(1)==='.' && val(2)==='target') {
         const keyword=take(); take(); const property=take();
+        if (functionDepth===0) report('new.target は関数内でのみ使用できます。',keyword,'js-new-target-context');
         return node('MetaProperty',keyword.start,property.end,{
           meta:node('Identifier',keyword.start,keyword.end,{name:'new'}),
           property:node('Identifier',property.start,property.end,{name:'target'})
@@ -540,7 +557,6 @@ export class JavaScriptParser extends Parser {
       if(t.value==='import' && val(1)==='.' && ['meta','defer','source'].includes(val(2))) {
         const keyword=take(); take(); const property=take();
         if (property.value==='meta' && explicitScriptMode) report('import.meta はモジュール内でのみ使用できます。',keyword,'js-import-meta-context');
-        if (property.value==='target' && functionDepth===0) report('new.target は関数内でのみ使用できます。',keyword,'js-new-target-context');
         const meta=node('MetaProperty',keyword.start,property.end,{
           meta:node('Identifier',keyword.start,keyword.end,{name:'import'}),
           property:node('Identifier',property.start,property.end,{name:property.value})
