@@ -120,11 +120,12 @@ export class JavaScriptParser extends Parser {
     const functionNode = (declaration=true, async=false) => {
       const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
       let name=null; if(val()!=='(')name=id(); else if(declaration)report('関数宣言には名前が必要です。');
-      if (async) asyncDepth++;
-      if (generator) generatorDepth++;
+      const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+      asyncDepth=async?outerAsyncDepth+1:0;
+      generatorDepth=generator?outerGeneratorDepth+1:0;
       const params=parameters(), body=block();
-      if (async) asyncDepth--;
-      if (generator) generatorDepth--;
+      asyncDepth=outerAsyncDepth;
+      generatorDepth=outerGeneratorDepth;
       return node(declaration?'FunctionDeclaration':'FunctionExpression',s,body.end,{id:name,params,body,async,generator});
     };
     const variable = (withSemi=true, allowIn=true) => {
@@ -140,6 +141,9 @@ export class JavaScriptParser extends Parser {
     };
     const usingDeclaration = (withSemi=true, allowIn=true, awaitFlag=false, declarationStart=null, forHead=false) => {
       const kw=expect('using');
+      if (awaitFlag && !asyncDepth && !moduleMode) {
+        report('await using はモジュールまたは async 関数内でのみ使用できます。',kw,'js-await-using-context');
+      }
       const declarations=[];
       const bindingStart=start(cur());
       const bindingId=binding();
@@ -179,6 +183,7 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='with') {
         const keyword=take();
+        if (moduleMode) report('with 文は strict mode では使用できません。',keyword,'js-with-strict');
         expect('(');
         const object=expression();
         expect(')');
@@ -246,7 +251,9 @@ export class JavaScriptParser extends Parser {
         return node('WhileStatement',s,body.end,{test,body});
       }
       if(val()==='for') {
-        const s=take().start;const awaitFlag=!!eat('await');expect('(');let init=null;
+        const s=take().start;const awaitFlag=!!eat('await');
+        if (awaitFlag && !asyncDepth && !moduleMode) report('for await はモジュールまたは async 関数内でのみ使用できます。',previous,'js-for-await-context');
+        expect('(');let init=null;
         if(val()!==';') {
           const declarationAwait=val()==='await' && val(1)==='using';
           if (declarationAwait) {
@@ -300,7 +307,10 @@ export class JavaScriptParser extends Parser {
         let isStatic=false, kind='method', async=false, generator=false;
         if(val()==='static' && val(1)==='{') {
           const staticToken=take();
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+          asyncDepth=0; generatorDepth=0;
           const staticBody=block();
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
           body.push(node('StaticBlock',staticToken.start,staticBody.end,{body:staticBody.body}));
           continue;
         }
@@ -310,7 +320,11 @@ export class JavaScriptParser extends Parser {
         if(isAccessorPrefix()) kind=take().value;
         const key=classKey();
         if(val()==='(') {
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+          asyncDepth=async?outerAsyncDepth+1:0;
+          generatorDepth=generator?outerGeneratorDepth+1:0;
           const params=parameters(), methodBody=block();
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
           body.push(node('MethodDefinition',m,methodBody.end,{key,params,body:methodBody,static:isStatic,kind,async,generator}));
         } else {
           let value=null;
@@ -326,6 +340,7 @@ export class JavaScriptParser extends Parser {
     };
     const importNode = () => {
       const s=take().start,specifiers=[];
+      if (!moduleMode) report('import の宣言はモジュール内でのみ使用できます。',previous,'js-import-context');
       let sourceNode=null, phase='evaluation';
       if ((val()==='defer' && val(1)==='*') ||
           (val()==='source' && isId(cur(1)) && val(2)==='from')) {
@@ -440,6 +455,7 @@ export class JavaScriptParser extends Parser {
       }
       if(t.value==='import' && val(1)==='.' && ['meta','defer','source'].includes(val(2))) {
         const keyword=take(); take(); const property=take();
+        if (property.value==='meta' && !moduleMode) report('import.meta はモジュール内でのみ使用できます。',keyword,'js-import-meta-context');
         const meta=node('MetaProperty',keyword.start,property.end,{
           meta:node('Identifier',keyword.start,keyword.end,{name:'import'}),
           property:node('Identifier',property.start,property.end,{name:property.value})
@@ -546,8 +562,12 @@ export class JavaScriptParser extends Parser {
             let valueNode=key, shorthand=true, method=false;
             if(eat(':')) { valueNode=assignment(); shorthand=false; }
             else if(val()==='(') {
+              const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth;
+              asyncDepth=async?outerAsyncDepth+1:0;
+              generatorDepth=generator?outerGeneratorDepth+1:0;
               const params=parameters();
               const methodBody=block();
+              asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth;
               valueNode=node('FunctionExpression',key.start,methodBody.end,{id:null,params,body:methodBody,async,generator,expression:false});
               shorthand=false; method=true;
             } else if(async || generator || kind!=='init') report('メソッド定義が必要です。',cur());
