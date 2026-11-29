@@ -46,8 +46,9 @@ export class Renderer {
   }
 
   clear() {
+    // Renderers may only clear nodes they own. The host also contains the
+    // input bridge and editor overlays, so replacing all children is unsafe.
     this.#assertActive();
-    this.#host.replaceChildren();
     return this;
   }
 
