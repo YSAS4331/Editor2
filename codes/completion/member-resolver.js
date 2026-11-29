@@ -66,13 +66,27 @@ export class MemberResolver {
     const classValue = name => {
       const info = classInfo(name);
       if (!info) return null;
-      return {
-        kind: 'class-instance',
-        members: [
-          ...(info.instance ?? []).map(name => ({ name, kind: (info.instanceFunctions ?? []).includes(name) ? 'function' : 'property' })),
-          ...(info.instanceFields ?? []).map(name => ({ name, kind: 'property' }))
-        ]
-      };
+      const members = new Map();
+      const visitedClasses = new Set();
+      let current = info;
+      while (current && !visitedClasses.has(current.name)) {
+        visitedClasses.add(current.name);
+        const methods = new Map((current.instanceMethods ?? []).map(method => [method.name, method.node]));
+        for (const memberName of current.instance ?? []) {
+          if (!members.has(memberName)) {
+            members.set(memberName, {
+              name: memberName,
+              kind: (current.instanceFunctions ?? []).includes(memberName) ? 'function' : 'property',
+              functionNode: methods.get(memberName) ?? null
+            });
+          }
+        }
+        for (const fieldName of current.instanceFields ?? []) {
+          if (!members.has(fieldName)) members.set(fieldName, { name: fieldName, kind: 'property' });
+        }
+        current = current.superClass ? classInfo(current.superClass) : null;
+      }
+      return { kind: 'class-instance', className: name, members: [...members.values()] };
     };
     const merge = values => {
       const shapes = values.filter(value => value?.kind === 'object' || value?.kind === 'class-instance');
