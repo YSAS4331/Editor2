@@ -506,7 +506,7 @@ export class JavaScriptParser extends Parser {
       const classKey = () => {
         // The lexer emits a private name (for example, #run) as one
         // identifier token, so consume that token directly.
-        if(cur()?.type === 'identifier' && cur().value.startsWith('#')) {
+        if(cur()?.value.startsWith('#')) {
           const privateToken=take();
           return node('PrivateIdentifier',privateToken.start,privateToken.end,{
             name:privateToken.value.slice(1)
