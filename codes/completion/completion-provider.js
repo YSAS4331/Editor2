@@ -3,8 +3,10 @@
  * Lexers can describe grammar-aware completion rules without coupling
  * the editor UI to a particular programming language.
  */
+import { MemberResolver } from './member-resolver.js';
+
 export class CompletionProvider {
-  static complete({ lexer = null, symbols = [], memberIndex = null, source = '', position = source.length, limit = 30, force = false } = {}) {
+  static complete({ lexer = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
     const before = source.slice(0, position);
     const match = before.match(/[$_\p{ID_Continue}]+$/u);
     const prefix = match?.[0] ?? '';
@@ -63,15 +65,6 @@ export class CompletionProvider {
     const dot = hasMemberPrefix ? significant.at(-2) :
       isMemberSeparator(lastSignificant) ? lastSignificant : null;
     if (dot) {
-      // Read the complete dotted receiver (a.b.c), not just its final token.
-      const path = [];
-      let cursor = significant.length - (hasMemberPrefix ? 3 : 2);
-      while (cursor >= 0 && memberTokenTypes.has(significant[cursor]?.type)) {
-        path.unshift(significant[cursor].value);
-        if (cursor < 2 || significant[cursor - 1]?.value !== '.') break;
-        cursor -= 2;
-      }
-      const baseName = path.shift();
       const memberNames = [];
       const functionMembers = new Set();
       const classInfo = name => memberIndex?.classes?.find(item => item.name === name) ?? null;
@@ -89,23 +82,7 @@ export class CompletionProvider {
           current = classInfo(current.superClass);
         }
       };
-      const resolveShape = (name, segments = []) => {
-        let shape = memberIndex?.objects?.[name] ?? null;
-        let className = memberIndex?.instances?.[name] ?? null;
-        for (const segment of segments) {
-          if (shape) {
-            const item = shape.find(member => member.name === segment);
-            shape = item?.object ?? null;
-            className = item?.className ?? null;
-          } else if (className) {
-            const info = classInfo(className);
-            // Class members may themselves be initialized to object literals only
-            // when represented by a known field; no speculative shape is inferred.
-            className = null;
-          } else return null;
-        }
-        return { shape, className };
-      };
+
       if (baseName === 'this' || baseName === 'super') {
         if (completionContext.insideClass && completionContext.insideFunction) {
           const stack = [];
@@ -121,37 +98,24 @@ export class CompletionProvider {
           }
           const className = [...stack].reverse().find(Boolean);
           const currentClass = classInfo(className);
-          if (baseName === 'this') {
-            addClassMembers(currentClass, 'instance');
-          } else {
-            // super resolves against the superclass prototype, not instance fields.
-            addClassMembers(classInfo(currentClass?.superClass), 'instance', true, false);
-          }
+          if (baseName === 'this') addClassMembers(currentClass, 'instance');
+          else addClassMembers(classInfo(currentClass?.superClass), 'instance', true, false);
         }
       } else {
-        // Support the common fluent pattern where an object method returns this:
-        // builder.step1(). -> resolve back to builder's known object shape.
-        const fluentMatch = before.match(/([$\p{ID_Start}][$\p{ID_Continue}]*)\.([$\p{ID_Start}][$\p{ID_Continue}]*)\(\)\.[_$\p{ID_Continue}]*$/u);
-        const fluentShape = fluentMatch
-          ? memberIndex?.objects?.[fluentMatch[1]]?.find(member =>
-              member.name === fluentMatch[2] && member.returnsThis
-            ) ? memberIndex.objects[fluentMatch[1]] : null
+        const receiver = MemberResolver.findReceiver(ast, dot.start);
+        const resolved = receiver
+          ? MemberResolver.resolve(ast, receiver, { memberIndex })
           : null;
-        const resolved = fluentShape
-          ? { shape: fluentShape, className: null }
-          : baseName ? resolveShape(baseName, path) : null;
-        if (resolved?.shape) {
-          for (const member of resolved.shape) {
+        if (resolved?.kind === 'object' || resolved?.kind === 'class-instance') {
+          for (const member of resolved.members ?? []) {
             memberNames.push(member.name);
             if (member.kind === 'function') functionMembers.add(member.name);
           }
-        } else if (resolved?.className) {
-          addClassMembers(classInfo(resolved.className), 'instance');
-        } else if (!path.length) {
-          const info = classInfo(baseName);
-          if (info) addClassMembers(info, 'static');
+        } else if (resolved?.kind === 'class') {
+          addClassMembers(classInfo(resolved.name), 'static');
         }
       }
+
       for (const name of [...new Set(memberNames)]) {
         candidates.push({
           label: name, insertText: name,
