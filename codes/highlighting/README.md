@@ -15,6 +15,7 @@ The AST highlighter does not rewrite the source or mutate the original token arr
 - `async` method and function prefixes
 - `extends` in class declarations and expressions
 - `of` in `for...of`
+- `using` in resource declarations
 - `as` and `from` in supported import/export syntax
 - `yield` expressions
 - method names that should use function styling
