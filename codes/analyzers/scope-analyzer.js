@@ -395,9 +395,30 @@ export class ScopeAnalyzer {
         activeFragment = previousFragment;
       }
     };
+    const hasNestedFragment = node => {
+      const stack = [];
+      for (const [childKey, value] of Object.entries(node ?? {})) {
+        if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+        if (Array.isArray(value)) stack.push(...value);
+        else if (value && typeof value === 'object') stack.push(value);
+      }
+      while (stack.length) {
+        const child = stack.pop();
+        if (!child || typeof child !== 'object' || typeof child.type !== 'string') continue;
+        if (isFragmentNode(child)) return true;
+        for (const [childKey, value] of Object.entries(child)) {
+          if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+          if (Array.isArray(value)) stack.push(...value);
+          else if (value && typeof value === 'object') stack.push(value);
+        }
+      }
+      return false;
+    };
     const visit = (node, scope, parent = null, key = '') => {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
-      if (isFragmentNode(node)) {
+      // Container statements must be traversed to reach their nested cached
+      // fragments. Cache only leaf fragments to avoid skipping child replay.
+      if (isFragmentNode(node) && !hasNestedFragment(node)) {
         visitFragment(node, scope, parent, key);
         return;
       }
