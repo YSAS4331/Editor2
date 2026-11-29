@@ -388,7 +388,6 @@ export class JavaScriptLexer extends Lexer {
 
   static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
-  static styles = Object.freeze({
     contextualKeyword: 'var(--one-keyword)',
     string: 'var(--one-string)',
     template: 'var(--one-string)',
