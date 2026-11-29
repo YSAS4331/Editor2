@@ -113,6 +113,9 @@ export class DOMRenderer extends Renderer {
 
   clear() {
     if (this.#element) this.#element.replaceChildren();
+    this.#spans = [];
+    this.#tokens = [];
+    this.#trailing = null;
     return this;
   }
 
