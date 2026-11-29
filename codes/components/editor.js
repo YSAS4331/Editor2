@@ -101,6 +101,9 @@ class Editor extends HTMLElement {
   #parseCache = null;
   #parseSourceText = null;
   #parseTokens = null;
+  #analysisCache = null;
+  #analysisParsed = null;
+  #analysisSourceText = null;
   #timer = 0;
   #loadId = 0;
   #connected = false;
@@ -204,14 +207,22 @@ class Editor extends HTMLElement {
   async analyze() {
     const parsed = await this.parse();
     if (!parsed?.ast) return null;
-    const analysis = ScopeAnalyzer.analyze(parsed.ast, this.value);
-    return Object.freeze({
+    const source = this.value;
+    if (this.#analysisParsed === parsed && this.#analysisSourceText === source &&
+        this.#analysisCache) return this.#analysisCache;
+
+    const analysis = ScopeAnalyzer.analyze(parsed.ast, source);
+    const result = Object.freeze({
       ...parsed,
       symbols: analysis.symbols,
       scopes: analysis.scopes,
       diagnostics: Object.freeze([...(parsed.diagnostics ?? []), ...analysis.diagnostics]),
       analysis
     });
+    this.#analysisParsed = parsed;
+    this.#analysisSourceText = source;
+    this.#analysisCache = result;
+    return result;
   }
 
   async getSymbols() {
@@ -443,6 +454,9 @@ class Editor extends HTMLElement {
     this.#parseCache = null;
     this.#parseSourceText = null;
     this.#parseTokens = null;
+    this.#analysisCache = null;
+    this.#analysisParsed = null;
+    this.#analysisSourceText = null;
 
     try {
       await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
