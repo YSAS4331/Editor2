@@ -635,7 +635,8 @@ export class ScopeAnalyzer {
             (member.static ? staticMethods : instanceMethods).push({ name: key, node: member });
           }
         }
-        if (!member.static && member.body) collectThisMembers(member.body, instanceFields, instanceFunctions);
+        const methodBody = member.value?.body ?? member.body;
+        if (!member.static && methodBody) collectThisMembers(methodBody, instanceFields, instanceFunctions);
       }
       return {
         name, superClass: node.superClass?.name ?? null,
