@@ -225,7 +225,6 @@ export class EditorView {
   #language;
   #actions;
   #unsubscribe = null;
-  #syncing = false;
   #lineCount = 0;
   #activeLine = 0;
   #onRender;
@@ -391,7 +390,7 @@ export class EditorView {
   }
 
   #handleCoreChange() {
-    if (this.#syncing) return;
+    if (this.#input.syncing) return;
     debug.log('EditorView', 'core-change');
     this.syncToTextarea();
     this.#onRender();
