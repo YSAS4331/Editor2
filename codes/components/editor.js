@@ -184,7 +184,7 @@ class Editor extends HTMLElement {
     if (this.#core.document.getText() !== next) {
       this.#core.document.replace([0, this.#core.document.length], next);
     }
-    this.#textarea.value = next;
+    this.#view.input.setValue(next);
     this.#render();
   }
 
@@ -443,7 +443,7 @@ class Editor extends HTMLElement {
     this.#placeholder = this.getAttribute('placeholder') || '';
     this.#setTab(this.getAttribute('tab') || '2');
     if (this.hasAttribute('value') && !this.#textarea.value) {
-      this.#textarea.value = this.getAttribute('value') || '';
+      this.#view.input.setValue(this.getAttribute('value') || '');
     }
     this.#view.setPlaceholder(this.#placeholder);
     this.#view.setRenderer(this.getAttribute('renderer') || 'dom');
