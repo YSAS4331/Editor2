@@ -4,7 +4,7 @@
  * Owns the editor surface, visual rendering, and synchronization between
  * the DOM input control and the language-independent EditorCore.
  */
-import { Selection } from '../core/selection.js';
+import { TextAreaInput } from '../input/textarea-input.js';
 import { debug } from '../debug.js';
 import { rendererRegistry } from '../renderers/index.js';
 
@@ -104,6 +104,11 @@ const STYLE = `
     }
     .gutter-line.active { color: var(--one-fg); }
     .surface {
+      --editor-padding-top: 9px;
+      --editor-padding-left: 12px;
+      --editor-tab-size: 2;
+      font: inherit;
+      line-height: inherit;
       position: relative;
       flex: 1;
       min-width: 0;
@@ -209,6 +214,7 @@ export class EditorView {
   #root;
   #core;
   #textarea;
+  #input;
   #surface;
   #renderer;
   #rendererId = null;
@@ -238,6 +244,7 @@ export class EditorView {
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
+    this.#input = new TextAreaInput({ element: this.#textarea, core: this.#core });
     this.#surface = root.querySelector('.surface');
     this.#gutter = root.querySelector('.gutter');
     this.#status = root.querySelector('.status');
@@ -255,6 +262,7 @@ export class EditorView {
 
   get core() { return this.#core; }
   get textarea() { return this.#textarea; }
+  get input() { return this.#input; }
   get actions() { return this.#actions; }
   get rendererId() { return this.#rendererId; }
 
@@ -281,67 +289,15 @@ export class EditorView {
   }
 
   syncFromTextarea() {
-    if (this.#syncing) return false;
-    debug.log('EditorView', 'sync-from-textarea', { length: this.#textarea.value.length });
-    const value = this.#textarea.value;
-    const document = this.#core.document;
-    const previous = document.getText();
-
-    if (previous !== value) {
-      let start = 0;
-      const limit = Math.min(previous.length, value.length);
-      while (start < limit &&
-          previous.charCodeAt(start) === value.charCodeAt(start)) start++;
-
-      let previousEnd = previous.length;
-      let nextEnd = value.length;
-      while (previousEnd > start && nextEnd > start &&
-          previous.charCodeAt(previousEnd - 1) === value.charCodeAt(nextEnd - 1)) {
-        previousEnd--;
-        nextEnd--;
-      }
-
-      this.#syncing = true;
-      try {
-        document.replace([start, previousEnd], value.slice(start, nextEnd));
-      } finally {
-        this.#syncing = false;
-      }
-    }
-    this.syncSelectionFromTextarea();
-    return true;
+    return this.#input.syncFromInput();
   }
 
   syncSelectionFromTextarea() {
-    const document = this.#core.document;
-    debug.log('IME Trace', 'core:syncSelectionFromTextarea', { start: this.#textarea.selectionStart, end: this.#textarea.selectionEnd, valueLength: this.#textarea.value.length });
-    const start = this.#textarea.selectionStart;
-    const end = this.#textarea.selectionEnd;
-    const backward = this.#textarea.selectionDirection === 'backward';
-    const anchor = document.getPositionAt(backward ? end : start);
-    const active = document.getPositionAt(backward ? start : end);
-
-    // This selection already came from the textarea. Prevent the Core change
-    // event from echoing it back through setSelectionRange(), which interrupts IME.
-    this.#syncing = true;
-    try {
-      this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
-    } finally {
-      this.#syncing = false;
-    }
+    return this.#input.syncSelectionFromInput();
   }
 
   syncToTextarea() {
-    const value = this.#core.document.getText();
-    const selection = this.#core.selections.primary;
-    debug.log('IME Trace', 'core:syncToTextarea', { beforeStart: this.#textarea.selectionStart, beforeEnd: this.#textarea.selectionEnd, coreAnchor: selection.anchor, coreActive: selection.active, valueChanged: this.#textarea.value !== value });
-    if (this.#textarea.value !== value) this.#textarea.value = value;
-    const start = this.#core.document.getOffsetAt(selection.anchor);
-    const end = this.#core.document.getOffsetAt(selection.active);
-    this.#textarea.setSelectionRange(
-      start, end, selection.isReversed ? 'backward' : 'forward'
-    );
-    return this;
+    return this.#input.syncToInput();
   }
 
   setLanguage(value) { this.#language.textContent = String(value ?? ''); }
@@ -350,7 +306,10 @@ export class EditorView {
     this.#surface.classList.toggle('composing', Boolean(value));
     return this;
   }
-  setTabSize(value) { this.#textarea.style.setProperty('tab-size', String(value)); }
+  setTabSize(value) {
+    this.#textarea.style.setProperty('tab-size', String(value));
+    this.#surface.style.setProperty('--editor-tab-size', String(value));
+  }
 
   setReadOnly(readOnly, disabled) {
     this.#textarea.readOnly = Boolean(readOnly);
