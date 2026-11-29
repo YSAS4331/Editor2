@@ -9,15 +9,24 @@ export function applyAstHighlights(tokens, ast) {
 
   const contextual = new Set();
   const semanticTypes = new Map();
+  const findIdentifier = (word, start, end) => {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+    let low = 0;
+    let high = tokens.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (tokens[middle].start < start) low = middle + 1;
+      else high = middle;
+    }
+    for (let index = low; index < tokens.length && tokens[index].start < end; index++) {
+      const token = tokens[index];
+      if (token.type === 'identifier' && token.value === word &&
+          token.end <= end && !contextual.has(token.start)) return token;
+    }
+    return null;
+  };
   const markBetween = (word, start, end) => {
-    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
-    const token = tokens.find(item =>
-      item.type === 'identifier' &&
-      item.value === word &&
-      item.start >= start &&
-      item.end <= end &&
-      !contextual.has(item.start)
-    );
+    const token = findIdentifier(word, start, end);
     if (token) contextual.add(token.start);
   };
 
