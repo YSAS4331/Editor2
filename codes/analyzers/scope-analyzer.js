@@ -113,6 +113,11 @@ export class ScopeAnalyzer {
         case 'ImportAttribute':
           visit(node.value, scope, node, 'value');
           return;
+        case 'ExportSpecifier':
+          visit(node.local, scope, node, 'local');
+          return;
+        case 'ExportNamespaceSpecifier':
+          return;
         case 'VariableDeclaration':
           node.declarations?.forEach(declarator => {
             const declarationScope = node.kind === 'var' ? getVarScope(scope) : scope;
