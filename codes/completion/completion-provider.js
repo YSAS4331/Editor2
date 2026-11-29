@@ -131,6 +131,9 @@ export class CompletionProvider {
     let contextMatched = false;
     let showWithoutPrefix = false;
     for (const rule of lexer?.completionRules ?? []) {
+      // Member access is a distinct syntactic context. Only meta-property
+      // rules may contribute keyword-like candidates after a dot.
+      if (dot && !['import-meta-property', 'new-target-property'].includes(rule.id)) continue;
       if (classDirectBody && !['class-constructor', 'class-static'].includes(rule.id)) continue;
       if (typeof rule.match !== 'function' || !rule.match(context)) continue;
       contextMatched = true;
