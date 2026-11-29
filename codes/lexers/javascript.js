@@ -92,8 +92,11 @@ function getJavaScriptCompletionContext(significant) {
   });
 }
 
-function regexMayStart(previous) {
+function regexMayStart(previous, previousBefore) {
   if (!previous) return true;
+  // A keyword after a member-access operator is a property name, not a
+  // regex-prefix keyword (for example: obj.delete / 2 or obj?.in / 2).
+  if (previousBefore?.value === '.' || previousBefore?.value === '?.') return false;
   if (['identifier','property','function','className','constant','number','string','template','regex','boolean','null'].includes(previous.type)) return false;
   if (['this','super'].includes(previous.value)) return false;
   if (REGEX_PREFIX_KEYWORDS.has(previous.value)) return true;
@@ -409,7 +412,9 @@ export class JavaScriptLexer extends Lexer {
         const regionTokens = this.tokenize(regionSource, {
           ...context,
           initialPrevious: previousSignificant,
-          prefixTokens: previousSignificant ? [previousSignificant] : []
+          prefixTokens: previousSignificant ? [
+            ...prefixTokens.filter(token => token.type !== 'plain' && token.type !== 'comment').slice(-2)
+          ] : []
         }).map(token => Object.freeze({
           ...token,
           start: token.start + restartOffset,
@@ -497,11 +502,18 @@ export class JavaScriptLexer extends Lexer {
 
     const tokens = [];
     let previous = context.initialPrevious ?? null;
+    const prefixSignificant = (context.prefixTokens ?? [])
+      .filter(token => token.type !== 'plain' && token.type !== 'comment');
+    let previousBefore = context.initialPreviousBefore ??
+      (prefixSignificant.length > 1 ? prefixSignificant.at(-2) : null);
     const push = (type, start, end) => {
       if (end <= start) return null;
       const token = this.createToken(source, type, start, end);
       tokens.push(token);
-      if (type !== 'plain' && type !== 'comment') previous = token;
+      if (type !== 'plain' && type !== 'comment') {
+        previousBefore = previous;
+        previous = token;
+      }
       return token;
     };
 
@@ -687,7 +699,7 @@ export class JavaScriptLexer extends Lexer {
           continue;
         }
 
-        if (c === '/' && regexMayStart(previous)) {
+        if (c === '/' && regexMayStart(previous, previousBefore)) {
           const end = scanRegex(i);
           if (end !== null) {
             i = end;
