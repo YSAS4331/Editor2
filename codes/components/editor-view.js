@@ -169,6 +169,16 @@ const STYLE = `
       -webkit-text-fill-color: transparent;
       background: transparent;
     }
+    .surface.canvas-renderer.composing textarea {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+      caret-color: var(--one-fg);
+    }
+    .surface.canvas-renderer.composing textarea::selection {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+      background: rgba(75,145,220,.28);
+    }
     textarea {
       z-index: 1;
       resize: none;
@@ -279,7 +289,7 @@ export class EditorView {
   get rendererId() { return this.#rendererId; }
 
   setRenderer(id = 'canvas') {
-    const key = String(id || 'dom').trim().toLowerCase();
+    const key = String(id || 'canvas').trim().toLowerCase();
     const RendererClass = rendererRegistry.get(key);
     if (!RendererClass) throw new Error(`Unknown renderer: ${key}`);
     if (this.#rendererId === key && this.#renderer) return this;
