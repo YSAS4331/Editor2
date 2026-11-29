@@ -202,6 +202,7 @@ class Editor extends HTMLElement {
   }
 
   async parse() {
+    const parseStartedAt = performance.now();
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
     await Editor.loadParsers();
     const Parser = Editor.parsers.get(this.#lang);
@@ -209,6 +210,10 @@ class Editor extends HTMLElement {
     const source = this.value;
     const tokens = this.#tokenizeSource(source);
     const result = this.#getParsedSource(tokens, source);
+    this.#recordPerformance('parsePipeline', performance.now() - parseStartedAt, {
+      sourceLength: source.length, tokenCount: tokens.length,
+      diagnosticCount: result?.diagnostics?.length ?? 0
+    });
     debug.log('Editor', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
     return result;
   }
@@ -218,7 +223,10 @@ class Editor extends HTMLElement {
     if (!parsed?.ast) return null;
     const source = this.value;
     if (this.#analysisParsed === parsed && this.#analysisSourceText === source &&
-        this.#analysisCache) return this.#analysisCache;
+        this.#analysisCache) {
+      this.#recordPerformance('scopeAnalyzer', 0, { cacheHit: true });
+      return this.#analysisCache;
+    }
 
     const analysisStartedAt = performance.now();
     const analysis = ScopeAnalyzer.analyze(parsed.ast, source);
@@ -533,7 +541,7 @@ class Editor extends HTMLElement {
       }
 
       this.#recordPerformance('lexer', lexerDuration, {
-        cacheHit: false, mode: incremental ? 'incremental' : 'full',
+        cacheHit: false, mode: incremental ? 'incremental-api' : 'full',
         sourceLength: source.length, tokenCount: tokens.length
       });
       this.#tokenCache = tokens;
