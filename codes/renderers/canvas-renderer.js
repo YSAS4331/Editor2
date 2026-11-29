@@ -68,6 +68,9 @@ export class CanvasRenderer extends Renderer {
     const previous = this.#selection;
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
+    // The selection highlight is painted on the canvas, so it must be
+    // redrawn whenever the native textarea selection changes.
+    this.#draw();
     this.#drawCursor();
     if (previous.cursor !== this.#selection.cursor ||
         previous.focused !== this.#selection.focused ||
