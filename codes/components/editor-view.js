@@ -158,6 +158,7 @@ const STYLE = `
       color: var(--one-fg);
       -webkit-text-fill-color: var(--one-fg);
     }
+    .surface.canvas-renderer.plain .highlight-canvas { display: block; }
     .surface.canvas-renderer textarea {
       color: transparent;
       -webkit-text-fill-color: transparent;
@@ -239,7 +240,7 @@ export class EditorView {
   #activeLine = 0;
   #onRender;
 
-  constructor({ root, core, renderer = 'dom', onRender = () => {} } = {}) {
+  constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
@@ -277,7 +278,7 @@ export class EditorView {
   get actions() { return this.#actions; }
   get rendererId() { return this.#rendererId; }
 
-  setRenderer(id = 'dom') {
+  setRenderer(id = 'canvas') {
     const key = String(id || 'dom').trim().toLowerCase();
     const RendererClass = rendererRegistry.get(key);
     if (!RendererClass) throw new Error(`Unknown renderer: ${key}`);
