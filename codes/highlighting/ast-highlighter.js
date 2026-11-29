@@ -8,6 +8,18 @@ export function applyAstHighlights(tokens, ast) {
   if (!Array.isArray(tokens) || !ast) return tokens;
 
   const contextual = new Set();
+  const markBetween = (word, start, end) => {
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return;
+    const token = tokens.find(item =>
+      item.type === 'identifier' &&
+      item.value === word &&
+      item.start >= start &&
+      item.end <= end &&
+      !contextual.has(item.start)
+    );
+    if (token) contextual.add(token.start);
+  };
+
   const visit = value => {
     if (!value || typeof value !== 'object') return;
     if (Array.isArray(value)) {
@@ -15,25 +27,55 @@ export function applyAstHighlights(tokens, ast) {
       return;
     }
 
-    const isMember = value.type === 'MethodDefinition' || value.type === 'Property';
-    const keyStart = value.key?.start;
-    if (isMember && Number.isFinite(value.start) && Number.isFinite(keyStart)) {
-      const prefixTokens = tokens.filter(token =>
-        token.type === 'identifier' &&
-        token.start >= value.start &&
-        token.end <= keyStart
-      );
-      const expected = [];
-      if (value.type === 'MethodDefinition' && value.static) expected.push('static');
-      if (value.kind === 'get' || value.kind === 'set') expected.push(value.kind);
-
-      const fn = value.type === 'Property' ? value.value : value;
-      if (fn?.async) expected.push('async');
-
-      for (const word of expected) {
-        const token = prefixTokens.find(item => item.value === word && !contextual.has(item.start));
-        if (token) contextual.add(token.start);
+    if ((value.type === 'MethodDefinition' || value.type === 'Property') &&
+        Number.isFinite(value.start) && Number.isFinite(value.key?.start)) {
+      const prefixStart = value.start;
+      const prefixEnd = value.key.start;
+      if (value.type === 'MethodDefinition' && value.static) {
+        markBetween('static', prefixStart, prefixEnd);
       }
+      if (value.kind === 'get' || value.kind === 'set') {
+        markBetween(value.kind, prefixStart, prefixEnd);
+      }
+      const fn = value.type === 'Property' ? value.value : value;
+      if (fn?.async) markBetween('async', prefixStart, prefixEnd);
+    }
+
+    if ((value.type === 'ClassDeclaration' || value.type === 'ClassExpression') &&
+        value.superClass) {
+      markBetween('extends', value.id?.end ?? value.start, value.superClass.start);
+    }
+
+    if (value.type === 'ForOfStatement' && value.left && value.right) {
+      markBetween('of', value.left.end, value.right.start);
+    }
+
+    if (value.type === 'ImportDeclaration' && value.source) {
+      const lastSpecifier = value.specifiers?.at(-1);
+      markBetween('from', lastSpecifier?.end ?? value.start, value.source.start);
+    }
+    if (value.type === 'ImportSpecifier' && value.imported && value.local) {
+      markBetween('as', value.imported.end, value.local.start);
+    }
+    if (value.type === 'ImportNamespaceSpecifier' && value.local) {
+      markBetween('as', value.start, value.local.start);
+    }
+    if (value.type === 'ExportSpecifier' && value.local && value.exported) {
+      markBetween('as', value.local.end, value.exported.start);
+    }
+
+    if (value.type === 'YieldExpression') {
+      markBetween('yield', value.start, value.argument?.start ?? value.end);
+    }
+    if (value.type === 'AwaitExpression') {
+      // Await is currently lexed as a reserved keyword; this range is kept
+      // here so the semantic highlighter can own it if the Lexer changes.
+      markBetween('await', value.start, value.argument?.start ?? value.end);
+    }
+
+    if (value.async && ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(value.type)) {
+      const first = value.id?.start ?? value.params?.[0]?.start ?? value.body?.start ?? value.end;
+      markBetween('async', value.start, first);
     }
 
     for (const [key, child] of Object.entries(value)) {
