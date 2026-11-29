@@ -181,7 +181,10 @@ export class MemberResolver {
       }
       if (node.type === 'CallExpression') {
         const callee = resolve(node.callee, receiver, seen, depth + 1);
-        if (callee?.kind === 'function') return resolveFunctionReturn(callee, seen, depth + 1);
+        if (callee?.kind === 'function') {
+          const result = resolveFunctionReturn(callee, seen, depth + 1);
+          return callee.node?.async ? builtinValue('Promise', result) : result;
+        }
         if (callee?.kind === 'class') return classValue(callee.name);
         if (callee?.kind === 'intrinsic-function') {
           const { intrinsic, receiver: target } = callee;
