@@ -128,18 +128,18 @@ export class CompletionProvider {
             addClassMembers(classInfo(currentClass?.superClass), 'instance', true, false);
           }
         }
-      } else if (baseName) {
+      } else {
         // Support the common fluent pattern where an object method returns this:
         // builder.step1(). -> resolve back to builder's known object shape.
         const fluentMatch = before.match(/([$\p{ID_Start}][$\p{ID_Continue}]*)\.([$\p{ID_Start}][$\p{ID_Continue}]*)\(\)\.$/u);
-        const fluentShape = fluentMatch && !path.length
+        const fluentShape = fluentMatch
           ? memberIndex?.objects?.[fluentMatch[1]]?.find(member =>
               member.name === fluentMatch[2] && member.returnsThis
             ) ? memberIndex.objects[fluentMatch[1]] : null
           : null;
         const resolved = fluentShape
           ? { shape: fluentShape, className: null }
-          : resolveShape(baseName, path);
+          : baseName ? resolveShape(baseName, path) : null;
         if (resolved?.shape) {
           for (const member of resolved.shape) {
             memberNames.push(member.name);
