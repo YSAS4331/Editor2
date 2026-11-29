@@ -141,6 +141,7 @@ const STYLE = `
     }
     .surface.plain .highlight { display: none; }
     .surface.composing .highlight { visibility: hidden; }
+    .surface.composing .highlight-cursor { visibility: hidden; }
     .surface.composing textarea {
       color: var(--one-fg);
       -webkit-text-fill-color: var(--one-fg);
