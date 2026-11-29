@@ -249,10 +249,10 @@ export class EditorView {
   #unsubscribeSelection = null;
   #selectionListenerAttached = false;
   #selectionFrame = 0;
-  #handleDocumentSelectionChange = () => {
-    // Text-control selectionchange can be queued while the browser is still
-    // finalizing an edit at a line boundary. Sample it on the next frame so
-    // the input event can first synchronize the document and final caret.
+  #handleInputSelectionChange = () => {
+    // Listen to the textarea's own selectionchange event. The document-level
+    // event describes document selection and can be unrelated to the native
+    // text-control caret.
     if (this.#selectionFrame) cancelAnimationFrame(this.#selectionFrame);
     this.#selectionFrame = requestAnimationFrame(() => {
       this.#selectionFrame = 0;
@@ -321,7 +321,7 @@ export class EditorView {
   connect() {
     debug.log('EditorView', 'connect');
     if (!this.#selectionListenerAttached) {
-      this.#textarea.ownerDocument.addEventListener('selectionchange', this.#handleDocumentSelectionChange);
+      this.#textarea.addEventListener('selectionchange', this.#handleInputSelectionChange);
       this.#selectionListenerAttached = true;
     }
     if (!this.#unsubscribe) {
@@ -475,7 +475,7 @@ export class EditorView {
     this.#unsubscribeSelection?.();
     this.#unsubscribeSelection = null;
     if (this.#selectionListenerAttached) {
-      this.#textarea.ownerDocument.removeEventListener('selectionchange', this.#handleDocumentSelectionChange);
+      this.#textarea.removeEventListener('selectionchange', this.#handleInputSelectionChange);
       this.#selectionListenerAttached = false;
     }
     if (this.#selectionFrame) {
