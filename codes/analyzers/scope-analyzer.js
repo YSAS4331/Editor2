@@ -13,7 +13,7 @@ export class ScopeAnalyzer {
    * document. The result includes the narrowest containing scope, its nested
    * scopes, and every scope that depends on declarations resolved from it.
    */
-  static getAffectedScopes(analysis, range = {}) {
+  static getAffectedScopes(analysis, range = {}, options = {}) {
     const index = analysis?.scopeIndex;
     if (!Array.isArray(index) || !index.length) return [];
     const start = Number.isFinite(range.start) ? range.start : 0;
@@ -24,6 +24,14 @@ export class ScopeAnalyzer {
     const target = containing[0] ?? index.find(scope => scope.type === 'global');
     if (!target) return [];
 
+    // A normal expression edit only invalidates its containing scope and its
+    // descendants. If a declaration changed, scopes that resolve names through
+    // that declaration must also be reconsidered.
+    const declarationChanged = options.declarationsChanged === true ||
+      index.some(scope => scope.declarationRanges?.some(item =>
+        start <= item.end && end >= item.start
+      ));
+
     const byId = new Map(index.map(scope => [scope.id, scope]));
     const affected = new Set([target.id]);
     let changed = true;
@@ -31,9 +39,10 @@ export class ScopeAnalyzer {
       changed = false;
       for (const scope of index) {
         if (affected.has(scope.id)) continue;
-        if (affected.has(scope.parentId) ||
-            scope.dependsOn.some(id => affected.has(id)) ||
-            scope.dependedBy.some(id => affected.has(id))) {
+        const isDescendant = affected.has(scope.parentId);
+        const dependsOnChangedDeclaration = declarationChanged &&
+          scope.dependsOn.some(id => affected.has(id));
+        if (isDescendant || dependsOnChangedDeclaration) {
           affected.add(scope.id);
           changed = true;
         }
@@ -509,6 +518,11 @@ export class ScopeAnalyzer {
         start: scope.node?.start ?? 0,
         end: scope.node?.end ?? scope.node?.start ?? 0,
         declarations: Object.freeze(declared.map(symbol => symbol.name)),
+        declarationRanges: Object.freeze(declared.map(symbol => Object.freeze({
+          name: symbol.name,
+          start: symbol.declaration?.start ?? scope.node?.start ?? 0,
+          end: symbol.declaration?.end ?? symbol.declaration?.start ?? scope.node?.start ?? 0
+        }))),
         references: Object.freeze((referencesByScope.get(scope) ?? [])
           .map(item => Object.freeze({
             name: item.node.name,
