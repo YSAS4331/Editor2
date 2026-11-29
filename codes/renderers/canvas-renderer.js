@@ -13,8 +13,6 @@ export class CanvasRenderer extends Renderer {
   #scrollTop = 0;
   #scrollLeft = 0;
   #selection = { start: 0, end: 0, cursor: 0, focused: false };
-  #cursorVisible = false;
-  #blinkTimer = 0;
 
   get element() { return this.#element; }
 
@@ -35,17 +33,9 @@ export class CanvasRenderer extends Renderer {
       this.host.prepend(this.#element);
     }
     if (!this.#cursorElement) {
-      this.#cursorElement = this.host.ownerDocument.createElement('canvas');
+      this.#cursorElement = this.host.ownerDocument.createElement('div');
       this.#cursorElement.className = 'highlight-cursor';
       this.#cursorElement.setAttribute('aria-hidden', 'true');
-      Object.assign(this.#cursorElement.style, {
-        position: 'absolute',
-        inset: '0',
-        width: '100%',
-        height: '100%',
-        pointerEvents: 'none',
-        zIndex: '1'
-      });
       this.host.append(this.#cursorElement);
     }
     this.resize();
@@ -64,7 +54,7 @@ export class CanvasRenderer extends Renderer {
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
     this.#draw();
-    this.#resetCursorBlink();
+    this.#drawCursor();
     return this;
   }
 
@@ -76,8 +66,7 @@ export class CanvasRenderer extends Renderer {
       previous.start !== this.#selection.start ||
       previous.end !== this.#selection.end ||
       previous.focused !== this.#selection.focused;
-    if (changed) this.#resetCursorBlink();
-    else this.#drawCursor();
+    this.#drawCursor();
     return this;
   }
 
@@ -129,17 +118,11 @@ export class CanvasRenderer extends Renderer {
       const context = this.#element.getContext('2d');
       context?.clearRect(0, 0, this.#element.width, this.#element.height);
     }
-    if (this.#cursorElement) {
-      const context = this.#cursorElement.getContext('2d');
-      context?.clearRect(0, 0, this.#cursorElement.width, this.#cursorElement.height);
-    }
     return this;
   }
 
   dispose() {
     if (this.disposed) return;
-    if (this.#blinkTimer) clearInterval(this.#blinkTimer);
-    this.#blinkTimer = 0;
     this.#element?.remove();
     this.#cursorElement?.remove();
     this.#element = null;
@@ -266,29 +249,25 @@ export class CanvasRenderer extends Renderer {
   }
 
   #drawCursor() {
-    const canvas = this.#cursorElement;
-    if (!canvas) return;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-
-    const ratio = globalThis.devicePixelRatio || 1;
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
-    const pixelWidth = Math.round(width * ratio);
-    const pixelHeight = Math.round(height * ratio);
-    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
-      canvas.width = pixelWidth;
-      canvas.height = pixelHeight;
-    }
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
+    const element = this.#cursorElement;
+    if (!element) return;
 
     const selection = this.#selection;
-    if (!this.#cursorVisible || !selection.focused ||
-        selection.start !== selection.end) return;
+    if (!selection.focused || selection.start !== selection.end) {
+      element.style.display = 'none';
+      return;
+    }
 
     const style = getComputedStyle(this.host);
+    const ratio = globalThis.devicePixelRatio || 1;
+    const measureCanvas = this.host.ownerDocument.createElement('canvas');
+    const context = measureCanvas.getContext('2d');
+    if (!context) {
+      element.style.display = 'none';
+      return;
+    }
     context.font = style.font || '14px ui-monospace, monospace';
+
     const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
     const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
     const paddingLeft = Number.parseFloat(style.getPropertyValue('--editor-padding-left')) || 12;
@@ -299,17 +278,22 @@ export class CanvasRenderer extends Renderer {
     for (let index = 0; index < source.length; index++) {
       if (source.charCodeAt(index) === 10) lineStarts.push(index + 1);
     }
+
     const cursor = Math.max(0, Math.min(source.length, selection.cursor));
-    const lineIndex = Math.max(0, lineStarts.findLastIndex(start => start <= cursor));
+    let lineIndex = 0;
+    for (let index = 1; index < lineStarts.length; index++) {
+      if (lineStarts[index] > cursor) break;
+      lineIndex = index;
+    }
     const lineStart = lineStarts[lineIndex] ?? 0;
     const lineEnd = lineStarts[lineIndex + 1] ?? source.length;
-    const line = source.slice(lineStart, lineEnd).replace(/\n$/, '');
+    const line = source.slice(lineStart, lineEnd).replace(/\\n$/, '');
     const text = line.slice(0, Math.max(0, Math.min(line.length, cursor - lineStart)));
 
     let x = paddingLeft - this.#scrollLeft;
     let segmentStart = 0;
     for (let index = 0; index < text.length; index++) {
-      if (text[index] !== '\t') continue;
+      if (text[index] !== '\\t') continue;
       if (index > segmentStart) {
         x += context.measureText(text.slice(segmentStart, index)).width;
       }
@@ -323,8 +307,10 @@ export class CanvasRenderer extends Renderer {
     }
 
     const y = paddingTop + lineIndex * lineHeight - this.#scrollTop;
-    context.fillStyle = style.color || '#383a42';
-    context.fillRect(Math.round(x) + 0.5, y, 1.25, lineHeight);
+    element.style.display = 'block';
+    element.style.height = `${lineHeight}px`;
+    element.style.backgroundColor = style.color || '#383a42';
+    element.style.transform = `translate3d(${Math.round(x) + 0.5}px, ${y}px, 0)`;
   }
 }
 
