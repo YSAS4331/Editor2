@@ -95,10 +95,8 @@ function getJavaScriptCompletionContext(significant) {
 function regexMayStart(previous) {
   if (!previous) return true;
   if (['identifier','number','string','template','regex','boolean'].includes(previous.type)) return false;
-  if (previous.type === 'keyword') {
-    if (['this','super'].includes(previous.value)) return false;
-    return REGEX_PREFIX_KEYWORDS.has(previous.value);
-  }
+  if (['this','super'].includes(previous.value)) return false;
+  if (REGEX_PREFIX_KEYWORDS.has(previous.value)) return true;
   return ![')',']','}','++','--'].includes(previous.value);
 }
 
