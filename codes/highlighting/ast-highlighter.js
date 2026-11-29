@@ -37,6 +37,13 @@ export function applyAstHighlights(tokens, ast) {
       return;
     }
 
+    // MemberExpression properties are syntax-level names, not lexical variables.
+    // Let the AST be authoritative for both `foo.bar` and `foo?.bar`.
+    if (value.type === 'MemberExpression' && !value.computed &&
+        value.property?.type === 'Identifier' && Number.isFinite(value.property.start)) {
+      semanticTypes.set(value.property.start, 'property');
+    }
+
     if ((value.type === 'MethodDefinition' || value.type === 'Property' || value.type === 'PropertyDefinition') &&
         Number.isFinite(value.start) && Number.isFinite(value.key?.start)) {
       const prefixStart = value.start;
