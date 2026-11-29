@@ -278,10 +278,16 @@ export class JavaScriptParser extends Parser {
             const s=previous.start, argument=binding();
             properties.push(node('RestElement',s,argument.end,{argument}));
           } else {
-            const key=propertyName(); let value=key;
-            if(eat(':')) value=binding();
-            else checkBindingName(key);
-            properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value}));
+            const key=propertyName();
+            let value=key;
+            const shorthand=!eat(':');
+            if(shorthand) checkBindingName(key);
+            else value=binding();
+            if(eat('=')) {
+              const right=assignment();
+              value=node('AssignmentPattern',value.start,right.end,{left:value,right});
+            }
+            properties.push(node('Property',key.start,value.end,{key,value,shorthand}));
           }
           if(!eat(',')) break;
         }
@@ -290,7 +296,16 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='[') {
         const open=take(), elements=[];
-        while(cur() && val()!==']') { if(eat(',')){elements.push(null);continue;} elements.push(binding()); if(!eat(','))break; }
+        while(cur() && val()!==']') {
+          if(eat(',')){elements.push(null);continue;}
+          let element=binding();
+          if(eat('=')) {
+            const right=assignment();
+            element=node('AssignmentPattern',element.start,right.end,{left:element,right});
+          }
+          elements.push(element);
+          if(!eat(','))break;
+        }
         const close=expect(']');
         return node('ArrayPattern',open.start,close?.end ?? previous?.end ?? open.end,{elements});
       }
