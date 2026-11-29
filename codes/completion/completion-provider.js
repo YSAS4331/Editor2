@@ -106,7 +106,7 @@ export class CompletionProvider {
         const resolved = receiver
           ? MemberResolver.resolve(ast, receiver, { memberIndex, symbols })
           : null;
-        if (resolved?.kind === 'object' || resolved?.kind === 'class-instance') {
+        if (resolved?.kind === 'object' || resolved?.kind === 'class-instance' || resolved?.kind === 'builtin') {
           for (const member of resolved.members ?? []) {
             memberNames.push(member.name);
             if (member.kind === 'function') functionMembers.add(member.name);
