@@ -97,6 +97,11 @@ export class ScopeAnalyzer {
           node.body?.forEach(child => visit(child, blockScope, node, 'body'));
           return;
         }
+        case 'StaticBlock': {
+          const staticScope = table.createScope('block', scope, node);
+          node.body?.forEach(child => visit(child, staticScope, node, 'body'));
+          return;
+        }
         case 'VariableDeclaration':
           node.declarations?.forEach(declarator => {
             const declarationScope = node.kind === 'var' ? getVarScope(scope) : scope;
