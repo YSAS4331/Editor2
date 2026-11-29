@@ -352,7 +352,7 @@ class Editor extends HTMLElement {
     const text = this.#input.value.slice(0, position);
     const lines = text.split('\n');
     const lineHeight = Number.parseFloat(getComputedStyle(this.#input.element).lineHeight) || 22;
-    const fontSize = Number.parseFloat(getComputedStyle(this.#input).fontSize) || 14;
+    const fontSize = Number.parseFloat(getComputedStyle(this.#input.element).fontSize) || 14;
     const charWidth = fontSize * 0.602;
     this.#completionPopup.style.top = (9 + (lines.length - 1) * lineHeight - this.#input.scrollTop + lineHeight) + 'px';
     this.#completionPopup.style.left = (12 + lines[lines.length - 1].length * charWidth - this.#input.scrollLeft) + 'px';
