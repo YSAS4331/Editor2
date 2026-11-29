@@ -168,7 +168,7 @@ export class MemberResolver {
         const key = node.computed
           ? (node.property?.value != null ? String(node.property.value) : null)
           : node.property?.name ?? node.property?.value ?? null;
-        if (base?.kind === 'builtin' && base.builtin === 'Array' && /^\\d+$/.test(key ?? '')) {
+        if (base?.kind === 'builtin' && base.builtin === 'Array' && /^\d+$/.test(key ?? '')) {
           return base.element;
         }
         const member = base?.members?.find(item => item.name === key);
