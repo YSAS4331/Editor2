@@ -17,7 +17,8 @@ export class JavaScriptParser extends Parser {
     const input = tokens.filter(t => t.type !== 'plain' && t.type !== 'comment');
     const diagnostics = [];
     let i = 0, previous = null;
-    const moduleMode = (context.sourceType ?? 'script') === 'module';
+    const moduleMode = context.sourceType === 'module';
+    const explicitScriptMode = context.sourceType === 'script';
     const firstToken = input[0];
     const hasUseStrictDirective = firstToken?.type==='string' &&
       firstToken.value.slice(1,-1)==='use strict';
@@ -83,6 +84,16 @@ export class JavaScriptParser extends Parser {
       }
       return primary();
     };
+    const checkBindingName = identifier => {
+      if (strictDepth && identifier && ['eval','arguments'].includes(identifier.name)) {
+        report(`「${identifier.name}」は strict mode で宣言できません。`,input.find(token=>token.start===identifier.start),'js-strict-binding');
+      }
+    };
+    const bindingIdentifier = () => {
+      const identifier=id();
+      checkBindingName(identifier);
+      return identifier;
+    };
     const lineBreakBeforeCurrent = () => !!(previous && cur() &&
       /[\r\n\u2028\u2029]/.test(source.slice(previous.end,cur().start)));
     const semi = () => { if(eat(';')) return; if(cur() && val()!=='}' && !lineBreakBeforeCurrent()) report('文の終わりに「;」が必要です。'); };
@@ -106,6 +117,7 @@ export class JavaScriptParser extends Parser {
           } else {
             const key=propertyName(); let value=key;
             if(eat(':')) value=binding();
+            else checkBindingName(key);
             properties.push(node('Property',key.start,value.end,{key,value,shorthand:key===value}));
           }
           if(!eat(',')) break;
@@ -119,7 +131,7 @@ export class JavaScriptParser extends Parser {
         const close=expect(']');
         return node('ArrayPattern',open.start,close?.end ?? previous?.end ?? open.end,{elements});
       }
-      return id();
+      return bindingIdentifier();
     };
     const parameters = () => {
       expect('('); const params=[];
@@ -132,7 +144,7 @@ export class JavaScriptParser extends Parser {
     };
     const functionNode = (declaration=true, async=false) => {
       const s=start(cur()); if(async)take(); expect('function'); const generator=!!eat('*');
-      let name=null; if(val()!=='(')name=id(); else if(declaration)report('関数宣言には名前が必要です。');
+      let name=null; if(val()!=='(')name=bindingIdentifier(); else if(declaration)report('関数宣言には名前が必要です。');
       const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
       asyncDepth=async?outerAsyncDepth+1:0;
       generatorDepth=generator?outerGeneratorDepth+1:0;
@@ -161,7 +173,7 @@ export class JavaScriptParser extends Parser {
     };
     const usingDeclaration = (withSemi=true, allowIn=true, awaitFlag=false, declarationStart=null, forHead=false) => {
       const kw=expect('using');
-      if (awaitFlag && !asyncDepth && (!moduleMode || functionDepth>0)) {
+      if (awaitFlag && !asyncDepth && (explicitScriptMode || (moduleMode && functionDepth>0))) {
         report('await using はモジュールまたは async 関数内でのみ使用できます。',kw,'js-await-using-context');
       }
       const declarations=[];
@@ -275,7 +287,7 @@ export class JavaScriptParser extends Parser {
       }
       if(val()==='for') {
         const s=take().start;const awaitFlag=!!eat('await');
-        if (awaitFlag && !asyncDepth && (!moduleMode || functionDepth>0)) report('for await はモジュールまたは async 関数内でのみ使用できます。',previous,'js-for-await-context');
+        if (awaitFlag && !asyncDepth && (explicitScriptMode || (moduleMode && functionDepth>0))) report('for await はモジュールまたは async 関数内でのみ使用できます。',previous,'js-for-await-context');
         expect('(');let init=null;
         if(val()!==';') {
           const declarationAwait=val()==='await' && val(1)==='using';
@@ -316,7 +328,7 @@ export class JavaScriptParser extends Parser {
       return node('ExpressionStatement',s,previous?.end ?? expr.end,{expression:expr});
     };
     const classNode = (declaration=false) => {
-      const s=take().start;let name=null;if(val()!=='extends'&&val()!=='{')name=id();
+      const s=take().start;let name=null;if(val()!=='extends'&&val()!=='{')name=bindingIdentifier();
       else if(declaration)report('class 宣言には名前が必要です。');
       let superClass=null;if(eat('extends'))superClass=expression(15);
       const previousStrictDepth=strictDepth;
@@ -368,7 +380,7 @@ export class JavaScriptParser extends Parser {
     };
     const importNode = () => {
       const s=take().start,specifiers=[];
-      if (!moduleMode) report('import の宣言はモジュール内でのみ使用できます。',previous,'js-import-context');
+      if (explicitScriptMode) report('import の宣言はモジュール内でのみ使用できます。',previous,'js-import-context');
       let sourceNode=null, phase='evaluation';
       if ((val()==='defer' && val(1)==='*') ||
           (val()==='source' && isId(cur(1)) && val(2)==='from')) {
@@ -377,18 +389,18 @@ export class JavaScriptParser extends Parser {
       if(cur()?.type==='string') sourceNode=primary();
       else {
         if(isId(cur())) {
-          const local=id();
+          const local=bindingIdentifier();
           specifiers.push(node('ImportDefaultSpecifier',local.start,local.end,{local}));
           eat(',');
         }
         if(eat('*')) {
           expect('as');
-          const local=id();
+          const local=bindingIdentifier();
           specifiers.push(node('ImportNamespaceSpecifier',local.start,local.end,{local}));
         } else if(eat('{')) {
           while(cur()&&val()!=='}') {
             const imported=cur()?.type==='string' ? primary() : propertyName();
-            const local=eat('as') ? id() : imported;
+            const local=eat('as') ? bindingIdentifier() : imported;
             specifiers.push(node('ImportSpecifier',imported.start,local.end,{imported,local}));
             if(!eat(',')) break;
           }
@@ -505,7 +517,7 @@ export class JavaScriptParser extends Parser {
       }
       if(t.value==='import' && val(1)==='.' && ['meta','defer','source'].includes(val(2))) {
         const keyword=take(); take(); const property=take();
-        if (property.value==='meta' && !moduleMode) report('import.meta はモジュール内でのみ使用できます。',keyword,'js-import-meta-context');
+        if (property.value==='meta' && explicitScriptMode) report('import.meta はモジュール内でのみ使用できます。',keyword,'js-import-meta-context');
         if (property.value==='target' && functionDepth===0) report('new.target は関数内でのみ使用できます。',keyword,'js-new-target-context');
         const meta=node('MetaProperty',keyword.start,property.end,{
           meta:node('Identifier',keyword.start,keyword.end,{name:'import'}),
