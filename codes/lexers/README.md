@@ -59,7 +59,7 @@ Add the Lexer class to `codes/lexers/index.js` and include it in the exported `l
 - `JavaScriptLexer`: JavaScript-family aliases, comments, strings, template interpolation, numeric literals, Unicode identifiers, operators, punctuation, and heuristic regular-expression literals
 - `JSONLexer`: JSON and JSONC aliases
 
-Context-sensitive words such as `get`, `set`, `static`, `async`, `of`, `from`, and `as` are tokenized as identifiers. The Parser determines their grammatical role from surrounding tokens; the Lexer does not assign them keyword meaning based on spelling alone.
+Context-sensitive words such as `get`, `set`, `static`, `async`, `of`, `from`, and `as` are tokenized as identifiers. The Lexer does not decide their grammatical role from surrounding syntax. The Parser builds the AST, and the AST-driven Highlight layer applies contextual styling afterward.
 
 The JavaScript tokenizer is a practical lexical foundation, not yet a complete ECMAScript conformance implementation. In particular, ambiguous slash contexts and newer grammar additions may require parser-informed refinement. Parser and AST support remain a separate layer.
 
