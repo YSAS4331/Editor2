@@ -325,6 +325,8 @@ export class ScopeAnalyzer {
     };
 
     const analysisTopLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
+    let reusedStatements = 0;
+    let analyzedStatements = 0;
     const originalCreateScope = table.createScope.bind(table);
     const originalDeclare = table.declare.bind(table);
 
@@ -332,6 +334,7 @@ export class ScopeAnalyzer {
       if (!statement || typeof statement !== 'object') continue;
       const cached = scopeFragmentCache.get(statement);
       if (cached) {
+        reusedStatements++;
         const scopes = new Map([[0, root]]);
         for (const event of cached.events) {
           if (event.type === 'scope') {
@@ -351,6 +354,7 @@ export class ScopeAnalyzer {
         continue;
       }
 
+      analyzedStatements++;
       const events = [];
       const scopeIds = new Map([[root, 0]]);
       let nextScopeId = 1;
@@ -624,7 +628,12 @@ export class ScopeAnalyzer {
       scopeIndex,
       diagnostics: Object.freeze(diagnostics),
       table,
-      memberIndex
+      memberIndex,
+      incremental: Object.freeze({
+        totalStatements: analysisTopLevelNodes.length,
+        reusedStatements,
+        analyzedStatements
+      })
     });
   }
 }
