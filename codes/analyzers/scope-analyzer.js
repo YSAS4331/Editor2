@@ -353,6 +353,7 @@ export class ScopeAnalyzer {
     const classShape = (node, name) => {
       const instance = new Set(), statics = new Set(), instanceFields = new Set();
       const instanceFunctions = new Set(), staticFunctions = new Set();
+      const instanceMethods = [], staticMethods = [];
       for (const member of node.body?.body ?? []) {
         const key = memberName(member.key);
         if (!key) continue;
@@ -362,8 +363,11 @@ export class ScopeAnalyzer {
           (member.static ? statics : instanceFields).add(key);
         } else {
           target.add(key);
-          // Getters/setters are properties. Only ordinary methods get () on accept.
-          if (member.kind === 'method') functions.add(key);
+          // Keep method AST nodes so call-result inference can inspect return statements.
+          if (member.kind === 'method') {
+            functions.add(key);
+            (member.static ? staticMethods : instanceMethods).push({ name: key, node: member });
+          }
         }
         if (!member.static && member.body) collectThisMembers(member.body, instanceFields);
       }
@@ -371,7 +375,8 @@ export class ScopeAnalyzer {
         name, superClass: node.superClass?.name ?? null,
         instance: [...instance], static: [...statics],
         instanceFields: [...instanceFields],
-        instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions]
+        instanceFunctions: [...instanceFunctions], staticFunctions: [...staticFunctions],
+        instanceMethods, staticMethods
       };
     };
     const indexNode = node => {
@@ -404,7 +409,9 @@ export class ScopeAnalyzer {
         ...item, instance: Object.freeze(item.instance), static: Object.freeze(item.static),
         instanceFields: Object.freeze(item.instanceFields ?? []),
         instanceFunctions: Object.freeze(item.instanceFunctions ?? []),
-        staticFunctions: Object.freeze(item.staticFunctions ?? [])
+        staticFunctions: Object.freeze(item.staticFunctions ?? []),
+        instanceMethods: Object.freeze(item.instanceMethods ?? []),
+        staticMethods: Object.freeze(item.staticMethods ?? [])
       }))),
       instances: Object.freeze(Object.fromEntries(instances)),
       objects: Object.freeze(Object.fromEntries(objects))
