@@ -4,7 +4,7 @@
  * The Lexer owns lexical categories. This layer uses parsed syntax to add
  * contextual styling without changing the Lexer's tokenization decisions.
  */
-export function applyAstHighlights(tokens, ast) {
+export function applyAstHighlights(tokens, ast, memberIndex = null) {
   if (!Array.isArray(tokens) || !ast) return tokens;
 
   const contextual = new Set();
@@ -37,11 +37,39 @@ export function applyAstHighlights(tokens, ast) {
       return;
     }
 
-    // MemberExpression properties are syntax-level names, not lexical variables.
-    // Let the AST be authoritative for both `foo.bar` and `foo?.bar`.
+    // Resolve known instance/object members so callable fields and inherited
+    // methods are highlighted as functions instead of every dot-name becoming a property.
     if (value.type === 'MemberExpression' && !value.computed &&
         value.property?.type === 'Identifier' && Number.isFinite(value.property.start)) {
-      semanticTypes.set(value.property.start, 'property');
+      const name = value.property.name;
+      const receiver = value.object;
+      let kind = 'property';
+      let className = receiver?.type === 'Identifier'
+        ? memberIndex?.instances?.[receiver.name] ?? null
+        : receiver?.type === 'NewExpression' && receiver.callee?.type === 'Identifier'
+          ? receiver.callee.name : null;
+
+      if (receiver?.type === 'Identifier' && Array.isArray(memberIndex?.objects?.[receiver.name])) {
+        const member = memberIndex.objects[receiver.name].find(item => item.name === name);
+        if (member) kind = member.kind === 'function' ? 'function' : 'property';
+      }
+
+      const visitedClasses = new Set();
+      while (className && !visitedClasses.has(className)) {
+        visitedClasses.add(className);
+        const info = memberIndex?.classes?.find(item => item.name === className);
+        if (!info) break;
+        if ((info.instanceFunctions ?? []).includes(name)) {
+          kind = 'function';
+          break;
+        }
+        if ((info.instance ?? []).includes(name) || (info.instanceFields ?? []).includes(name)) {
+          kind = 'property';
+          break;
+        }
+        className = info.superClass ?? null;
+      }
+      semanticTypes.set(value.property.start, kind);
     }
 
     if ((value.type === 'MethodDefinition' || value.type === 'Property' || value.type === 'PropertyDefinition') &&
