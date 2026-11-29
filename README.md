@@ -6,6 +6,7 @@
 
 - **Web Components** — `<com-editor>` として既存のページに組み込めます。
 - **Syntax Highlighting** — Lexer を登録することで、言語ごとの構文解析・ハイライトに対応します。
+- **Canvas Rendering** — Canvas でコード、選択範囲、カーソルを描画します。
 - **Line Numbers** — 行番号と現在行を表示します。
 - **Editing Support** — Tab インデント、自動インデント、選択範囲の操作に対応します。
 - **Lightweight** — HTML・CSS・JavaScript を中心としたブラウザ向けの構成です。
@@ -15,6 +16,13 @@
 Editor2 は、単に構文を色分けするだけのエディタではなく、将来的に VS Code のような言語別の編集体験を提供できるエディタを目指します。
 
 そのため、エディタ本体と各言語の仕様・編集ルールを分離します。
+
+### Rendering と Input の役割
+
+- **CanvasRenderer** はコード・選択範囲・カーソルの描画を担当します。通常の描画経路では DOMRenderer を使用せず、Canvas を標準にします。
+- **TextAreaInput** はブラウザの文字入力・日本語 IME との接続を担当します。入力要素は描画面ではなく、入力イベントと変換状態を受け渡すアダプターとして扱います。
+- **TextAreaState** は入力要素の値と選択範囲をスナップショットとして保持し、DocumentModel との差分を検出します。
+- **DocumentModel** は全文の唯一の正本です。Renderer や入力要素を文書データの所有者にしません。
 
 ### Editor と Lexer の役割
 
