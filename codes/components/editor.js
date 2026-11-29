@@ -246,10 +246,28 @@ class Editor extends HTMLElement {
     for (let scope = activeScope; scope; scope = scope.parent) {
       visibleScopeIds.add(scope.id);
     };
-    const symbols = (analysis?.symbols ?? []).filter(symbol =>
+    // Resolve shadowing before passing symbols to CompletionProvider.
+    // A name declared in the innermost visible scope must win over an outer
+    // declaration with the same name (e.g. a local string shadowing a global
+    // function). Preserve declaration order for duplicate names in one scope.
+    const scopeDistance = new Map();
+    let distance = 0;
+    for (let scope = activeScope; scope; scope = scope.parent) {
+      scopeDistance.set(scope.id, distance++);
+    }
+    const visibleSymbols = (analysis?.symbols ?? []).filter(symbol =>
       visibleScopeIds.has(symbol.scopeId) &&
       symbol.declaration?.start <= position
+    ).sort((a, b) =>
+      (scopeDistance.get(a.scopeId) ?? Infinity) -
+      (scopeDistance.get(b.scopeId) ?? Infinity)
     );
+    const seenNames = new Set();
+    const symbols = visibleSymbols.filter(symbol => {
+      if (seenNames.has(symbol.name)) return false;
+      seenNames.add(symbol.name);
+      return true;
+    });
     return CompletionProvider.complete({
       lexer: this.#lexer, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
       source, position, limit, force
