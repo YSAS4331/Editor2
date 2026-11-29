@@ -366,6 +366,8 @@ export class ScopeAnalyzer {
       const scopeIds = new Map([[scope, 0]]);
       let nextScopeId = 1;
       const previousFragment = activeFragment;
+      const previousCreateScope = table.createScope;
+      const previousDeclare = table.declare;
       activeFragment = { events, scopeIds };
       table.createScope = (scopeType = 'block', parentScope = null, scopeNode = null) => {
         const parentId = scopeIds.get(parentScope) ?? 0;
@@ -388,8 +390,8 @@ export class ScopeAnalyzer {
         visitNode(node, scope, parent, key);
         scopeFragmentCache.set(node, Object.freeze({ events: Object.freeze(events) }));
       } finally {
-        table.createScope = originalCreateScope;
-        table.declare = originalDeclare;
+        table.createScope = previousCreateScope;
+        table.declare = previousDeclare;
         activeFragment = previousFragment;
       }
     };
