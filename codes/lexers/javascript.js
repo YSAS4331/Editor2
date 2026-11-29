@@ -3,11 +3,11 @@ import { Lexer } from './lexer.js';
 const KEYWORDS = new Set([
   'break','case','catch','class','const','continue','debugger','default',
   'delete','do','else','export','extends','finally','for','function','if',
-  'import','in','instanceof','new','return','super','switch','this','throw',
+  'import','in','instanceof','let','new','return','super','switch','this','throw',
   'try','typeof','var','void','while','with','enum'
 ]);
 const CONTEXTUAL_KEYWORDS = new Set([
-  'as','async','await','from','get','let','of','set','static','using','yield'
+  'as','async','await','from','get','of','set','static','using','yield'
 ]);
 const LITERALS = new Set(['true','false','null']);
 const OPERATORS = [
