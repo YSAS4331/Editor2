@@ -487,7 +487,7 @@ class Editor extends HTMLElement {
     this.#analysisCache = null;
     this.#analysisParsed = null;
     this.#analysisSourceText = null;
-    this.#diagnosticManager.update(this.value, []);
+    this.#diagnosticManager.reset();
     this.#diagnosticSource = null;
 
     try {
@@ -599,7 +599,7 @@ class Editor extends HTMLElement {
   #getTokens(source) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) {
-      this.#diagnosticManager.update(this.value, []);
+      this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return null;
     }
@@ -614,11 +614,11 @@ class Editor extends HTMLElement {
         this.#diagnosticSource = source;
         return applyAstHighlights(tokens, parsed?.ast, analysis?.analysis?.memberIndex);
       }
-      this.#diagnosticManager.update(this.value, []);
+      this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return tokens;
     } catch (error) {
-      this.#diagnosticManager.update(this.value, []);
+      this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       debug.error('Editor', 'highlighting:failed', error);
       return null;
