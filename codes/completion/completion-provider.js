@@ -131,7 +131,7 @@ export class CompletionProvider {
       } else {
         // Support the common fluent pattern where an object method returns this:
         // builder.step1(). -> resolve back to builder's known object shape.
-        const fluentMatch = before.match(/([$\p{ID_Start}][$\p{ID_Continue}]*)\.([$\p{ID_Start}][$\p{ID_Continue}]*)\(\)\.$/u);
+        const fluentMatch = before.match(/([$\p{ID_Start}][$\p{ID_Continue}]*)\.([$\p{ID_Start}][$\p{ID_Continue}]*)\(\)\.[_$\p{ID_Continue}]*$/u);
         const fluentShape = fluentMatch
           ? memberIndex?.objects?.[fluentMatch[1]]?.find(member =>
               member.name === fluentMatch[2] && member.returnsThis
