@@ -696,6 +696,22 @@ export class JavaScriptParser extends Parser {
           return node('ArrowFunctionExpression',asyncToken.start,body.end,{params,body,async:true,expression:body.type!=='BlockStatement'});
         }
       }
+      if(t.value==='(') {
+        let depth=0, close=-1;
+        for(let j=i;j<input.length;j++) {
+          if(input[j].value==='(') depth++;
+          else if(input[j].value===')' && --depth===0) { close=j; break; }
+        }
+        if(close>=0 && input[close+1]?.value==='=>') {
+          const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
+          const params=parameters();
+          expect('=>');
+          asyncDepth=0; generatorDepth=0; functionDepth=outerFunctionDepth+1;
+          const body=val()==='{'?block():assignment();
+          asyncDepth=outerAsyncDepth; generatorDepth=outerGeneratorDepth; functionDepth=outerFunctionDepth;
+          return node('ArrowFunctionExpression',t.start,body.end,{params,body,async:false,expression:body.type!=='BlockStatement'});
+        }
+      }
       if(t.value==='async' && isId(cur(1)) && val(2)==='=>') {
         const asyncToken=take(), parameter=id(); take();
         const outerAsyncDepth=asyncDepth, outerGeneratorDepth=generatorDepth, outerFunctionDepth=functionDepth;
