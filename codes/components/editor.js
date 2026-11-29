@@ -272,7 +272,7 @@ class Editor extends HTMLElement {
     });
     return CompletionProvider.complete({
       lexer: this.#lexer, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
-      source, position, limit, force
+      ast: analysis?.ast ?? null, source, position, limit, force
     });
   }
 
