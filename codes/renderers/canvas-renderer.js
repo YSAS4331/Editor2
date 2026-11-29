@@ -59,34 +59,10 @@ export class CanvasRenderer extends Renderer {
   }
 
   setSelection(selection = {}) {
-    const previous = this.#selection;
-    this.#selection = { ...previous, ...selection };
+    this.#selection = { ...this.#selection, ...selection };
     this.#model.selection = this.#selection;
-    const changed = previous.cursor !== this.#selection.cursor ||
-      previous.start !== this.#selection.start ||
-      previous.end !== this.#selection.end ||
-      previous.focused !== this.#selection.focused;
     this.#drawCursor();
     return this;
-  }
-
-  #resetCursorBlink() {
-    if (this.#blinkTimer) {
-      clearInterval(this.#blinkTimer);
-      this.#blinkTimer = 0;
-    }
-    this.#cursorVisible = Boolean(
-      this.#selection.focused && this.#selection.start === this.#selection.end
-    );
-    const reduceMotion = typeof matchMedia === 'function' &&
-      matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (this.#cursorVisible && !reduceMotion) {
-      this.#blinkTimer = setInterval(() => {
-        this.#cursorVisible = !this.#cursorVisible;
-        this.#drawCursor();
-      }, 530);
-    }
-    this.#drawCursor();
   }
 
   setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
@@ -259,9 +235,7 @@ export class CanvasRenderer extends Renderer {
     }
 
     const style = getComputedStyle(this.host);
-    const ratio = globalThis.devicePixelRatio || 1;
-    const measureCanvas = this.host.ownerDocument.createElement('canvas');
-    const context = measureCanvas.getContext('2d');
+    const context = this.#element?.getContext('2d');
     if (!context) {
       element.style.display = 'none';
       return;
