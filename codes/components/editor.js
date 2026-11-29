@@ -216,10 +216,8 @@ class Editor extends HTMLElement {
     return result;
   }
 
-  async analyze() {
-    const parsed = await this.parse();
+  #getAnalysis(parsed, source) {
     if (!parsed?.ast) return null;
-    const source = this.value;
     if (this.#analysisParsed === parsed && this.#analysisSourceText === source &&
         this.#analysisCache) {
       this.#recordPerformance('scopeAnalyzer', 0, { cacheHit: true });
@@ -243,6 +241,12 @@ class Editor extends HTMLElement {
     this.#analysisSourceText = source;
     this.#analysisCache = result;
     return result;
+  }
+
+  async analyze() {
+    const parsed = await this.parse();
+    if (!parsed?.ast) return null;
+    return this.#getAnalysis(parsed, this.value);
   }
 
   async getSymbols() {
@@ -594,7 +598,8 @@ class Editor extends HTMLElement {
       // Semantic styling is derived from the AST, never from Lexer lookahead.
       if (this.#parser?.parse) {
         const parsed = this.#getParsedSource(tokens, source);
-        return applyAstHighlights(tokens, parsed?.ast);
+        const analysis = parsed?.ast ? this.#getAnalysis(parsed, source) : null;
+        return applyAstHighlights(tokens, parsed?.ast, analysis?.analysis?.memberIndex);
       }
       return tokens;
     } catch (error) {
