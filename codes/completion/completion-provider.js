@@ -83,7 +83,8 @@ export class CompletionProvider {
         }
       };
 
-      if (baseName === 'this' || baseName === 'super') {
+      const receiver = MemberResolver.findReceiver(ast, dot.start);
+      if (receiver?.type === 'ThisExpression' || receiver?.type === 'Super') {
         if (completionContext.insideClass && completionContext.insideFunction) {
           const stack = [];
           for (let i = 0; i < significant.length - 2; i++) {
@@ -98,11 +99,10 @@ export class CompletionProvider {
           }
           const className = [...stack].reverse().find(Boolean);
           const currentClass = classInfo(className);
-          if (baseName === 'this') addClassMembers(currentClass, 'instance');
+          if (receiver.type === 'ThisExpression') addClassMembers(currentClass, 'instance');
           else addClassMembers(classInfo(currentClass?.superClass), 'instance', true, false);
         }
       } else {
-        const receiver = MemberResolver.findReceiver(ast, dot.start);
         const resolved = receiver
           ? MemberResolver.resolve(ast, receiver, { memberIndex, symbols })
           : null;
