@@ -141,19 +141,52 @@ export class ScopeAnalyzer {
         case 'FunctionDeclaration':
         case 'FunctionExpression':
         case 'ArrowFunctionExpression': {
-          if (node.type === 'FunctionDeclaration' && node.id) declare(scope, node.id.name, 'function', node.id, { initialized: true, mutable: true });
-          const fnScope = table.createScope('function', scope, node);
-          if (node.type === 'FunctionExpression' && node.id) declare(fnScope, node.id.name, 'function-name', node.id, { initialized: true, mutable: false });
-          node.params?.forEach(param => bindPattern(param, fnScope, 'param', true));
-          if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, fnScope, node.body, 'body'));
-          else visit(node.body, fnScope, node, 'body');
+          if (node.type === 'FunctionDeclaration' && node.id) {
+            declare(scope, node.id.name, 'function', node.id, { initialized: true, mutable: true });
+          }
+
+          // A named function expression has a private name environment.
+          let parameterParent = scope;
+          if (node.type === 'FunctionExpression' && node.id) {
+            const nameScope = table.createScope('function-name', scope, node);
+            declare(nameScope, node.id.name, 'function-name', node.id, {
+              initialized: true,
+              mutable: false
+            });
+            parameterParent = nameScope;
+          }
+
+          // Parameter initializers must not see var declarations from the body.
+          const parameterNode = {
+            start: node.start,
+            end: node.body?.start ?? node.end
+          };
+          const parameterScope = table.createScope('function-params', parameterParent, parameterNode);
+          node.params?.forEach(param => bindPattern(param, parameterScope, 'param', true));
+
+          // The body has its own function var-scope under the parameter scope.
+          const bodyScope = table.createScope('function', parameterScope, node.body ?? node);
+          if (node.body?.type === 'BlockStatement') {
+            node.body.body?.forEach(child => visit(child, bodyScope, node.body, 'body'));
+          } else {
+            visit(node.body, bodyScope, node, 'body');
+          }
           return;
         }
         case 'ClassDeclaration':
         case 'ClassExpression': {
-          if (node.type === 'ClassDeclaration' && node.id) declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: true });
-          if (node.superClass) visit(node.superClass, scope, node, 'superClass');
+          if (node.type === 'ClassDeclaration' && node.id) {
+            declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: true });
+          }
           const classScope = table.createScope('class', scope, node);
+          if (node.type === 'ClassExpression' && node.id) {
+            // A named class expression's name is private to the class body.
+            declare(classScope, node.id.name, 'class-name', node.id, {
+              initialized: true,
+              mutable: false
+            });
+          }
+          if (node.superClass) visit(node.superClass, classScope, node, 'superClass');
           node.body?.body?.forEach(method => visit(method, classScope, node.body, 'body'));
           return;
         }
