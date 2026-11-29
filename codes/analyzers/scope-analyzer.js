@@ -271,11 +271,24 @@ export class ScopeAnalyzer {
     };
 
     visit(ast, root);
+    // Track cross-scope name dependencies while resolving references. This index
+    // lets a later incremental pass invalidate only scopes that depend on a
+    // changed declaration, rather than treating every edit as globally relevant.
+    const scopeDependencies = new Map();
+    const unresolvedReferences = new Map();
     for (const item of references) {
       const symbol = table.resolve(item.scope, item.node.name);
       if (!symbol) {
+        let unresolved = unresolvedReferences.get(item.scope);
+        if (!unresolved) unresolvedReferences.set(item.scope, unresolved = new Set());
+        unresolved.add(item.node.name);
         if (item.write) report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
         continue;
+      }
+      if (symbol.scope !== item.scope) {
+        let dependents = scopeDependencies.get(symbol.scope);
+        if (!dependents) scopeDependencies.set(symbol.scope, dependents = new Set());
+        dependents.add(item.scope);
       }
       let access = symbol.accessMap.get(item.node);
       if (!access) {
@@ -441,6 +454,35 @@ export class ScopeAnalyzer {
       instances: Object.freeze(Object.fromEntries(instances)),
       objects: Object.freeze(Object.fromEntries(objects))
     });
+    const scopeIndex = Object.freeze(table.scopes.map(scope => {
+      const declared = [...scope.symbols.values()];
+      const dependedBy = [...(scopeDependencies.get(scope) ?? [])].map(item => item.id);
+      return Object.freeze({
+        id: scope.id,
+        type: scope.type,
+        parentId: scope.parent?.id ?? null,
+        start: scope.node?.start ?? 0,
+        end: scope.node?.end ?? scope.node?.start ?? 0,
+        declarations: Object.freeze(declared.map(symbol => symbol.name)),
+        references: Object.freeze(references
+          .filter(item => item.scope === scope)
+          .map(item => Object.freeze({
+            name: item.node.name,
+            start: item.node.start,
+            end: item.node.end,
+            write: item.write,
+            resolvedScopeId: table.resolve(item.scope, item.node.name)?.scope.id ?? null
+          }))),
+        unresolved: Object.freeze([...(unresolvedReferences.get(scope) ?? [])]),
+        dependsOn: Object.freeze([...new Set(declared.flatMap(symbol =>
+          symbol.references.map(node => {
+            const referenceItem = references.find(item => item.node === node);
+            return referenceItem ? table.resolve(referenceItem.scope, node.name)?.scope.id : null;
+          }).filter(id => id != null && id !== scope.id)
+        ))]),
+        dependedBy: Object.freeze(dependedBy)
+      });
+    }));
     const symbols = table.symbols.map(symbol => Object.freeze({
       name: symbol.name,
       kind: symbol.kind,
@@ -459,6 +501,7 @@ export class ScopeAnalyzer {
     return Object.freeze({
       symbols: Object.freeze(symbols),
       scopes: Object.freeze(table.toJSON()),
+      scopeIndex,
       diagnostics: Object.freeze(diagnostics),
       table,
       memberIndex
