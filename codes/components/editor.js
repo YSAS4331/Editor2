@@ -95,6 +95,9 @@ class Editor extends HTMLElement {
   #tab = '  ';
   #lexer = null;
   #parser = null;
+  #tokenCache = null;
+  #tokenSource = null;
+  #tokenLanguage = null;
   #timer = 0;
   #loadId = 0;
   #connected = false;
@@ -189,8 +192,7 @@ class Editor extends HTMLElement {
     const Parser = Editor.parsers.get(this.#lang);
     if (!Parser) return null;
     const source = this.value;
-    const tokens = this.#lexer ? this.#lexer.tokenize(source) : [];
-    if (this.#lexer?.validateTokens) this.#lexer.validateTokens(source, tokens);
+    const tokens = this.#tokenizeSource(source);
     const result = Parser.parse(tokens, source, { language: this.#lang, editor: this });
     debug.log('Editor', 'parse:complete', { language: this.#lang, diagnostics: result?.diagnostics?.length ?? 0, ast: result?.ast?.type });
     return result;
@@ -432,6 +434,9 @@ class Editor extends HTMLElement {
     const requestId = ++this.#loadId;
     this.#lexer = null;
     this.#parser = null;
+    this.#tokenCache = null;
+    this.#tokenSource = null;
+    this.#tokenLanguage = null;
 
     try {
       await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
@@ -456,19 +461,55 @@ class Editor extends HTMLElement {
     this.#render();
   }
 
+  #tokenizeSource(source) {
+    const Lexer = this.#lexer;
+    if (!Lexer) return [];
+
+    if (this.#tokenSource === source && this.#tokenLanguage === this.#lang &&
+        Array.isArray(this.#tokenCache)) {
+      return this.#tokenCache;
+    }
+
+    const context = {
+      tokenizeStyle: Editor.lexers.get('css')?.tokenize,
+      tokenizeScript: Editor.lexers.get('js')?.tokenize,
+      tokenizeMarkup: Editor.lexers.get('html')?.tokenize
+    };
+
+    try {
+      const tokens = this.#tokenCache && this.#tokenLanguage === this.#lang &&
+          typeof Lexer.tokenizeIncremental === 'function'
+        ? Lexer.tokenizeIncremental(source, this.#tokenSource, this.#tokenCache, context)
+        : Lexer.tokenize(source, context);
+
+      if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
+      // Incremental lexers validate the changed suffix and reuse previously
+      // validated immutable prefix tokens. Full lexing keeps the full check.
+      if (!(this.#tokenCache && this.#tokenLanguage === this.#lang &&
+            typeof Lexer.tokenizeIncremental === 'function') &&
+          typeof Lexer.validateTokens === 'function') {
+        Lexer.validateTokens(source, tokens);
+      }
+
+      this.#tokenCache = tokens;
+      this.#tokenSource = source;
+      this.#tokenLanguage = this.#lang;
+      return tokens;
+    } catch (error) {
+      debug.error('Editor', 'tokenization:failed', error);
+      this.#tokenCache = null;
+      this.#tokenSource = null;
+      this.#tokenLanguage = null;
+      throw error;
+    }
+  }
+
   #getTokens(source) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) return null;
 
     try {
-      const tokens = Lexer.tokenize(source, {
-        tokenizeStyle: Editor.lexers.get('css')?.tokenize,
-        tokenizeScript: Editor.lexers.get('js')?.tokenize,
-        tokenizeMarkup: Editor.lexers.get('html')?.tokenize
-      });
-      if (typeof Lexer.validateTokens === 'function') Lexer.validateTokens(source, tokens);
-      else if (!Array.isArray(tokens)) throw new TypeError('Lexer returned a non-array result');
-
+      const tokens = this.#tokenizeSource(source);
       // Semantic styling is derived from the AST, never from Lexer lookahead.
       if (this.#parser?.parse) {
         const parsed = this.#parser.parse(tokens, source, { language: this.#lang, editor: this });
