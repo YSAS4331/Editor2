@@ -338,6 +338,54 @@ export class JavaScriptLexer extends Lexer {
   });
 
   static styles = Object.freeze({
+  /**
+   * Re-tokenize from a safe lexical boundary after an edit.
+   * Template literals are conservatively handled by a full pass because
+   * their interpolation state can span arbitrary lines.
+   */
+  static tokenizeIncremental(source, previousSource, previousTokens) {
+    if (typeof source !== 'string' || typeof previousSource !== 'string' ||
+        !Array.isArray(previousTokens) || !previousTokens.length) {
+      return this.tokenize(source);
+    }
+    if (source === previousSource) return previousTokens;
+
+    let commonPrefix = 0;
+    const sharedLength = Math.min(source.length, previousSource.length);
+    while (commonPrefix < sharedLength &&
+           source.charCodeAt(commonPrefix) === previousSource.charCodeAt(commonPrefix)) {
+      commonPrefix++;
+    }
+
+    // A template may leave code-mode state open across lines. Until the
+    // lexer exposes resumable template state, never guess at that boundary.
+    if (previousTokens.some(token => token.type === 'template') ||
+        previousTokens.some((token, index) =>
+          token.value === '${' && previousTokens.slice(index + 1).some(next => next.type === 'template'))) {
+      return this.tokenize(source);
+    }
+
+    let changedIndex = previousTokens.findIndex(token => token.end > commonPrefix);
+    if (changedIndex < 0) changedIndex = previousTokens.length;
+    const restartIndex = Math.max(0, changedIndex - 3);
+    const restartOffset = previousTokens[restartIndex]?.start ?? 0;
+    const prefixTokens = previousTokens.slice(0, restartIndex);
+    const previousSignificant = [...prefixTokens].reverse()
+      .find(token => token.type !== 'plain' && token.type !== 'comment') ?? null;
+
+    const suffixSource = source.slice(restartOffset);
+    const suffixTokens = this.tokenize(suffixSource, {
+      initialPrevious: previousSignificant,
+      prefixTokens: previousSignificant ? [previousSignificant] : []
+    }).map(token => Object.freeze({
+      ...token,
+      start: token.start + restartOffset,
+      end: token.end + restartOffset
+    }));
+
+    return [...prefixTokens, ...suffixTokens];
+  }
+
     keyword: 'var(--one-keyword)',
     contextualKeyword: 'var(--one-keyword)',
     string: 'var(--one-string)',
@@ -361,7 +409,7 @@ export class JavaScriptLexer extends Lexer {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
 
     const tokens = [];
-    let previous = null;
+    let previous = context.initialPrevious ?? null;
     const push = (type, start, end) => {
       if (end <= start) return null;
       const token = this.createToken(source, type, start, end);
@@ -621,8 +669,13 @@ export class JavaScriptLexer extends Lexer {
     };
 
     scanCode(0);
-    const significant = tokens.map((token, index) => ({ token, index }))
-      .filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
+    const prefixSignificant = (context.prefixTokens ?? [])
+      .filter(token => token.type !== 'plain' && token.type !== 'comment')
+      .map(token => ({ token, index: -1 }));
+    const significant = [
+      ...prefixSignificant,
+      ...tokens.map((token, index) => ({ token, index }))
+    ].filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
     const control = new Set(['if','for','while','switch','catch','with']);
     for (let n = 0; n < significant.length; n++) {
       const { token, index } = significant[n];
@@ -630,7 +683,7 @@ export class JavaScriptLexer extends Lexer {
       const beforeBefore = significant[n - 2]?.token;
       const after = significant[n + 1]?.token;
 
-      if (token.type !== 'identifier') continue;
+      if (index < 0 || token.type !== 'identifier') continue;
       let type = null;
       if (before?.value === 'function') type = 'function';
       else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
