@@ -630,7 +630,8 @@ class Editor extends HTMLElement {
     const tokens = this.#getTokens(source);
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {},
-      this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : []);
+      this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
+      this.#diagnosticManager.getDiff());
     this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
       tokenCount: tokens?.length ?? 0
@@ -653,7 +654,8 @@ class Editor extends HTMLElement {
       language: this.#lang,
       tokens: this.#getTokens(source),
       styles: this.#lexer?.styles ?? {},
-      diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : []
+      diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
+      diagnosticDiff: this.#diagnosticManager.getDiff()
     });
   }
 
