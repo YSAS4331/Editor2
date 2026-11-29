@@ -143,7 +143,7 @@ export class ScopeAnalyzer {
       }
     };
 
-    const visit = (node, scope, parent = null, key = '') => {
+    const visitNode = (node, scope, parent = null, key = '') => {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
       switch (node.type) {
         case 'Program':
@@ -324,66 +324,91 @@ export class ScopeAnalyzer {
       }
     };
 
-    const analysisTopLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
-    let reusedStatements = 0;
-    let analyzedStatements = 0;
-    const originalCreateScope = table.createScope.bind(table);
-    const originalDeclare = table.declare.bind(table);
-
-    for (const statement of analysisTopLevelNodes) {
-      if (!statement || typeof statement !== 'object') continue;
-      const cached = scopeFragmentCache.get(statement);
-      if (cached) {
-        reusedStatements++;
-        const scopes = new Map([[0, root]]);
-        for (const event of cached.events) {
+    // Cache semantic traversal fragments at statement granularity throughout
+    // the tree, not only at Program.body. Each fragment is replayed relative to
+    // its parent scope; nested statements maintain their own independent cache.
+    const isFragmentNode = node => !!node && typeof node.type === 'string' && (
+      node.type.endsWith('Statement') ||
+      ['VariableDeclaration','UsingDeclaration','FunctionDeclaration',
+       'ClassDeclaration','ImportDeclaration','ExportNamedDeclaration',
+       'ExportDefaultDeclaration','ExportAllDeclaration','StaticBlock',
+       'CatchClause','ClassMethod','MethodDefinition'].includes(node.type)
+    );
+    const visitFragment = (node, scope, parent, key) => {
+      const cached = scopeFragmentCache.get(node);
+      const replay = events => {
+        const scopes = new Map([[0, scope]]);
+        for (const event of events) {
           if (event.type === 'scope') {
-            const parent = scopes.get(event.parentId) ?? root;
-            const created = originalCreateScope(event.scopeType, parent, event.node);
+            const parentScope = scopes.get(event.parentId) ?? scope;
+            const created = originalCreateScope(event.scopeType, parentScope, event.node);
             scopes.set(event.scopeId, created);
           } else if (event.type === 'declare') {
-            // Go through the normal declaration helper so duplicate diagnostics
-            // and declaration semantics remain identical to a fresh traversal.
-            const target = scopes.get(event.scopeId) ?? root;
-            declare(target, event.name, event.kind, event.node, event.options);
+            declare(scopes.get(event.scopeId) ?? scope, event.name, event.kind, event.node, event.options);
           } else if (event.type === 'reference') {
-            const target = scopes.get(event.scopeId) ?? root;
-            references.push({ node: event.node, scope: target, write: event.write, writeDetail: event.writeDetail });
+            references.push({
+              node: event.node,
+              scope: scopes.get(event.scopeId) ?? scope,
+              write: event.write,
+              writeDetail: event.writeDetail
+            });
           }
         }
-        continue;
+      };
+      if (cached) {
+        reusedStatements++;
+        replay(cached.events);
+        return;
       }
 
       analyzedStatements++;
       const events = [];
-      const scopeIds = new Map([[root, 0]]);
+      const scopeIds = new Map([[scope, 0]]);
       let nextScopeId = 1;
+      const previousFragment = activeFragment;
       activeFragment = { events, scopeIds };
-      table.createScope = (scopeType = 'block', parent = null, node = null) => {
-        const parentId = scopeIds.get(parent) ?? 0;
-        const created = originalCreateScope(scopeType, parent, node);
+      table.createScope = (scopeType = 'block', parentScope = null, scopeNode = null) => {
+        const parentId = scopeIds.get(parentScope) ?? 0;
+        const created = originalCreateScope(scopeType, parentScope, scopeNode);
         const scopeId = nextScopeId++;
         scopeIds.set(created, scopeId);
-        events.push({ type: 'scope', scopeId, parentId, scopeType, node });
+        events.push({ type: 'scope', scopeId, parentId, scopeType, node: scopeNode });
         return created;
       };
-      table.declare = (scope, name, kind, node, options = {}) => {
+      table.declare = (targetScope, name, kind, declarationNode, options = {}) => {
         events.push({
           type: 'declare',
-          scopeId: scopeIds.get(scope) ?? 0,
-          name, kind, node,
+          scopeId: scopeIds.get(targetScope) ?? 0,
+          name, kind, node: declarationNode,
           options: { ...options, bindingPath: options.bindingPath ? [...options.bindingPath] : [] }
         });
-        return originalDeclare(scope, name, kind, node, options);
+        return originalDeclare(targetScope, name, kind, declarationNode, options);
       };
       try {
-        visit(statement, root, ast?.type === 'Program' ? ast : null, 'body');
-        scopeFragmentCache.set(statement, Object.freeze({ events: Object.freeze(events) }));
+        visitNode(node, scope, parent, key);
+        scopeFragmentCache.set(node, Object.freeze({ events: Object.freeze(events) }));
       } finally {
         table.createScope = originalCreateScope;
         table.declare = originalDeclare;
-        activeFragment = null;
+        activeFragment = previousFragment;
       }
+    };
+    const visit = (node, scope, parent = null, key = '') => {
+      if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
+      if (isFragmentNode(node)) {
+        visitFragment(node, scope, parent, key);
+        return;
+      }
+      visitNode(node, scope, parent, key);
+    };
+
+    const originalCreateScope = table.createScope.bind(table);
+    const originalDeclare = table.declare.bind(table);
+    const analysisTopLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
+    let reusedStatements = 0;
+    let analyzedStatements = 0;
+    for (const statement of analysisTopLevelNodes) {
+      if (statement && typeof statement === 'object') visit(statement, root, ast?.type === 'Program' ? ast : null, 'body');
     }
     // Track cross-scope name dependencies while resolving references. This index
     // lets a later incremental pass invalidate only scopes that depend on a
