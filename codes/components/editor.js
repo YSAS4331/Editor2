@@ -606,7 +606,13 @@ class Editor extends HTMLElement {
 
   #renderHighlight() {
     const source = this.#textarea.value;
-    this.#view.renderHighlight(source, this.#getTokens(source), this.#lexer?.styles ?? {});
+    const tokens = this.#getTokens(source);
+    const renderStartedAt = performance.now();
+    this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {});
+    this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
+      sourceLength: source.length,
+      tokenCount: tokens?.length ?? 0
+    });
   }
 
   #renderGutter() {
