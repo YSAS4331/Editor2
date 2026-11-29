@@ -32,6 +32,8 @@ Diagnostics use this shape:
 }
 ```
 
+A resource declaration is represented by a `UsingDeclaration` node with `kind` (`using` or `await using`), an `await` flag, and a `declarations` array of `VariableDeclarator` nodes. `using` bindings are block-scoped and immutable in semantic analysis.
+
 A parse result is always `{ ast, diagnostics }`. A successful parse may still produce warnings or informational diagnostics. Parsers should not mutate the source or token list. The Highlight layer may inspect the AST to style context-sensitive syntax; it does not change the Lexer's original tokens.
 
 ## Registration
