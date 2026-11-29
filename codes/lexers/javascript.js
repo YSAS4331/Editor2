@@ -337,7 +337,6 @@ export class JavaScriptLexer extends Lexer {
     formatting: Object.freeze({})
   });
 
-  static styles = Object.freeze({
   /**
    * Re-tokenize from a safe lexical boundary after an edit.
    * Template literals are conservatively handled by a full pass because
@@ -386,7 +385,10 @@ export class JavaScriptLexer extends Lexer {
     return [...prefixTokens, ...suffixTokens];
   }
 
+
+  static styles = Object.freeze({
     keyword: 'var(--one-keyword)',
+  static styles = Object.freeze({
     contextualKeyword: 'var(--one-keyword)',
     string: 'var(--one-string)',
     template: 'var(--one-string)',
@@ -405,7 +407,7 @@ export class JavaScriptLexer extends Lexer {
     invalid: 'var(--one-error)'
   });
 
-  static tokenize(source) {
+  static tokenize(source, context = {}) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
 
     const tokens = [];
