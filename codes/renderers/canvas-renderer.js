@@ -362,8 +362,8 @@ export class CanvasRenderer extends Renderer {
       const text = line.slice(0, Math.max(0, offset));
       let position = paddingLeft - this.#scrollLeft;
       let segmentStart = 0;
+      for (let index = 0; index < text.length; index++) {
         if (text[index] !== '\t') continue;
-        if (text[index] !== '\\t') continue;
         if (index > segmentStart) position += context.measureText(text.slice(segmentStart, index)).width;
         const relative = position - paddingLeft + this.#scrollLeft;
         position = paddingLeft - this.#scrollLeft + (Math.floor(relative / tabWidth) + 1) * tabWidth;
