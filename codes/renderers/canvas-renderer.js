@@ -354,9 +354,15 @@ export class CanvasRenderer extends Renderer {
     const source = this.#model.source;
     const lineStarts = this.#getLineStarts(source);
     const lines = onlyLines ?? new Set(lineStarts.map((_, index) => index));
-    for (const lineIndex of lines) {
-      const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
-      context.clearRect(0, top, width, lineHeight + 1);
+    if (onlyLines) {
+      // Incremental redraw: clear only the affected visible line bands.
+      for (const lineIndex of lines) {
+        const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
+        context.clearRect(0, top, width, lineHeight + 1);
+      }
+    } else {
+      // Full redraw: also remove stale underlines from lines that no longer exist.
+      context.clearRect(0, 0, width, height);
     }
     const measureX = (line, offset) => {
       const text = line.slice(0, Math.max(0, offset));
