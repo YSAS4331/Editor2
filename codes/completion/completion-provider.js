@@ -57,10 +57,11 @@ export class CompletionProvider {
       'identifier', 'className', 'property', 'function',
       'contextualKeyword', 'keyword', 'constant'
     ]);
+    const isMemberSeparator = token => token?.value === '.' || token?.value === '?.';
     const hasMemberPrefix = memberTokenTypes.has(lastSignificant?.type) &&
-      significant.at(-2)?.value === '.';
+      isMemberSeparator(significant.at(-2));
     const dot = hasMemberPrefix ? significant.at(-2) :
-      lastSignificant?.value === '.' ? lastSignificant : null;
+      isMemberSeparator(lastSignificant) ? lastSignificant : null;
     if (dot) {
       // Read the complete dotted receiver (a.b.c), not just its final token.
       const path = [];
@@ -128,7 +129,17 @@ export class CompletionProvider {
           }
         }
       } else if (baseName) {
-        const resolved = resolveShape(baseName, path);
+        // Support the common fluent pattern where an object method returns this:
+        // builder.step1(). -> resolve back to builder's known object shape.
+        const fluentMatch = before.match(/([$\p{ID_Start}][$\p{ID_Continue}]*)\.([$\p{ID_Start}][$\p{ID_Continue}]*)\(\)\.$/u);
+        const fluentShape = fluentMatch && !path.length
+          ? memberIndex?.objects?.[fluentMatch[1]]?.find(member =>
+              member.name === fluentMatch[2] && member.returnsThis
+            ) ? memberIndex.objects[fluentMatch[1]] : null
+          : null;
+        const resolved = fluentShape
+          ? { shape: fluentShape, className: null }
+          : resolveShape(baseName, path);
         if (resolved?.shape) {
           for (const member of resolved.shape) {
             memberNames.push(member.name);
