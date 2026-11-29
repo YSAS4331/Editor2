@@ -32,7 +32,7 @@ Diagnostics use this shape:
 }
 ```
 
-A parse result is always `{ ast, diagnostics }`. A successful parse may still produce warnings or informational diagnostics. Parsers should not mutate the source or token list.
+A parse result is always `{ ast, diagnostics }`. A successful parse may still produce warnings or informational diagnostics. Parsers should not mutate the source or token list. The Highlight layer may inspect the AST to style context-sensitive syntax; it does not change the Lexer's original tokens.
 
 ## Registration
 
