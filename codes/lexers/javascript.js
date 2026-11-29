@@ -125,7 +125,10 @@ export class JavaScriptLexer extends Lexer {
       id: 'import-meta-property',
       priority: 0,
       showWithoutPrefix: true,
-      match: ({ significant }) => significant.at(-1)?.value==='.' && significant.at(-2)?.value==='import',
+      match: ({ significant, prefix }) =>
+        (significant.at(-1)?.value==='.' && significant.at(-2)?.value==='import') ||
+        (significant.at(-2)?.value==='.' && significant.at(-3)?.value==='import' &&
+          ['meta','defer','source'].some(value=>value.startsWith(prefix.toLowerCase()))),
       items: () => [
         { label: 'meta', insertText: 'meta', kind: 'keyword', detail: 'Module metadata' },
         { label: 'defer', insertText: 'defer', kind: 'keyword', detail: 'Deferred import' },
@@ -136,7 +139,9 @@ export class JavaScriptLexer extends Lexer {
       id: 'new-target-property',
       priority: 0,
       showWithoutPrefix: true,
-      match: ({ significant }) => significant.at(-1)?.value==='.' && significant.at(-2)?.value==='new',
+      match: ({ significant, prefix }) =>
+        (significant.at(-1)?.value==='.' && significant.at(-2)?.value==='new') ||
+        (significant.at(-2)?.value==='.' && significant.at(-3)?.value==='new' && 'target'.startsWith(prefix.toLowerCase())),
       items: () => [
         { label: 'target', insertText: 'target', kind: 'keyword', detail: 'New target meta-property' }
       ]
@@ -144,7 +149,9 @@ export class JavaScriptLexer extends Lexer {
     {
       id: 'import-phase',
       priority: 0,
-      match: ({ previousWord }) => previousWord === 'import',
+      match: ({ previousWord, significant, prefix }) =>
+        previousWord === 'import' ||
+        (significant.at(-2)?.value === 'import' && ['d','de','s','so'].some(value => value.startsWith(prefix.toLowerCase()))),
       items: () => [
         { label: 'defer', insertText: 'defer', kind: 'keyword', detail: 'Deferred module evaluation' },
         { label: 'source', insertText: 'source', kind: 'keyword', detail: 'Module source phase' }
