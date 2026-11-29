@@ -190,14 +190,14 @@ const STYLE = `
       background: transparent;
     }
     .surface.canvas-renderer.composing textarea {
-      color: var(--one-fg);
-      -webkit-text-fill-color: var(--one-fg);
-      caret-color: var(--one-fg);
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
     }
     .surface.canvas-renderer.composing textarea::selection {
-      color: var(--one-fg);
-      -webkit-text-fill-color: var(--one-fg);
-      background: rgba(75,145,220,.28);
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
     }
     textarea {
       z-index: 1;
