@@ -40,6 +40,11 @@ export class Renderer {
     return this;
   }
 
+  setSelection(_selection = {}) {
+    this.#assertActive();
+    return this;
+  }
+
   clear() {
     this.#assertActive();
     this.#host.replaceChildren();
