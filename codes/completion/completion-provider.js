@@ -5,6 +5,32 @@
  */
 import { MemberResolver } from './member-resolver.js';
 
+const getBindingInitializer = symbol => {
+  let expression = symbol?.initializer ?? null;
+  for (const segment of symbol?.bindingPath ?? []) {
+    if (!expression) return null;
+    if (segment.type === 'property' || segment.type === 'computed') {
+      if (expression.type !== 'ObjectExpression') return null;
+      const key = segment.key;
+      const property = [...(expression.properties ?? [])].reverse().find(item => {
+        if (item.type === 'SpreadElement') return false;
+        const propertyKey = item.key?.name ?? item.key?.value;
+        return propertyKey === key;
+      });
+      if (!property) return null;
+      expression = property.value;
+    } else if (segment.type === 'index') {
+      if (expression.type !== 'ArrayExpression') return null;
+      expression = expression.elements?.[segment.index] ?? null;
+    } else {
+      // A rest binding represents a newly-created aggregate, not the
+      // initializer of one specific property.
+      return null;
+    }
+  }
+  return expression;
+};
+
 export class CompletionProvider {
   static complete({ lexer = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
     const before = source.slice(0, position);
@@ -170,19 +196,20 @@ export class CompletionProvider {
       });
       for (const symbol of visibleSymbols) {
         if (!symbol?.name) continue;
+        const initializer = getBindingInitializer(symbol);
+        const isFunction = ['function', 'function-name'].includes(symbol.kind) ||
+          ['FunctionExpression', 'ArrowFunctionExpression'].includes(initializer?.type);
+        const isClass = ['class', 'class-name'].includes(symbol.kind) ||
+          initializer?.type === 'ClassExpression';
         candidates.push({
           label: symbol.name, insertText: symbol.name,
-          kind: ['function', 'function-name'].includes(symbol.kind) ||
-            ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
-              ? 'function'
-              : ['class', 'class-name'].includes(symbol.kind) ||
-                symbol.initializer?.type === 'ClassExpression' ? 'class'
-              : symbol.kind === 'param' ? 'parameter'
-              : 'variable',
-          detail: symbol.kind === 'const' &&
-            ['FunctionExpression', 'ArrowFunctionExpression'].includes(symbol.initializer?.type)
-              ? 'function'
-              : symbol.kind,
+          kind: isFunction ? 'function'
+            : isClass ? 'class'
+            : symbol.kind === 'param' ? 'parameter'
+            : 'variable',
+          detail: isFunction && symbol.kind === 'const'
+            ? 'function'
+            : symbol.kind,
           _priority: 10
         });
       }
