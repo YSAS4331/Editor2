@@ -424,7 +424,13 @@ export class ScopeAnalyzer {
       if (!node || typeof node !== 'object' || typeof node.type !== 'string') return;
       // Container statements must be traversed to reach their nested cached
       // fragments. Cache only leaf fragments to avoid skipping child replay.
-      if (isFragmentNode(node) && !hasNestedFragment(node)) {
+      // A var declaration inside a nested block writes into an ancestor
+      // function/global scope. Replaying its fragment relative to the block
+      // would incorrectly place that binding in the block, so keep that case
+      // on the normal traversal path until external-scope references are encoded.
+      const hoistsOutsideParent = node.type === 'VariableDeclaration' &&
+        node.kind === 'var' && getVarScope(scope) !== scope;
+      if (isFragmentNode(node) && !hoistsOutsideParent && !hasNestedFragment(node)) {
         visitFragment(node, scope, parent, key);
         return;
       }
