@@ -30,6 +30,26 @@ export class JavaScriptParser extends Parser {
     const eat = s => val()===s ? take() : null;
     const expect = (s,msg=`「${s}」が必要です。`) => eat(s) || (report(msg),null);
     const isId = t => !!t && ['identifier','contextualKeyword','function','property','className','constant'].includes(t.type);
+    const isMethodKeyAt = offset => {
+      const token = cur(offset);
+      if (!token) return false;
+      if (token.value === '[') {
+        let depth = 0;
+        for (let n = offset; n < input.length; n++) {
+          if (input[n].value === '[') depth++;
+          else if (input[n].value === ']' && --depth === 0) {
+            return input[n + 1]?.value === '(';
+          }
+        }
+        return false;
+      }
+      return ['identifier','contextualKeyword','function','property','className','constant','string','number','keyword'].includes(token.type)
+        && val(offset + 1) === '(';
+    };
+    const isAccessorPrefix = () =>
+      ['get','set'].includes(val()) && isMethodKeyAt(1);
+    const isAsyncMethodPrefix = () =>
+      val() === 'async' && isMethodKeyAt(1);
     const id = () => {
       const t=cur();
       if(isId(t) || t?.type==='keyword' && ['async','get','set','static','of','from','as'].includes(t.value)) {
@@ -201,10 +221,10 @@ export class JavaScriptParser extends Parser {
         if(eat(';'))continue;
         const m=start(cur());
         let isStatic=false, kind='method', async=false, generator=false;
-        if(val()==='static' && val(1)!=='(' && val(1)!==';' && val(1)!=='=' && val(1)!=='}') { take(); isStatic=true; }
-        if(val()==='async' && val(1)!=='(' && val(1)!==';' && val(1)!=='=') { take(); async=true; }
+        if(val()==='static' && !['(',';','=','}'].includes(val(1))) { take(); isStatic=true; }
+        if(isAsyncMethodPrefix()) { take(); async=true; }
         if(eat('*')) generator=true;
-        if((val()==='get'||val()==='set') && val(1)!=='(' && val(1)!==';' && val(1)!=='=') { kind=take().value; }
+        if(isAccessorPrefix()) kind=take().value;
         const key=classKey();
         if(val()==='(') {
           const params=parameters(), methodBody=block();
@@ -356,9 +376,9 @@ export class JavaScriptParser extends Parser {
             properties.push(node('SpreadElement',s,a.end,{argument:a}));
           } else {
             let async=false, generator=false, kind='init', computed=false;
-            if(val()==='async' && val(1)!==':' && val(1)!==',' && val(1)!=='}' && val(1)!=='(') { take(); async=true; }
+            if(isAsyncMethodPrefix()) { take(); async=true; }
             if(eat('*')) generator=true;
-            if((val()==='get'||val()==='set') && val(1)!==':' && val(1)!==',' && val(1)!=='}' && val(1)!=='(') kind=take().value;
+            if(isAccessorPrefix()) kind=take().value;
             let key;
             if(eat('[')) { const expressionKey=expression(); const close=expect(']'); key=node('ComputedPropertyName',expressionKey.start,close?.end ?? expressionKey.end,{expression:expressionKey}); computed=true; }
             else key=primary();
