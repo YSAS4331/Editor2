@@ -15,6 +15,8 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
+import { lexerRegistry } from '../lexers/registry.js';
+import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
@@ -23,7 +25,36 @@ import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 
 class Editor extends HTMLElement {
   static languages = languageRegistry.languages;
+  static lexers = lexerRegistry.languages;
+  static parsers = parserRegistry.languages;
+  static lexerLoadPromise = null;
+  static parserLoadPromise = null;
+
   static registerLanguage(definition) { return languageRegistry.register(definition); }
+
+  static loadLexers() {
+    if (!Editor.lexerLoadPromise) {
+      Editor.lexerLoadPromise = import('../lexers/index.js')
+        .then(() => Editor.lexers)
+        .catch(error => {
+          Editor.lexerLoadPromise = null;
+          throw error;
+        });
+    }
+    return Editor.lexerLoadPromise;
+  }
+
+  static loadParsers() {
+    if (!Editor.parserLoadPromise) {
+      Editor.parserLoadPromise = import('../parsers/index.js')
+        .then(() => Editor.parsers)
+        .catch(error => {
+          Editor.parserLoadPromise = null;
+          throw error;
+        });
+    }
+    return Editor.parserLoadPromise;
+  }
 
   static get observedAttributes() {
     return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
@@ -446,7 +477,7 @@ class Editor extends HTMLElement {
     this.#diagnosticSource = null;
 
     try {
-      await import('../languages/index.js');
+      await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
       const language = languageRegistry.get(lang);
       if (!language) throw new Error(`No language registered for "${lang}"`);
       const Lexer = language.lexer;
