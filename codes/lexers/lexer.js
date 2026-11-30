@@ -6,7 +6,6 @@
  */
 export class Lexer {
 );
-);
 
   static tokenize() {
     throw new TypeError(`${this.name} must implement static tokenize(source, context)`);
