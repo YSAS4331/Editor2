@@ -8,58 +8,10 @@ import { Lexer } from './lexer.js';
  * exact UTF-16 source ranges for the editor renderer.
  */
 export class HTMLLexer extends Lexer {
-  static langMap = ['html', 'htm', 'xhtml'];
 
-  static styles = Object.freeze({
-    tag: 'var(--one-class)',
-    'tag-bracket': 'var(--one-punc)',
-    attribute: 'var(--one-property)',
-    'attribute-equals': 'var(--one-punc)',
-    string: 'var(--one-string)',
-    'unquoted-attribute': 'var(--one-string)',
-    comment: 'var(--one-comment)',
-    doctype: 'var(--one-keyword)',
-    declaration: 'var(--one-keyword)',
-    entity: 'var(--one-number)',
-    text: 'var(--one-fg)',
-    invalid: 'var(--one-error)'
-  });
+);
 
-  static editor = Object.freeze({
-    indent: Object.freeze({
-      increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
-      decrease: /^\s*<\/[\w:-]+\s*>/
-    }),
-    pairs: Object.freeze({
-      enabled: true,
-      rules: Object.freeze([
-        {
-          type: 'function',
-          match: ({ before, event }) => {
-            if (event.key !== '>') return null;
-
-            const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
-            if (!match || /\/$/.test(before)) return null;
-
-            const tagName = match[1];
-            const voidElements = new Set([
-              'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
-              'link', 'meta', 'param', 'source', 'track', 'wbr'
-            ]);
-            if (voidElements.has(tagName.toLowerCase())) return null;
-
-            return {
-              open: '>',
-              close: `</${tagName}>`,
-              cursorOffset: 1
-            };
-          }
-        }
-      ])
-    }),
-    comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
-    completion: Object.freeze({})
-  });
+);
 
   static tokenize(source) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
