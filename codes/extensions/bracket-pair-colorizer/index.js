@@ -1,12 +1,12 @@
 import { loadLanguage } from '../../languages/index.js';
 
 const PALETTE = Object.freeze([
-  'rgba(66, 153, 225, 0.28)',
-  'rgba(72, 187, 120, 0.28)',
-  'rgba(237, 137, 54, 0.28)',
-  'rgba(159, 122, 234, 0.28)',
-  'rgba(236, 72, 153, 0.28)',
-  'rgba(20, 184, 166, 0.28)'
+  '#D19A00',
+  '#A45AC7',
+  '#1682C4',
+  '#278A46',
+  '#D05A22',
+  '#C43D72'
 ]);
 
 const OPEN = Object.freeze({ '(': ')', '[': ']', '{': '}' });
@@ -78,7 +78,7 @@ export const BracketPairColorizer = Object.freeze({
               from: match.from,
               to: match.to,
               kind: 'highlight',
-              options: { background: match.color }
+              options: { color: match.color }
             });
           }
         } while (pending && !disposed);
