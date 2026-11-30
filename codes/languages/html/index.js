@@ -69,9 +69,9 @@ const emmetRule = Object.freeze({
   priority: -40,
   showWithoutPrefix: true,
   match: ({ source, position, tokens }) => {
-    const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+    const lineStart = source.lastIndexOf('\n', position - 1) + 1;
     const line = source.slice(lineStart, position);
-    const match = line.match(/^([\\t ]*)(\\S+)$/);
+    const match = line.match(/^([\t ]*)(\S+)$/);
     if (!match) return false;
 
     const abbreviationStart = lineStart + match[1].length;
@@ -90,9 +90,9 @@ const emmetRule = Object.freeze({
     }
   },
   items: ({ source, position }) => {
-    const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+    const lineStart = source.lastIndexOf('\n', position - 1) + 1;
     const line = source.slice(lineStart, position);
-    const match = line.match(/^([\\t ]*)(\\S+)$/);
+    const match = line.match(/^([\t ]*)(\S+)$/);
     if (!match) return [];
 
     const replaceFrom = lineStart + match[1].length;
