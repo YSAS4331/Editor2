@@ -34,8 +34,14 @@ function canonicalize(id) {
 function mergeDefinitions(parent, child) {
   const mergeValue = (base, override) => {
     if (override === undefined) return base;
-    if (!base || !override || typeof base !== 'object' || typeof override !== 'object' ||
-        Array.isArray(base) || Array.isArray(override)) return override;
+    const isPlainObject = value => {
+      if (!value || typeof value !== 'object') return false;
+      const prototype = Object.getPrototypeOf(value);
+      return prototype === Object.prototype || prototype === null;
+    };
+    // RegExp, Date, class instances, and other non-plain objects are values,
+    // not mergeable configuration maps. Preserve them as-is.
+    if (!isPlainObject(base) || !isPlainObject(override)) return override;
     const result = { ...base };
     for (const [key, value] of Object.entries(override)) {
       result[key] = key in base ? mergeValue(base[key], value) : value;
