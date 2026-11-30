@@ -1,10 +1,11 @@
 import { HTMLLexer } from '../../lexers/html.js';
+import { HTMLParser } from '../../parsers/html.js';
 
 export const HTMLLanguage = Object.freeze({
   id: 'html',
   aliases: Object.freeze(['htm', 'xhtml']),
   lexer: HTMLLexer,
-  parser: null,
+  parser: HTMLParser,
   styles: Object.freeze({
     tag: 'var(--one-class)', 'tag-bracket': 'var(--one-punc)',
     attribute: 'var(--one-property)', 'attribute-equals': 'var(--one-punc)',
