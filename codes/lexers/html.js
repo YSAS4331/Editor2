@@ -7,6 +7,23 @@ export class HTMLLexer extends MarkupLexer {
   static langMap = ['html', 'htm', 'xhtml'];
   static rawTextElements = new Set(['script', 'style']);
 
+  static getEmbeddedLanguage(tagName, opening) {
+    if (tagName === 'style') return 'css';
+    if (tagName !== 'script') return null;
+
+    const typeMatch = opening.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
+    const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '')
+      .split(';', 1)[0].trim().toLowerCase();
+    if (['application/json', 'application/ld+json', 'importmap', 'speculationrules'].includes(type)) {
+      return 'json';
+    }
+    if (!type || type === 'module' ||
+        /^(text|application)\/(javascript|ecmascript)$/.test(type)) {
+      return 'javascript';
+    }
+    return null;
+  }
+
   static getEmbeddedLanguageAt(source, position) {
     if (typeof source !== 'string' || !Number.isInteger(position)) return null;
 
@@ -18,19 +35,8 @@ export class HTMLLexer extends MarkupLexer {
       if (position < bodyStart || position > bodyEnd) continue;
 
       const tagName = match[1].toLowerCase();
-      if (tagName === 'style') return 'css';
-
-      const typeMatch = match[2].match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-      const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '')
-        .split(';', 1)[0].trim().toLowerCase();
-      if (['application/json', 'application/ld+json', 'importmap', 'speculationrules'].includes(type)) {
-        return 'json';
-      }
-      if (!type || type === 'module' ||
-          /^(text|application)\/(javascript|ecmascript)$/.test(type)) {
-        return 'javascript';
-      }
-      return null;
+      const opening = source.slice(match.index, bodyStart);
+      return this.getEmbeddedLanguage(tagName, opening);
     }
     return null;
   }
