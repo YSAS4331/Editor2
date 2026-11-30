@@ -619,7 +619,8 @@ class Editor extends HTMLElement {
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
     this.#recordPerformance('parser', performance.now() - parserStartedAt, {
-      cacheHit: false, mode: incremental ? 'incremental' : 'full',
+      cacheHit: false, mode: result?.incremental?.mode ?? (incremental ? 'incremental' : 'full'),
+      ...(result?.incremental ?? {}),
       sourceLength: source.length, tokenCount: tokens.length,
       diagnosticCount: result?.diagnostics?.length ?? 0
     });
