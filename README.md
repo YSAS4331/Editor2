@@ -58,6 +58,8 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 - `styles` — トークンの表示スタイル
 - `editor` — インデント、自動補完などの編集ルール
 
+Emmet は通常の補完 UI に候補として統合し、言語定義のトップレベル `emmet` 設定で有効化します。たとえば HTML では `emmet: { apply: true, options: { tags: { void, known }, requireOperator, aliases, classAttrName, selfClosingSlash } }` のように、言語ごとのタグ仕様と展開ルールを渡します。エイリアスは `{ name, type, value }` 形式で、`type` は `tag`・`class`・`id` を指定できます。Emmet モジュール自体は HTML / SVG / XML を判定せず、渡されたオプションだけを使って解析・生成します。
+
 `codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
 ### Processing pipeline
