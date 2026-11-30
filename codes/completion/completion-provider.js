@@ -288,7 +288,8 @@ export class CompletionProvider {
       const old = items.get(item.label);
       if (!old || item._priority < old._priority) items.set(item.label, Object.freeze({
         label: item.label, insertText: item.insertText,
-        kind: item.kind ?? 'text', detail: item.detail ?? ''
+        kind: item.kind ?? 'text', detail: item.detail ?? '',
+        ...(Number.isInteger(item.cursorOffset) ? { cursorOffset: item.cursorOffset } : {})
       }));
     }
     const rank = { variable: 0, parameter: 0, function: 1, class: 2, snippet: 3, keyword: 4, constant: 5 };
