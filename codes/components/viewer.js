@@ -110,7 +110,8 @@ class Viewer extends HTMLElement {
     const language = await Editor.loadLanguage(lang);
     if (lang !== this.#lang) return null;
     this.#lexer = language?.lexer ?? null;
-    this.#parser = language?.parser ?? null;
+    this.#parser = language?.parser ??
+      (lang === 'plain' ? (await import('../parsers/plain.js')).PlainParser : null);
     const Parser = this.#parser;
     if (!Parser) return null;
     const source = this.value;
