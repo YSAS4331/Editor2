@@ -252,14 +252,9 @@ export class Extensions {
           dispose();
           return true;
         }
-        const owned = [...ownedMarkers.entries()].find(([, dispose]) => {
-          const marker = markers.value.markers.find(item =>
-            item.metadata.extensionKey === [...ownedMarkers.keys()].find(key => ownedMarkers.get(key) === dispose)
-          );
-          return marker === target;
-        });
-        if (owned) {
-          owned[1]();
+        const key = target?.metadata?.extensionKey;
+        if (key && ownedMarkers.has(key)) {
+          ownedMarkers.get(key)();
           return true;
         }
         return markers.remove(target);
