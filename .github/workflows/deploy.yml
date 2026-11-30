@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -80,6 +80,14 @@ jobs:
           find build -type f -name "*.css" -print0 | while IFS= read -r -d '' file; do
             cleancss -O2 -o "$file" "$file"
           done
+
+      - name: Publish CDN build to main
+        uses: peaceiris/actions-gh-pages@v4
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          publish_branch: main
+          publish_dir: ./build
+          force_orphan: true
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5
