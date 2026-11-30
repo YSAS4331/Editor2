@@ -130,6 +130,7 @@ export class JavaScriptParser extends Parser {
     ));
     const statementTarget = findSmallestReparseableStatement(previousResult.ast, prefix);
     const isNestedStatement = statementTarget?.path?.length > 2;
+    let nestedParseDetails = null;
     if (isNestedStatement && statementTarget.node.start <= prefix &&
         oldEnd <= statementTarget.node.end) {
       const target = statementTarget.node;
@@ -141,6 +142,14 @@ export class JavaScriptParser extends Parser {
       const parsedNode = parsedTarget.ast?.body?.length === 1
         ? parsedTarget.ast.body[0]
         : null;
+      nestedParseDetails = {
+        tokenCount: targetTokens.length,
+        bodyCount: parsedTarget.ast?.body?.length ?? 0,
+        parsedNodeType: parsedNode?.type ?? null,
+        parsedStart: parsedNode?.start ?? null,
+        parsedEnd: parsedNode?.end ?? null,
+        diagnosticCount: parsedTarget.diagnostics?.length ?? 0
+      };
       if (parsedNode && parsedNode.type === target.type) {
         const shiftSubtree = (value, amount) => {
           if (Array.isArray(value)) return value.map(item => shiftSubtree(item, amount));
@@ -309,7 +318,8 @@ export class JavaScriptParser extends Parser {
             ? 'candidate-not-nested'
             : statementTarget.node.start > prefix || oldEnd > statementTarget.node.end
               ? 'edit-outside-candidate'
-              : 'nested-fragment-parse-failed'
+              : 'nested-fragment-parse-failed',
+        nestedParseDetails
       })
     });
   }
