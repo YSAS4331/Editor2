@@ -87,7 +87,8 @@ export function parseEmmet(source, options = {}) {
   if (options.requireOperator && !hasOperator) {
     throw new SyntaxError('An Emmet operator is required');
   }
-  if (!options.requireOperator && known.size && !hasOperator && !known.has(value)) {
+  const isKnownAlias = aliases.some(item => item?.type === 'tag' && item.name === value);
+  if (!options.requireOperator && known.size && !hasOperator && !known.has(value) && !isKnownAlias) {
     throw new SyntaxError('Unknown bare tag abbreviation');
   }
 
