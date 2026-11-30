@@ -127,7 +127,7 @@ export class Extensions {
     for (const { api } of this.#active.values()) value = await api.processInsertion?.(value, context) ?? value;
     return value;
   }
-  beginInsertion(context) {
+  beginInsertion({ input, ...context }) {
     let selection = null;
     for (const entry of this.#active.values()) {
       const result = entry.api.beginInsertion?.({ ...context, editor: entry.context.editor });
@@ -138,7 +138,7 @@ export class Extensions {
   handleInput(context) {
     for (const entry of this.#active.values()) entry.api.handleInput?.({ ...context, editor: entry.context.editor });
   }
-  handleKeydown(context) {
+  handleKeydown({ syncSelection, ...context }) {
     for (const entry of this.#active.values()) {
       if (entry.api.handleKeydown?.({ ...context, editor: entry.context.editor })) return true;
     }
@@ -215,7 +215,14 @@ export class Extensions {
         subscriptions.add(dispose);
         return Object.freeze({ key, dispose });
       },
-      remove: target => markers?.remove(target) ?? false,
+      remove: target => {
+        if (!markers) return false;
+        if (typeof target !== 'string') return markers.remove(target);
+        const next = markers.value.filter(marker => marker.key !== target);
+        if (next.length === markers.size) return false;
+        markers.set(next, 'remove');
+        return true;
+      },
       clear: () => {
         if (!markers) return false;
         const owned = markers.value.markers.filter(item => String(item.key ?? '').startsWith(`${name}:`)).map(item => item.key);
