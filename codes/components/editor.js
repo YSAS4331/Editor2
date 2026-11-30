@@ -17,6 +17,7 @@ import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
 import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
+import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
@@ -541,7 +542,7 @@ class Editor extends HTMLElement {
     const context = {
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
-        parser: languageRegistry.get(language)?.parser
+        parser: parserRegistry.get(language)
       })
     };
 
@@ -627,7 +628,7 @@ class Editor extends HTMLElement {
       editor: this,
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
-        parser: languageRegistry.get(language)?.parser
+        parser: parserRegistry.get(language)
       }),
       getEmbeddedLanguageAt: (text, position) =>
         typeof this.#lexer?.getEmbeddedLanguageAt === 'function'
@@ -644,7 +645,9 @@ class Editor extends HTMLElement {
     const parsedResult = incremental
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
-    const result = Parser.parseEmbedded(parsedResult, source, context);
+    const result = typeof Parser.parseEmbedded === 'function'
+      ? Parser.parseEmbedded(parsedResult, source, context)
+      : parsedResult;
     this.#recordPerformance('parser', performance.now() - parserStartedAt, {
       cacheHit: false, mode: result?.incremental?.mode ?? (incremental ? 'incremental' : 'full'),
       ...(result?.incremental ?? {}),
