@@ -24,10 +24,10 @@ export class HTMLLexer extends MarkupLexer {
     return null;
   }
 
-  static getEmbeddedLanguageAt(source, position) {
+  static getEmbeddedRegionAt(source, position) {
     if (typeof source !== 'string' || !Number.isInteger(position)) return null;
 
-    const pattern = /<(script|style)\b([^>]*)>([\s\S]*?)(<\/\s*\1\s*>|$)/gi;
+    const pattern = /<(script|style)\\b([^>]*)>([\\s\\S]*?)(<\\/\\s*\\1\\s*>|$)/gi;
     let match;
     while ((match = pattern.exec(source))) {
       const bodyStart = match.index + match[0].indexOf('>') + 1;
@@ -36,9 +36,16 @@ export class HTMLLexer extends MarkupLexer {
 
       const tagName = match[1].toLowerCase();
       const opening = source.slice(match.index, bodyStart);
-      return this.getEmbeddedLanguage(tagName, opening);
+      const language = this.getEmbeddedLanguage(tagName, opening);
+      return language
+        ? Object.freeze({ language, start: bodyStart, end: bodyEnd })
+        : null;
     }
     return null;
+  }
+
+  static getEmbeddedLanguageAt(source, position) {
+    return this.getEmbeddedRegionAt(source, position)?.language ?? null;
   }
 }
 
