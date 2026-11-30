@@ -217,6 +217,7 @@ export const HTMLLanguage = Object.freeze({
       rules: Object.freeze([
         {
           type: 'function',
+          close: '}',
           match: ({ source, start, event, tokens, token }) => {
             if (event.key !== '{' || token?.language) return null;
             const lineStart = source.lastIndexOf('\n', start - 1) + 1;
@@ -236,6 +237,7 @@ export const HTMLLanguage = Object.freeze({
         },
         {
           type: 'function',
+          close: '"',
           match: ({ source, start, event, ast, token }) => {
             if (event.key !== '"' || token?.type === 'string' || token?.language || !ast) return null;
             const visit = node => {
