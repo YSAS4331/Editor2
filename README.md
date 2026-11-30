@@ -129,7 +129,7 @@ Editor2/
 
 開発用ブランチは `dev` です。主な開発対象は `codes/` 以下です。
 
-`dev` への push を契機に GitHub Actions が esbuild でバンドル・minify し、生成物を `main` に公開します。`main` は jsDelivr (`@main`) から配信するビルド成果物専用ブランチです。Cloudflare Pages は `main` ブランチを公開元として利用します。ソースは `dev` の `codes/` 以下で管理します。
+`dev` への push を契機に GitHub Actions が esbuild でバンドル・minify し、生成物を `main` に公開します。`main` は jsDelivr (`@main`) から配信するビルド成果物専用ブランチです。ソースは `dev` の `codes/` 以下で管理します。
 
 ## Deployment
 
