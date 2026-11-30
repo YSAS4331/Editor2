@@ -6,7 +6,15 @@ const loaders = Object.freeze({
 export class Extensions {
   #editor; #active = new Map(); #loading = new Map();
   constructor(editor) { this.#editor = editor; }
-  get EnabledExtensions() { return Object.freeze([...this.#active.keys()]); }
+  get EnabledExtensions() {
+    const manager = this;
+    return Object.freeze({
+      has: id => manager.has(id),
+      list: () => manager.list(),
+      values: () => manager.#active.keys(),
+      [Symbol.iterator]: () => manager.#active.keys()
+    });
+  }
   has(id) { return this.#active.has(String(id)); }
   get(id) { return this.#active.get(String(id))?.api ?? null; }
   list() { return [...this.#active.keys()]; }
