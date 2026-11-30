@@ -50,16 +50,18 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 言語ごとの設定は `codes/languages/<language>/index.js` に定義します。定義には主に次の情報をまとめます。
 
 - `id` / `aliases` — 言語 ID と別名
+- `extends` — 1つの親言語から設定を継承
+- `embeddedLanguages` — HTML 内の `<script>` / `<style>` などで利用する言語の宣言
 - `lexer` — トークン化
 - `parser` — 構文解析（対応する言語のみ）
 - `styles` — トークンの表示スタイル
 - `editor` — インデント、自動補完などの編集ルール
 
-`codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義だけを `import()` し、`LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
+`codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
 ### Processing pipeline
 
-言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は Promise と ES Modules のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。定義に含まれる Lexer・Parser・スタイル・編集ルールを使って、その言語の編集体験を構成します。
+言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は ES Modules と Registry のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。`extends` はスタイル・編集設定・補完設定をオブジェクト単位でマージし、配列は子定義で置き換えます。`embeddedLanguages` は継承とは独立して埋め込み言語を宣言し、HTML では JavaScript と JSON のトークン化に利用します。CSS は定義上の対応先として予約しており、CSS Lexer の実装後に有効になります。
 
 - **Lexer** — ソースコードをトークン列に変換
 - **Parser** — トークン列を AST などの構文情報に変換
