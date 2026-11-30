@@ -8,8 +8,12 @@ const loaders = new Map([
 
 export class Extensions {
   static register(id, loader) {
-    if (!id || typeof loader !== 'function') {
-      throw new TypeError('An extension id and loader are required');
+    if (!id || (typeof loader !== 'function' && (!loader || typeof loader !== 'object'))) {
+      throw new TypeError('An extension id and loader or definition are required');
+    }
+    if (typeof loader !== 'function') {
+      const definition = loader;
+      loader = async () => ({ default: definition });
     }
     if (loaders.has(String(id))) {
       throw new Error(`Extension "${id}" is already registered`);
@@ -29,6 +33,18 @@ export class Extensions {
   constructor(editor) {
     this.#editor = editor;
   }
+
+  register(id, loaderOrDefinition) {
+    return Extensions.register(id, loaderOrDefinition);
+  }
+
+  unregister(id) {
+    const name = String(id);
+    if (this.#active.has(name) || this.#loading.has(name)) throw new Error(`Cannot unregister active extension "${name}"`);
+    return Extensions.unregister(name);
+  }
+
+  get RegisteredExtensions() { return Object.freeze([...loaders.keys()]); }
 
   get EnabledExtensions() {
     const manager = this;
