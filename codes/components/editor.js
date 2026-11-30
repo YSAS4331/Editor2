@@ -679,10 +679,22 @@ class Editor extends HTMLElement {
                   editor: this
                 });
                 for (const diagnostic of embeddedResult?.diagnostics ?? []) {
+                  const start = diagnostic?.start;
+                  const end = diagnostic?.end;
+
+                  // Embedded parsers only own the embedded source. Reject invalid
+                  // or out-of-range spans instead of allowing them to underline
+                  // the surrounding HTML (for example, the closing </script>).
+                  if (!Number.isInteger(start) || !Number.isInteger(end) ||
+                      start < 0 || end < start ||
+                      start > embeddedSource.length || end > embeddedSource.length) {
+                    continue;
+                  }
+
                   diagnostics.push(Object.freeze({
                     ...diagnostic,
-                    start: bodyStart + diagnostic.start,
-                    end: bodyStart + diagnostic.end
+                    start: bodyStart + start,
+                    end: bodyStart + end
                   }));
                 }
               } catch (error) {
