@@ -21,7 +21,7 @@
 `codes/index.html` がデモページです。
 
 ```html
-<script type="module" src="./components/editor.js"></script>
+<script type="module" src="https://cdn.jsdelivr.net/gh/YSAS4331/Editor2@dev/codes/components/editor.js"></script>
 
 <com-editor lang="javascript"></com-editor>
 ```
