@@ -5,7 +5,6 @@
  * Tokens use UTF-16 offsets and half-open [start, end) ranges.
  */
 export class Lexer {
-);
 
   static tokenize() {
     throw new TypeError(`${this.name} must implement static tokenize(source, context)`);
