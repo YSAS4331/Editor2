@@ -297,7 +297,19 @@ export class JavaScriptParser extends Parser {
         reparseRange: Object.freeze({ start: regionStart, end: newRegionEnd }),
         reusedBefore: first,
         reusedAfter: previousBody.length - last - 1,
-        replacedTopLevelNodes: replacement.length
+        replacedTopLevelNodes: replacement.length,
+        nestedCandidate: statementTarget?.node?.type ?? null,
+        nestedCandidateRange: statementTarget?.node
+          ? Object.freeze({ start: statementTarget.node.start, end: statementTarget.node.end })
+          : null,
+        nestedCandidatePathLength: statementTarget?.path?.length ?? 0,
+        nestedFallbackReason: !statementTarget
+          ? 'no-statement-candidate'
+          : !isNestedStatement
+            ? 'candidate-not-nested'
+            : statementTarget.node.start > prefix || oldEnd > statementTarget.node.end
+              ? 'edit-outside-candidate'
+              : 'nested-fragment-parse-failed'
       })
     });
   }
