@@ -124,8 +124,8 @@ export class MarkupLexer extends Lexer {
 
           if (tagName === 'script') {
             const typeMatch = opening.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-            const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
-            if (['application/json', 'application/ld+json', 'importmap'].includes(type)) {
+            const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').split(';', 1)[0].trim().toLowerCase();
+            if (['application/json', 'application/ld+json', 'importmap', 'speculationrules'].includes(type)) {
               tokenizer = context.tokenizeJSON;
               embeddedLanguage = 'json';
             } else if (!type || type === 'module' ||
