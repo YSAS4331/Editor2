@@ -30,7 +30,33 @@ export class HTMLLexer extends Lexer {
       increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
       decrease: /^\s*<\/[\w:-]+\s*>/
     }),
-    pairs: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
+    pairs: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([
+        {
+          type: 'function',
+          match: ({ before, event }) => {
+            if (event.key !== '>') return null;
+
+            const match = before.match(/<([A-Za-z][\\w:-]*)(?:\\s[^<>]*)?$/);
+            if (!match || /\\/$/.test(before)) return null;
+
+            const tagName = match[1];
+            const voidElements = new Set([
+              'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input',
+              'link', 'meta', 'param', 'source', 'track', 'wbr'
+            ]);
+            if (voidElements.has(tagName.toLowerCase())) return null;
+
+            return {
+              open: '>',
+              close: `</${tagName}>`,
+              cursorOffset: 1
+            };
+          }
+        }
+      ])
+    }),
     comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
     completion: Object.freeze({})
   });
