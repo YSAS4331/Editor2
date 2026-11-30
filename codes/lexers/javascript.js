@@ -389,36 +389,42 @@ export class JavaScriptLexer extends Lexer {
     const oldLines = splitSourceLines(previousSource);
     const newLines = splitSourceLines(source);
     const oldRows = [];
+    const cachedRows = this.lineTokenCaches.get(previousTokens);
     let oldOffset = 0;
     let carried = [];
 
-    for (const line of oldLines) {
-      const rowStart = oldOffset;
-      const rowEnd = rowStart + line.length;
-      const rowTokens = [];
-      for (const token of previousTokens) {
-        if (token.start >= rowEnd || token.end <= rowStart) continue;
-        const start = Math.max(token.start, rowStart);
-        const end = Math.min(token.end, rowEnd);
-        if (end <= start) continue;
-        if (token.type !== 'plain' && (token.start < rowStart || token.end > rowEnd)) return null;
-        const contextualType = ['property','function','className','constant'].includes(token.type)
-          ? 'identifier'
-          : token.type;
-        rowTokens.push(Object.freeze({
-          ...token,
-          type: contextualType,
-          value: previousSource.slice(start, end),
-          start: start - rowStart,
-          end: end - rowStart
-        }));
+    if (cachedRows?.length === oldLines.length &&
+        cachedRows.every((row, index) => row.text === oldLines[index])) {
+      oldRows.push(...cachedRows);
+    } else {
+      for (const line of oldLines) {
+        const rowStart = oldOffset;
+        const rowEnd = rowStart + line.length;
+        const rowTokens = [];
+        for (const token of previousTokens) {
+          if (token.start >= rowEnd || token.end <= rowStart) continue;
+          const start = Math.max(token.start, rowStart);
+          const end = Math.min(token.end, rowEnd);
+          if (end <= start) continue;
+          if (token.type !== 'plain' && (token.start < rowStart || token.end > rowEnd)) return null;
+          const contextualType = ['property','function','className','constant'].includes(token.type)
+            ? 'identifier'
+            : token.type;
+          rowTokens.push(Object.freeze({
+            ...token,
+            type: contextualType,
+            value: previousSource.slice(start, end),
+            start: start - rowStart,
+            end: end - rowStart
+          }));
+        }
+        oldRows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
+        carried = [
+          ...carried,
+          ...rowTokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
+        ].slice(-2);
+        oldOffset = rowEnd;
       }
-      oldRows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
-      carried = [
-        ...carried,
-        ...rowTokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
-      ].slice(-2);
-      oldOffset = rowEnd;
     }
 
     if (previousTokens.some(token =>
