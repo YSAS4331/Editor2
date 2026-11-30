@@ -146,6 +146,7 @@ export const HTMLLanguage = Object.freeze({
     text: 'var(--one-fg)', invalid: 'var(--one-error)'
   }),
   editor: Object.freeze({
+    emmet: true,
     indent: Object.freeze({
       increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
       decrease: /^\s*<\/[\w:-]+\s*>/
