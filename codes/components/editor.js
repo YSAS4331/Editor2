@@ -629,9 +629,10 @@ class Editor extends HTMLElement {
     const previousResult = this.#parseCache;
     const incremental = !!(previousResult && typeof Parser.parseIncremental === 'function');
     const parserStartedAt = performance.now();
-    const result = incremental
+    const parsedResult = incremental
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
+    const result = this.#appendEmbeddedDiagnostics(parsedResult, source);
     this.#recordPerformance('parser', performance.now() - parserStartedAt, {
       cacheHit: false, mode: result?.incremental?.mode ?? (incremental ? 'incremental' : 'full'),
       ...(result?.incremental ?? {}),
@@ -646,6 +647,57 @@ class Editor extends HTMLElement {
     this.#parseTokens = tokens;
     this.#parseCache = result;
     return result;
+  }
+
+
+  #appendEmbeddedDiagnostics(parsed, source) {
+    const Lexer = this.#lexer;
+    if (!parsed?.ast || typeof Lexer?.getEmbeddedLanguageAt !== 'function') return parsed;
+
+    const diagnostics = [...(parsed.diagnostics ?? [])];
+    const visit = node => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'Element') {
+        const tagName = String(node.normalizedName ?? node.tagName ?? '').toLowerCase();
+        if (tagName === 'script' || tagName === 'style') {
+          const bodyStart = Number.isFinite(node.openEnd) ? node.openEnd : node.start;
+          const bodyEnd = Number.isFinite(node.endTagStart)
+            ? node.endTagStart
+            : (Number.isFinite(node.end) ? node.end : bodyStart);
+          if (bodyEnd >= bodyStart) {
+            const languageId = Lexer.getEmbeddedLanguageAt(source, bodyStart);
+            const EmbeddedLexer = languageId ? lexerRegistry.get(languageId) : null;
+            const EmbeddedParser = languageId ? parserRegistry.get(languageId) : null;
+            if (EmbeddedLexer?.tokenize && EmbeddedParser?.parse) {
+              try {
+                const embeddedSource = source.slice(bodyStart, bodyEnd);
+                const embeddedTokens = EmbeddedLexer.tokenize(embeddedSource);
+                const embeddedResult = EmbeddedParser.parse(embeddedTokens, embeddedSource, {
+                  language: languageId,
+                  embedded: true,
+                  parentLanguage: this.#lang,
+                  editor: this
+                });
+                for (const diagnostic of embeddedResult?.diagnostics ?? []) {
+                  diagnostics.push(Object.freeze({
+                    ...diagnostic,
+                    start: bodyStart + diagnostic.start,
+                    end: bodyStart + diagnostic.end
+                  }));
+                }
+              } catch (error) {
+                debug.warn('Editor', 'embedded-parse:failed (' + languageId + ')', error);
+              }
+            }
+          }
+        }
+      }
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(parsed.ast);
+
+    if (diagnostics.length === (parsed.diagnostics ?? []).length) return parsed;
+    return Object.freeze({ ...parsed, diagnostics: Object.freeze(diagnostics) });
   }
 
   #getTokens(source) {
