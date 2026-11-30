@@ -76,7 +76,6 @@ function findSmallestAstNode(root, position) {
 }
 
 export class JavaScriptParser extends Parser {
-  static langMap = ['js','javascript','mjs','cjs'];
 
   static parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context = {}) {
     const previousBody = previousResult?.ast?.body;
