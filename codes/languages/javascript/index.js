@@ -16,7 +16,7 @@ export const JavaScriptLanguage = Object.freeze({
     operator: 'var(--one-punc)', boolean: 'var(--one-keyword)',
     null: 'var(--one-keyword)', invalid: 'var(--one-error)'
   }),
-  editor: JavaScriptLexer.editor,
+  editor: Object.freeze({}),
   completion: Object.freeze({
     getContext: JavaScriptLexer.getCompletionContext,
     rules: JavaScriptLexer.completionRules,
