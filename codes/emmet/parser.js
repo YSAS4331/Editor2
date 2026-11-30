@@ -1,17 +1,32 @@
-const VOID_ELEMENTS = new Set([
-  'area','base','br','col','embed','hr','img','input','link','meta',
-  'param','source','track','wbr'
-]);
-
 function readUntil(source, state, stops) {
   const start = state.index;
   while (state.index < source.length && !stops.includes(source[state.index])) state.index++;
   return source.slice(start, state.index);
 }
 
-function parseElement(source, state) {
+function resolveAlias(name, type, aliases) {
+  const alias = aliases.find(item => item?.type === type && item.name === name);
+  return typeof alias?.value === 'string' ? alias.value : name;
+}
+
+function cloneNode(node, parent = null) {
+  const copy = {
+    ...node,
+    classes: [...node.classes],
+    attributes: node.attributes.map(item => ({ ...item })),
+    children: [],
+    parent
+  };
+  copy.children = node.children.map(child => cloneNode(child, copy));
+  return copy;
+}
+
+function parseElement(source, state, options) {
   let tag = '';
-  if (/[A-Za-z]/.test(source[state.index] ?? '')) tag = readUntil(source, state, '#.[{*: >+^)');
+  if (/[A-Za-z]/.test(source[state.index] ?? '')) {
+    tag = readUntil(source, state, '#.[{*: >+^)');
+    tag = resolveAlias(tag, 'tag', options.aliases);
+  }
   const node = { tag: tag || 'div', id: '', classes: [], attributes: [], text: '', children: [], parent: null, count: 1 };
 
   while (state.index < source.length) {
@@ -20,8 +35,8 @@ function parseElement(source, state) {
       state.index++;
       const value = readUntil(source, state, '#.[{*: >+^)');
       if (!value) throw new SyntaxError('Expected an id or class name');
-      if (char === '#') node.id = value;
-      else node.classes.push(value);
+      if (char === '#') node.id = resolveAlias(value, 'id', options.aliases);
+      else node.classes.push(resolveAlias(value, 'class', options.aliases));
     } else if (char === '[') {
       state.index++;
       const raw = readUntil(source, state, ']');
@@ -57,14 +72,32 @@ function parseElement(source, state) {
   return node;
 }
 
-export function parseEmmet(source) {
+export function parseEmmet(source, options = {}) {
+  const tags = options.tags ?? {};
+  const known = new Set(tags.known ?? []);
+  const aliases = Array.isArray(options.aliases) ? options.aliases : [];
+  const normalized = {
+    known,
+    aliases
+  };
+  const value = String(source ?? '').trim();
+  if (!value) throw new SyntaxError('Empty abbreviation');
+
+  const hasOperator = /[>+^#.[{*(:]/.test(value);
+  if (options.requireOperator && !hasOperator) {
+    throw new SyntaxError('An Emmet operator is required');
+  }
+  if (!options.requireOperator && known.size && !hasOperator && !known.has(value)) {
+    throw new SyntaxError('Unknown bare tag abbreviation');
+  }
+
   const state = { index: 0 };
   const roots = [];
   let parent = null;
   let last = null;
 
-  while (state.index < source.length) {
-    const char = source[state.index];
+  while (state.index < value.length) {
+    const char = value[state.index];
     if (/\s/.test(char)) { state.index++; continue; }
     if (char === '>') {
       if (!last) throw new SyntaxError('Missing parent element');
@@ -89,19 +122,19 @@ export function parseEmmet(source) {
       state.index++;
       const groupStart = state.index;
       let depth = 1;
-      while (state.index < source.length && depth) {
-        if (source[state.index] === '(') depth++;
-        else if (source[state.index] === ')') depth--;
+      while (state.index < value.length && depth) {
+        if (value[state.index] === '(') depth++;
+        else if (value[state.index] === ')') depth--;
         if (depth) state.index++;
       }
       if (depth) throw new SyntaxError('Unclosed group');
-      const group = parseEmmet(source.slice(groupStart, state.index));
+      const group = parseEmmet(value.slice(groupStart, state.index), options);
       state.index++;
-      const countMatch = source.slice(state.index).match(/^\*(\d+)/);
+      const countMatch = value.slice(state.index).match(/^\*(\d+)/);
       const count = countMatch ? Math.min(100, Number(countMatch[1])) : 1;
       if (countMatch) state.index += countMatch[0].length;
       const copies = [];
-      for (let i = 0; i < count; i++) copies.push(...structuredClone(group));
+      for (let i = 0; i < count; i++) copies.push(...group.map(node => cloneNode(node)));
       for (const node of copies) {
         node.parent = parent;
         if (parent) parent.children.push(node);
@@ -111,7 +144,7 @@ export function parseEmmet(source) {
       continue;
     }
 
-    const node = parseElement(source, state);
+    const node = parseElement(value, state, normalized);
     const copies = Array.from({ length: node.count }, (_, index) => ({
       ...node,
       id: node.id ? (node.count > 1 ? node.id + (index + 1) : node.id) : '',
@@ -125,12 +158,10 @@ export function parseEmmet(source) {
       else roots.push(copy);
     }
     last = copies.at(-1);
-    if (state.index < source.length && !'>+^)'.includes(source[state.index]) && !/\s/.test(source[state.index])) {
+    if (state.index < value.length && !'>+^)'.includes(value[state.index]) && !/\s/.test(value[state.index])) {
       throw new SyntaxError('Unexpected abbreviation token');
     }
   }
   if (!roots.length) throw new SyntaxError('Empty abbreviation');
   return roots;
 }
-
-export { VOID_ELEMENTS };
