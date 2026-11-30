@@ -23,6 +23,7 @@ import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
+import { parseSnippet, SnippetSession } from '../snippet/index.js';
 
 class Editor extends HTMLElement {
   static languages = languageRegistry.languages;
@@ -65,6 +66,8 @@ class Editor extends HTMLElement {
   #tab = '  ';
   #language = null;
   #emmet = null;
+  #snippet = null;
+  #snippetValue = '';
   #lexer = null;
   #parser = null;
   #tokenCache = null;
@@ -364,6 +367,7 @@ class Editor extends HTMLElement {
       ? item.insertText + '()'
       : item.insertText;
     let cursorOffset = item.cursorOffset;
+    let tabstops = [];
 
     if (item.kind === 'Emmet') {
       const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab, options: this.#language?.emmet?.options ?? {} });
@@ -374,12 +378,28 @@ class Editor extends HTMLElement {
       insertText = lines.map((line, lineIndex) =>
         lineIndex === 0 ? line : baseIndent + line
       ).join('\n');
-      const precedingLines = expanded.text.slice(0, expanded.cursorOffset).split('\n').length - 1;
-      cursorOffset = expanded.cursorOffset + baseIndent.length * precedingLines;
+      const indentBeforeCursor = expanded.text.slice(0, expanded.cursorOffset ?? expanded.text.length).split('\n').length - 1;
+      cursorOffset = (expanded.cursorOffset ?? expanded.text.length) + baseIndent.length * indentBeforeCursor;
+      const parsed = parseSnippet(insertText);
+      insertText = parsed.text;
+      tabstops = parsed.tabstops.map(stop => ({
+        ...stop,
+        start: stop.start,
+        end: stop.end
+      }));
+      if (!tabstops.length && Number.isInteger(cursorOffset)) {
+        tabstops = [{ index: 0, start: cursorOffset, end: cursorOffset }];
+      }
     }
 
     this.#input.setRangeText(insertText, from, to, 'end');
-    if (Number.isInteger(cursorOffset)) {
+    this.#snippet = null;
+    this.#snippetValue = this.#input.value;
+    if (tabstops.length) {
+      this.#snippet = new SnippetSession(tabstops, from);
+      const stop = this.#snippet.current();
+      if (stop) this.#input.setSelectionRange(stop.start, stop.end);
+    } else if (Number.isInteger(cursorOffset)) {
       const cursor = from + Math.max(0, Math.min(insertText.length, cursorOffset));
       this.#input.setSelectionRange(cursor, cursor);
     }
@@ -796,6 +816,10 @@ class Editor extends HTMLElement {
   #bindEvents() {
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
+      if (this.#snippet) {
+        if (!this.#snippet.update(this.#snippetValue, this.#input.value)) this.#snippet = null;
+        this.#snippetValue = this.#input.value;
+      }
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
@@ -1179,6 +1203,21 @@ class Editor extends HTMLElement {
     if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
+
+    if (event.key === 'Tab' && this.#snippet &&
+        !event.ctrlKey && !event.altKey && !event.metaKey &&
+        !this.#input.readOnly && !this.#input.disabled) {
+      const stop = this.#snippet.move(event.shiftKey ? -1 : 1);
+      if (stop) {
+        event.preventDefault();
+        this.#input.setSelectionRange(stop.start, stop.end);
+        this.#view.syncSelectionFromTextarea();
+        this.#input.focus();
+        return;
+      }
+      this.#snippet = null;
+      this.#snippetValue = '';
+    }
 
     if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
       if (event.key === 'ArrowDown') {
