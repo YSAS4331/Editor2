@@ -34,6 +34,18 @@ export const EmmetExtension=Object.freeze({
   resolveCompletion(item,{language,indent}){
     if(item.extension!=='Emmet') return null;
     return expandEmmet(item.insertText,{indent,options:language?.extensions?.Emmet?.options??{}});
+  },
+  processInsertion(result,context) {
+    if(context?.item?.extension!=='Emmet') return result;
+    const source=context.source??'', from=context.from??0;
+    const lineStart=source.lastIndexOf('\n',from-1)+1;
+    const baseIndent=source.slice(lineStart,from);
+    const lines=result.text.split('\n');
+    const cursorLine=result.text.slice(0,result.cursorOffset??result.text.length).split('\n').length-1;
+    return {...result,
+      text:lines.map((line,index)=>index===0?line:baseIndent+line).join('\n'),
+      cursorOffset:(result.cursorOffset??result.text.length)+baseIndent.length*cursorLine
+    };
   }
 });
 export default EmmetExtension;
