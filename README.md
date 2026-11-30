@@ -21,7 +21,7 @@
 `codes/index.html` がデモページです。
 
 ```html
-<script type="module" src="https://cdn.jsdelivr.net/gh/YSAS4331/Editor2@dev/codes/components/editor.js"></script>
+<script type="module" src="./components/editor.js"></script>
 
 <com-editor lang="javascript"></com-editor>
 ```
@@ -111,7 +111,7 @@ Editor2/
 
 開発用ブランチは `dev` です。主な開発対象は `codes/` 以下です。
 
-`dev` への push を契機に GitHub Actions がビルド・デプロイ処理を実行し、生成物を `main` に反映します。依存パッケージのインストールを前提としない、ブラウザ標準の JavaScript / HTML / CSS を中心とした構成です。
+`dev` への push を契機に GitHub Actions がビルド・デプロイ処理を実行し、生成物を `main` に反映します。ソースはブラウザ標準の JavaScript / HTML / CSS を中心に構成し、公開時のバンドル・minify は GitHub Actions 上の esbuild で行います。
 
 ## Deployment
 
