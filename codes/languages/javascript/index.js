@@ -16,7 +16,61 @@ export const JavaScriptLanguage = Object.freeze({
     operator: 'var(--one-punc)', boolean: 'var(--one-keyword)',
     null: 'var(--one-keyword)', invalid: 'var(--one-error)'
   }),
-  editor: Object.freeze({}),
+  editor: Object.freeze({
+    indent: Object.freeze({
+      enabled: true,
+      tabSize: 2,
+      insertSpaces: true,
+      rules: Object.freeze(
+        ...['{', '[', '('].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: ({ '{': '}', '[': ']', '(': ')' })[open],
+          indent: 1
+        }))
+      )
+    }),
+    pairs: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([
+        Object.freeze({
+          type: 'function',
+          match: context => context.event?.key === '{' &&
+            context.before.endsWith('
+  completion: Object.freeze({
+    getContext: JavaScriptLexer.getCompletionContext,
+    rules: JavaScriptLexer.completionRules,
+    keywords: JavaScriptLexer.keywords,
+    contextualKeywords: JavaScriptLexer.contextualKeywords,
+    literals: JavaScriptLexer.literals,
+    globals: JavaScriptLexer.globals
+  })
+});
+
+export default JavaScriptLanguage;
+) && context.token?.type === 'template'
+              ? { open: '{', close: '}', cursorOffset: 1 }
+              : null
+        }),
+        ...['(', '[', '{'].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: ({ '(': ')', '[': ']', '{': '}' })[open],
+          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
+        })),
+        ...['"', "'", '`'].map(open => Object.freeze({
+          type: 'string',
+          open,
+          close: open,
+          skipIfNext: true,
+          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
+        }))
+      ])
+    }),
+    completion: Object.freeze({}),
+    comments: Object.freeze({}),
+    formatting: Object.freeze({})
+  }),
   completion: Object.freeze({
     getContext: JavaScriptLexer.getCompletionContext,
     rules: JavaScriptLexer.completionRules,
