@@ -9,15 +9,15 @@ export class ParserRegistry {
 
   get languages() { return this.#languages; }
 
-  register(ParserClass) {
+  register(ParserClass, aliasesOverride = null) {
     if (typeof ParserClass !== 'function' ||
         typeof ParserClass.parse !== 'function') {
       throw new TypeError('A Parser class must implement static parse()');
     }
 
-    const aliases = Array.isArray(ParserClass.langMap) && ParserClass.langMap.length
+    const aliases = aliasesOverride ?? (Array.isArray(ParserClass.langMap) && ParserClass.langMap.length
       ? ParserClass.langMap
-      : ParserClass.langs;
+      : ParserClass.langs);
     if (!Array.isArray(aliases) || aliases.length === 0) {
       throw new TypeError('A Parser class must declare static langMap');
     }
