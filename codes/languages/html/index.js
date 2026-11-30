@@ -1,6 +1,111 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
 
+const TAGS = Object.freeze([
+  'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
+  'blockquote','body','br','button','canvas','caption','cite','code','col',
+  'colgroup','data','datalist','dd','del','details','dfn','dialog','div','dl',
+  'dt','em','embed','fieldset','figcaption','figure','footer','form','h1','h2',
+  'h3','h4','h5','h6','head','header','hgroup','hr','html','i','iframe','img',
+  'input','ins','kbd','label','legend','li','link','main','map','mark','menu',
+  'meta','meter','nav','noscript','object','ol','optgroup','option','output',
+  'p','picture','pre','progress','q','rp','rt','ruby','s','samp','script',
+  'search','section','select','slot','small','source','span','strong','style',
+  'sub','summary','sup','table','tbody','td','template','textarea','tfoot',
+  'th','thead','time','title','tr','track','u','ul','var','video','wbr'
+]);
+
+const GLOBAL_ATTRIBUTES = Object.freeze([
+  'accesskey','autocapitalize','autofocus','class','contenteditable','dir',
+  'draggable','enterkeyhint','hidden','id','inert','inputmode','is','itemid',
+  'itemprop','itemref','itemscope','itemtype','lang','nonce','popover',
+  'role','slot','spellcheck','style','tabindex','title','translate'
+]);
+
+const TAG_ATTRIBUTES = Object.freeze({
+  a: ['download','href','hreflang','ping','referrerpolicy','rel','target','type'],
+  img: ['alt','crossorigin','decoding','fetchpriority','height','ismap','loading','sizes','src','srcset','usemap','width'],
+  script: ['async','crossorigin','defer','integrity','nomodule','referrerpolicy','src','type'],
+  link: ['as','crossorigin','href','hreflang','imagesizes','imagesrcset','integrity','media','referrerpolicy','rel','sizes','type'],
+  input: ['accept','alt','autocomplete','checked','dirname','disabled','form','formaction','formenctype','formmethod','formnovalidate','formtarget','height','list','max','maxlength','min','minlength','multiple','name','pattern','placeholder','readonly','required','size','src','step','type','value','width'],
+  button: ['disabled','form','formaction','formenctype','formmethod','formnovalidate','formtarget','name','type','value'],
+  form: ['accept-charset','action','autocomplete','enctype','method','name','novalidate','rel','target'],
+  label: ['for','form'],
+  textarea: ['autocomplete','cols','dirname','disabled','form','maxlength','minlength','name','placeholder','readonly','required','rows','wrap'],
+  select: ['autocomplete','disabled','form','multiple','name','required','size'],
+  option: ['disabled','label','selected','value'],
+  meta: ['charset','content','http-equiv','name'],
+  iframe: ['allow','allowfullscreen','height','loading','name','referrerpolicy','sandbox','src','srcdoc','width'],
+  video: ['autoplay','controls','crossorigin','height','loop','muted','playsinline','poster','preload','src','width'],
+  audio: ['autoplay','controls','crossorigin','loop','muted','preload','src'],
+  source: ['media','sizes','src','srcset','type'],
+  td: ['colspan','headers','rowspan'],
+  th: ['colspan','headers','rowspan','scope','abbr']
+});
+
+function getOpenElements(node, position, result = []) {
+  if (!node || typeof node !== 'object') return result;
+  if (node.type === 'Element' && node.start < position &&
+      !node.selfClosing && !node.void &&
+      (node.endTagStart == null || node.endTagStart >= position)) {
+    result.push(node);
+  }
+  for (const child of node.children ?? []) getOpenElements(child, position, result);
+  return result;
+}
+
+function completionItem(label, kind, detail = '') {
+  return { label, insertText: label, kind, detail };
+}
+
+const tagRule = Object.freeze({
+  id: 'html-tag-name',
+  priority: -20,
+  showWithoutPrefix: true,
+  match: ({ before }) => /<\s*[A-Za-z]?[\w:-]*$/.test(before),
+  items: () => TAGS.map(tag => completionItem(tag, 'class', 'HTML element'))
+});
+
+const closingTagRule = Object.freeze({
+  id: 'html-closing-tag',
+  priority: -30,
+  showWithoutPrefix: true,
+  match: ({ before }) => /<\/\s*[A-Za-z]?[\w:-]*$/.test(before),
+  items: ({ ast, position }) => {
+    const open = getOpenElements(ast, position)
+      .sort((a, b) => b.start - a.start);
+    const seen = new Set();
+    return open.filter(node => {
+      const name = node.tagName.toLowerCase();
+      if (seen.has(name)) return false;
+      seen.add(name);
+      return true;
+    }).map(node => completionItem(node.tagName, 'class', 'Open element'));
+  }
+});
+
+const attributeRule = Object.freeze({
+  id: 'html-attribute-name',
+  priority: -10,
+  showWithoutPrefix: true,
+  match: ({ before }) =>
+    /<([A-Za-z][\w:-]*)(?:\s+[^<>]*)?$/.test(before) &&
+    !/=\s*[^\s]*$/.test(before),
+  items: ({ before }) => {
+    const tag = before.match(/<([A-Za-z][\w:-]*)\b/)?.[1]?.toLowerCase();
+    if (!tag) return [];
+    const used = new Set(
+      [...before.matchAll(/(?:^|\s)([A-Za-z_:][\w:.-]*)(?=\s*(?:=|$))/g)]
+        .map(match => match[1].toLowerCase())
+    );
+    const names = [...new Set([
+      ...GLOBAL_ATTRIBUTES,
+      ...(TAG_ATTRIBUTES[tag] ?? [])
+    ])].filter(name => !used.has(name));
+    return names.map(name => completionItem(name, 'property', 'HTML attribute'));
+  }
+});
+
 export const HTMLLanguage = Object.freeze({
   id: 'html',
   extends: 'markup',
@@ -49,7 +154,9 @@ export const HTMLLanguage = Object.freeze({
     comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
-  completion: Object.freeze({ rules: Object.freeze([]) })
+  completion: Object.freeze({
+    rules: Object.freeze([closingTagRule, tagRule, attributeRule])
+  })
 });
 
 export default HTMLLanguage;
