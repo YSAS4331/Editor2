@@ -210,7 +210,7 @@ export class HTMLParser extends Parser {
         let equalsIndex = j + 1;
         while (equalsIndex < (bracket ? cursor : tokens.length) &&
           tokens[equalsIndex].type === 'text' &&
-          /^\\s*$/.test(source.slice(tokens[equalsIndex].start, tokens[equalsIndex].end))) {
+          /^\s*$/.test(source.slice(tokens[equalsIndex].start, tokens[equalsIndex].end))) {
           equalsIndex++;
         }
 
@@ -218,7 +218,7 @@ export class HTMLParser extends Parser {
           let valueIndex = equalsIndex + 1;
           while (valueIndex < (bracket ? cursor : tokens.length) &&
             tokens[valueIndex].type === 'text' &&
-            /^\\s*$/.test(source.slice(tokens[valueIndex].start, tokens[valueIndex].end))) {
+            /^\s*$/.test(source.slice(tokens[valueIndex].start, tokens[valueIndex].end))) {
             valueIndex++;
           }
           const valueToken = tokens[valueIndex];
