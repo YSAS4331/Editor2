@@ -550,9 +550,17 @@ class Editor extends HTMLElement {
         Lexer.validateTokens(source, tokens);
       }
 
+      const lineStats = incremental ? Lexer._lastLineTokenStats : null;
       this.#recordPerformance('lexer', lexerDuration, {
-        cacheHit: false, mode: incremental ? 'incremental-api' : 'full',
-        sourceLength: source.length, tokenCount: tokens.length
+        cacheHit: false,
+        mode: lineStats?.mode ?? (incremental ? 'incremental-api' : 'full'),
+        sourceLength: source.length,
+        tokenCount: tokens.length,
+        ...(lineStats ? {
+          lineCount: lineStats.lineCount,
+          relexedLineCount: lineStats.relexedLineCount,
+          reusedLineCount: lineStats.reusedLineCount
+        } : {})
       });
       this.#tokenCache = tokens;
       this.#tokenSource = source;
