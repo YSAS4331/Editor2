@@ -366,6 +366,7 @@ class Editor extends HTMLElement {
     const to = Number.isInteger(item.replaceTo) ? item.replaceTo : this.#completionTo;
     const context = { item, source, from, to, language: this.#language, indent: this.#tab };
     let insertion = await this.#extensions.resolveCompletion(item, context);
+    if (!insertion && item.extension) return false;
     if (!insertion) insertion = {
       text: item.kind === 'function' && !item.insertText.includes('(') ? item.insertText + '()' : item.insertText,
       cursorOffset: item.cursorOffset
