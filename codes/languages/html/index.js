@@ -2,7 +2,7 @@ import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
 import { parseEmmet } from '../../emmet/parser.js';
 
-const TAGS = Object.freeze([
+const HTML_TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
   'blockquote','body','br','button','canvas','caption','cite','code','col',
   'colgroup','data','datalist','dd','del','details','dfn','dialog','div','dl',
@@ -14,6 +14,11 @@ const TAGS = Object.freeze([
   'search','section','select','slot','small','source','span','strong','style',
   'sub','summary','sup','table','tbody','td','template','textarea','tfoot',
   'th','thead','time','title','tr','track','u','ul','var','video','wbr'
+]);
+
+const HTML_VOID_TAGS = Object.freeze([
+  'area','base','br','col','embed','hr','img','input','link','meta',
+  'param','source','track','wbr'
 ]);
 
 const GLOBAL_ATTRIBUTES = Object.freeze([
@@ -59,16 +64,12 @@ function completionItem(label, kind, detail = '') {
   return { label, insertText: label, kind, detail };
 }
 
-const VOID_ELEMENTS = new Set([
-  'area','base','br','col','embed','hr','img','input','link','meta',
-  'param','source','track','wbr'
-]);
-
 const emmetRule = Object.freeze({
   id: 'html-emmet',
   priority: -40,
   showWithoutPrefix: true,
-  match: ({ source, position, tokens }) => {
+  match: ({ source, position, tokens, language }) => {
+    if (!language?.emmet?.apply) return false;
     const lineStart = source.lastIndexOf('\n', position - 1) + 1;
     const line = source.slice(lineStart, position);
     const match = line.match(/^([\t ]*)(\S+)$/);
@@ -83,7 +84,7 @@ const emmetRule = Object.freeze({
     if (!token) return false;
 
     try {
-      parseEmmet(match[2]);
+      parseEmmet(match[2], language.emmet.options);
       return true;
     } catch {
       return false;
@@ -112,8 +113,8 @@ const tagRule = Object.freeze({
   priority: -20,
   showWithoutPrefix: true,
   match: ({ before }) => /<\s*[A-Za-z]?[\w:-]*$/.test(before),
-  items: () => TAGS.map(tag => {
-    const voidElement = VOID_ELEMENTS.has(tag);
+  items: () => HTML_TAGS.map(tag => {
+    const voidElement = HTML_VOID_TAGS.includes(tag);
     const insertText = voidElement ? tag + '>' : tag + '></' + tag + '>';
     return {
       ...completionItem(tag, 'class', 'HTML element'),
@@ -181,6 +182,23 @@ export const HTMLLanguage = Object.freeze({
   aliases: Object.freeze(['htm', 'xhtml']),
   lexer: HTMLLexer,
   parser: HTMLParser,
+  emmet: Object.freeze({
+    apply: true,
+    options: Object.freeze({
+      tags: Object.freeze({
+        void: HTML_VOID_TAGS,
+        known: HTML_TAGS
+      }),
+      requireOperator: false,
+      aliases: Object.freeze([
+        // { name: 'bq', type: 'tag', value: 'blockquote' },
+        // { name: 'btn', type: 'class', value: 'button' },
+        // { name: 'app', type: 'id', value: 'app' }
+      ]),
+      classAttrName: 'class',
+      selfClosingSlash: false
+    })
+  }),
   styles: Object.freeze({
     tag: 'var(--one-class)', 'tag-bracket': 'var(--one-punc)',
     attribute: 'var(--one-property)', 'attribute-equals': 'var(--one-punc)',
@@ -190,7 +208,6 @@ export const HTMLLanguage = Object.freeze({
     text: 'var(--one-fg)', invalid: 'var(--one-error)'
   }),
   editor: Object.freeze({
-    emmet: true,
     indent: Object.freeze({
       increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
       decrease: /^\s*<\/[\w:-]+\s*>/
@@ -204,7 +221,7 @@ export const HTMLLanguage = Object.freeze({
           const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
           if (!match || /\/$/.test(before)) return null;
           const tagName = match[1];
-          if (VOID_ELEMENTS.has(tagName.toLowerCase())) return null;
+          if (HTML_VOID_TAGS.includes(tagName.toLowerCase())) return null;
           return { open: '>', close: `</${tagName}>`, cursorOffset: 1 };
         }
       }])
