@@ -371,24 +371,13 @@ class Editor extends HTMLElement {
       cursorOffset: item.cursorOffset
     };
     if (!insertion || typeof insertion.text !== 'string') return false;
-    if (item.extension === 'Emmet') {
-      const lineStart = source.lastIndexOf('\n', from - 1) + 1;
-      const baseIndent = source.slice(lineStart, from);
-      const lines = insertion.text.split('\n');
-      const cursorLine = insertion.text.slice(0, insertion.cursorOffset ?? insertion.text.length).split('\n').length - 1;
-      insertion = {
-        ...insertion,
-        text: lines.map((line, i) => i === 0 ? line : baseIndent + line).join('\n'),
-        cursorOffset: (insertion.cursorOffset ?? insertion.text.length) + baseIndent.length * cursorLine
-      };
-    }
     insertion = await this.#extensions.processInsertion(insertion, context);
     const insertText = insertion.text;
     this.#input.setRangeText(insertText, from, to, 'end');
-    const stop = this.#extensions.get('Snippets')?.beginSession?.(
-      insertion.tabstops, from, this.#input.value
-    );
-    if (stop) this.#input.setSelectionRange(stop.start, stop.end);
+    const selection = this.#extensions.beginInsertion({
+      item, result: insertion, offset: from, value: this.#input.value, input: this.#input
+    });
+    if (selection) this.#input.setSelectionRange(selection.start, selection.end);
     else if (Number.isInteger(insertion.cursorOffset)) {
       const cursor = from + Math.max(0, Math.min(insertText.length, insertion.cursorOffset));
       this.#input.setSelectionRange(cursor, cursor);
