@@ -11,6 +11,7 @@ function completionRule() {
       if(!match) return false;
       const start=lineStart+match[1].length;
       if(!tokens.some(t=>t.type==='text'&&t.start<=start&&start<t.end)) return false;
+      if (Object.hasOwn(config?.options?.templates ?? {}, match[2])) return true;
       try { parseEmmet(match[2],config?.options??{}); return true; } catch { return false; }
     },
     items:({source,position})=>{
@@ -31,10 +32,22 @@ export function expandEmmet(abbreviation,{indent='  ',options={}}={}) {
 export const EmmetExtension=Object.freeze({
   name:'Emmet',
   getCompletionRules(){return [completionRule()];},
-  isValidAbbreviation(value,options={}){try{parseEmmet(value,options);return true;}catch{return false;}},
+  isValidAbbreviation(value,options={}){
+    if (Object.hasOwn(options?.templates ?? {}, value)) return true;
+    try { parseEmmet(value,options); return true; } catch { return false; }
+  },
   resolveCompletion(item,{language,indent}){
     if(item.extension!=='Emmet') return null;
-    return expandEmmet(item.insertText,{indent,options:language?.extensions?.Emmet?.options??{}});
+    const options = language?.extensions?.Emmet?.options ?? {};
+    const template = options.templates?.[item.insertText];
+    if (template && typeof template.text === 'string') {
+      return {
+        text: template.text,
+        cursorOffset: Number.isInteger(template.cursorOffset) ? template.cursorOffset : 0,
+        ...(Array.isArray(template.selections) ? { selections: template.selections } : {})
+      };
+    }
+    return expandEmmet(item.insertText,{indent,options});
   },
   processInsertion(result,context) {
     if(context?.item?.extension!=='Emmet') return result;
@@ -42,10 +55,20 @@ export const EmmetExtension=Object.freeze({
     const lineStart=source.lastIndexOf('\n',from-1)+1;
     const baseIndent=source.slice(lineStart,from);
     const lines=result.text.split('\n');
-    const cursorLine=result.text.slice(0,result.cursorOffset??result.text.length).split('\n').length-1;
+    const adjustOffset = offset => {
+      const safe = Math.max(0, Math.min(result.text.length, Number(offset) || 0));
+      const line = result.text.slice(0, safe).split('\n').length - 1;
+      return safe + baseIndent.length * line;
+    };
     return {...result,
       text:lines.map((line,index)=>index===0?line:baseIndent+line).join('\n'),
-      cursorOffset:(result.cursorOffset??result.text.length)+baseIndent.length*cursorLine
+      cursorOffset:adjustOffset(result.cursorOffset ?? result.text.length),
+      ...(Array.isArray(result.selections) ? {
+        selections: result.selections.map(selection => ({
+          start: adjustOffset(selection.start),
+          end: adjustOffset(selection.end)
+        }))
+      } : {})
     };
   }
 });
