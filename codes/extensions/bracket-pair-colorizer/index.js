@@ -97,6 +97,10 @@ export const BracketPairColorizer = Object.freeze({
         context.decorations.clear();
       }
     };
+  },
+
+  deactivate(context, api) {
+    api?.dispose?.();
   }
 });
 
