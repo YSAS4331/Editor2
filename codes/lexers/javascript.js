@@ -401,8 +401,12 @@ export class JavaScriptLexer extends Lexer {
         const end = Math.min(token.end, rowEnd);
         if (end <= start) continue;
         if (token.type !== 'plain' && (token.start < rowStart || token.end > rowEnd)) return null;
+        const contextualType = ['property','function','className','constant'].includes(token.type)
+          ? 'identifier'
+          : token.type;
         rowTokens.push(Object.freeze({
           ...token,
+          type: contextualType,
           value: previousSource.slice(start, end),
           start: start - rowStart,
           end: end - rowStart
