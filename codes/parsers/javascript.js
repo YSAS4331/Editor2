@@ -10,6 +10,31 @@ const PRECEDENCE = new Map([
 const ASSIGN = new Set(['=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=']);
 const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await','yield']);
 
+function findSmallestAstNode(root, position) {
+  let best = null;
+  const visited = new Set();
+  const visit = value => {
+    if (!value || typeof value !== 'object' || visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      for (const item of value) visit(item);
+      return;
+    }
+    if (typeof value.type === 'string' &&
+        Number.isInteger(value.start) && Number.isInteger(value.end) &&
+        value.start <= position && position <= value.end) {
+      const span = value.end - value.start;
+      if (!best || span < best.end - best.start) best = value;
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'parent' || key === 'scope' || key === 'analysis') continue;
+      if (child && typeof child === 'object') visit(child);
+    }
+  };
+  visit(root);
+  return best;
+}
+
 export class JavaScriptParser extends Parser {
   static langMap = ['js','javascript','mjs','cjs'];
 
@@ -33,7 +58,13 @@ export class JavaScriptParser extends Parser {
 
     // Reparse the smallest safe top-level statement region, with one
     // neighboring statement on either side to preserve ASI/context edges.
-    let first = previousBody.findIndex(item => item.end >= prefix);
+    const targetNode = findSmallestAstNode(previousResult.ast, prefix);
+    const targetTopLevelIndex = previousBody.findIndex(item =>
+      targetNode && item.start <= targetNode.start && targetNode.end <= item.end
+    );
+    let first = targetTopLevelIndex >= 0
+      ? targetTopLevelIndex
+      : previousBody.findIndex(item => item.end >= prefix);
     if (first < 0) first = previousBody.length - 1;
     let last = first;
     for (let index = first; index < previousBody.length; index++) {
@@ -141,7 +172,22 @@ export class JavaScriptParser extends Parser {
       else if (diagnostic.start >= oldRegionEnd) diagnostics.push(delta ? shift(diagnostic, delta) : diagnostic);
     }
     diagnostics.push(...(parsedRegion.diagnostics ?? []));
-    return this.createResult(ast, diagnostics);
+    const result = this.createResult(ast, diagnostics);
+    return Object.freeze({
+      ...result,
+      incremental: Object.freeze({
+        mode: 'ast-guided-statement-region',
+        targetNode: targetNode?.type ?? null,
+        targetRange: targetNode
+          ? Object.freeze({ start: targetNode.start, end: targetNode.end })
+          : null,
+        reparseNode: previousBody[first]?.type ?? null,
+        reparseRange: Object.freeze({ start: regionStart, end: newRegionEnd }),
+        reusedBefore: first,
+        reusedAfter: previousBody.length - last - 1,
+        replacedTopLevelNodes: replacement.length
+      })
+    });
   }
 
   static parse(tokens, source, context = {}) {
