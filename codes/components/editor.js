@@ -937,7 +937,8 @@ class Editor extends HTMLElement {
       tokens,
       token: contextToken,
       ast: this.#parser?.parse ? this.#getParsedSource(tokens, source)?.ast ?? null : null,
-      lexer: activeLanguage?.lexer ?? this.#lexer
+      lexer: activeLanguage?.lexer ?? this.#lexer,
+      extensions: this.#extensions
     };
 
     if (event.key === 'Backspace' && start === end && start > 0) {
