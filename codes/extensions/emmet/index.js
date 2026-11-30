@@ -11,7 +11,7 @@ function completionRule() {
       if(!match) return false;
       const start=lineStart+match[1].length;
       if(!tokens.some(t=>t.type==='text'&&t.start<=start&&start<t.end)) return false;
-      try { parseEmmet(match[2],config.options??{}); return true; } catch { return false; }
+      try { parseEmmet(match[2],config?.options??{}); return true; } catch { return false; }
     },
     items:({source,position})=>{
       const lineStart=source.lastIndexOf('\n',position-1)+1;
