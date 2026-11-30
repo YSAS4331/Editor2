@@ -564,6 +564,8 @@ class Editor extends HTMLElement {
         mode: lineStats?.mode ?? (incremental ? 'incremental-api' : 'full'),
         sourceLength: source.length,
         tokenCount: tokens.length,
+        ...(incremental && Lexer._lastIncrementalStats
+          ? { incrementalDetails: Lexer._lastIncrementalStats } : {}),
         ...(lineStats ? {
           lineCount: lineStats.lineCount,
           relexedLineCount: lineStats.relexedLineCount,
