@@ -475,7 +475,9 @@ class Editor extends HTMLElement {
         }
       }));
     const embeddedStyles = Object.assign({}, ...embedded
-      .filter(Boolean).map(item => item.styles ?? {}));
+      .filter(Boolean)
+      .map(item => Object.fromEntries(Object.entries(item.styles ?? {})
+        .map(([type, style]) => [`${item.id}-${type}`, style]))));
     return Object.freeze({
       ...language,
       styles: Object.freeze({ ...embeddedStyles, ...(language.styles ?? {}) })
