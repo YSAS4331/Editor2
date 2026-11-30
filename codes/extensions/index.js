@@ -8,44 +8,29 @@ const loaders = new Map([
 
 export class Extensions {
   static register(id, loader) {
-    if (!id || (typeof loader !== 'function' && (!loader || typeof loader !== 'object'))) {
-      throw new TypeError('An extension id and loader or definition are required');
-    }
+    if (!id || (typeof loader !== 'function' && (!loader || typeof loader !== 'object'))) throw new TypeError('An extension id and loader or definition are required');
     if (typeof loader !== 'function') {
       const definition = loader;
       loader = async () => ({ default: definition });
     }
-    if (loaders.has(String(id))) {
-      throw new Error(`Extension "${id}" is already registered`);
-    }
+    if (loaders.has(String(id))) throw new Error(`Extension "${id}" is already registered`);
     loaders.set(String(id), loader);
   }
-
-  static unregister(id) {
-    return loaders.delete(String(id));
-  }
+  static unregister(id) { return loaders.delete(String(id)); }
 
   #editor;
   #active = new Map();
   #loading = new Map();
   #configuration = Promise.resolve();
 
-  constructor(editor) {
-    this.#editor = editor;
-  }
-
-  register(id, loaderOrDefinition) {
-    return Extensions.register(id, loaderOrDefinition);
-  }
-
+  constructor(editor) { this.#editor = editor; }
+  register(id, loaderOrDefinition) { return Extensions.register(id, loaderOrDefinition); }
   unregister(id) {
     const name = String(id);
     if (this.#active.has(name) || this.#loading.has(name)) throw new Error(`Cannot unregister active extension "${name}"`);
     return Extensions.unregister(name);
   }
-
   get RegisteredExtensions() { return Object.freeze([...loaders.keys()]); }
-
   get EnabledExtensions() {
     const manager = this;
     return Object.freeze({
@@ -55,98 +40,56 @@ export class Extensions {
       [Symbol.iterator]: () => manager.#active.keys()
     });
   }
-
-  has(id) {
-    return this.#active.has(String(id));
-  }
-
-  get(id) {
-    return this.#active.get(String(id))?.api ?? null;
-  }
-
-  list() {
-    return [...this.#active.keys()];
-  }
+  has(id) { return this.#active.has(String(id)); }
+  get(id) { return this.#active.get(String(id))?.api ?? null; }
+  list() { return [...this.#active.keys()]; }
 
   async enable(id, options = {}) {
     const name = String(id);
-
     if (this.#active.has(name)) {
       const entry = this.#active.get(name);
-      entry.options = options;
       entry.setOptions(options);
       await entry.api?.configure?.(options, entry.context);
       return entry.api;
     }
-
     if (this.#loading.has(name)) return this.#loading.get(name);
-
     const loader = loaders.get(name);
     if (!loader) throw new Error(`Unknown extension: ${name}`);
 
     const task = (async () => {
       const subscriptions = new DisposableStore();
       const contextState = this.#createContext(name, options, subscriptions);
-
       try {
         const module = await loader();
         const definition = module.default ?? module;
         const api = await definition.activate?.(contextState.context, options) ?? definition;
-
-        this.#active.set(name, {
-          definition,
-          api,
-          options,
-          context: contextState.context,
-          setOptions: contextState.setOptions,
-          subscriptions
-        });
+        this.#active.set(name, { definition, api, context: contextState.context, subscriptions, setOptions: contextState.setOptions });
         return api;
       } catch (error) {
-        try {
-          subscriptions.dispose();
-        } catch (disposeError) {
-          throw new AggregateError(
-            [error, disposeError],
-            `Extension "${name}" failed to activate and clean up`
-          );
+        try { subscriptions.dispose(); }
+        catch (disposeError) {
+          throw new AggregateError([error, disposeError], `Extension "${name}" failed to activate and clean up`);
         }
         throw error;
       }
     })();
-
     this.#loading.set(name, task);
-    try {
-      return await task;
-    } finally {
-      this.#loading.delete(name);
-    }
+    try { return await task; }
+    finally { this.#loading.delete(name); }
   }
 
   async disable(id) {
     const name = String(id);
     const entry = this.#active.get(name);
     if (!entry) return false;
-
     const errors = [];
-    try {
-      await entry.definition.deactivate?.(entry.context, entry.api);
-    } catch (error) {
-      errors.push(error);
-    }
-
-    try {
-      entry.subscriptions.dispose();
-    } catch (error) {
-      errors.push(error);
-    }
-
+    try { await entry.definition.deactivate?.(entry.context, entry.api); }
+    catch (error) { errors.push(error); }
+    try { entry.subscriptions.dispose(); }
+    catch (error) { errors.push(error); }
     this.#active.delete(name);
-
     if (errors.length === 1) throw errors[0];
-    if (errors.length > 1) {
-      throw new AggregateError(errors, `Extension "${name}" failed to deactivate cleanly`);
-    }
+    if (errors.length > 1) throw new AggregateError(errors, `Extension "${name}" failed to deactivate cleanly`);
     return true;
   }
 
@@ -156,146 +99,164 @@ export class Extensions {
     this.#configuration = task.catch(() => {});
     return task;
   }
-
   async #applyConfiguration(config) {
-    const wanted = new Map(
-      Object.entries(config).filter(([, value]) => value?.enabled === true)
-    );
-
+    const wanted = new Map(Object.entries(config).filter(([, value]) => value?.enabled === true));
     for (const id of [...this.#active.keys()]) {
       if (wanted.has(id)) continue;
-      try {
-        await this.disable(id);
-      } catch (error) {
-        this.#reportError(id, error);
-      }
+      try { await this.disable(id); } catch (error) { this.#reportError(id, error); }
     }
-
     for (const [id, value] of wanted) {
-      try {
-        await this.enable(id, value);
-      } catch (error) {
-        this.#reportError(id, error);
-      }
+      try { await this.enable(id, value); } catch (error) { this.#reportError(id, error); }
     }
-
     return this;
   }
-
   #reportError(id, error) {
     this.#editor?.dispatchEvent?.(new CustomEvent('extensionerror', {
-      bubbles: true,
-      composed: true,
-      detail: { id, error }
+      bubbles: true, composed: true, detail: { id, error }
     }));
   }
 
   getCompletionRules(context) {
-    return [...this.#active.values()].flatMap(({ api }) =>
-      api.getCompletionRules?.({ ...context, extensions: this }) ?? []
-    );
+    return [...this.#active.values()].flatMap(({ api }) => api.getCompletionRules?.({ ...context, extensions: this }) ?? []);
   }
-
   async resolveCompletion(item, context) {
     return this.get(item.extension)?.resolveCompletion?.(item, context) ?? null;
   }
-
   async processInsertion(result, context) {
     let value = result;
-    for (const { api } of this.#active.values()) {
-      value = await api.processInsertion?.(value, context) ?? value;
-    }
+    for (const { api } of this.#active.values()) value = await api.processInsertion?.(value, context) ?? value;
     return value;
   }
-
   beginInsertion(context) {
     let selection = null;
-    for (const { api } of this.#active.values()) {
-      const result = api.beginInsertion?.(context);
+    for (const entry of this.#active.values()) {
+      const result = entry.api.beginInsertion?.({ ...context, editor: entry.context.editor });
       if (result) selection = result;
     }
     return selection;
   }
-
   handleInput(context) {
-    for (const { api } of this.#active.values()) {
-      api.handleInput?.(context);
-    }
+    for (const entry of this.#active.values()) entry.api.handleInput?.({ ...context, editor: entry.context.editor });
   }
-
   handleKeydown(context) {
-    for (const { api } of this.#active.values()) {
-      if (api.handleKeydown?.(context)) return true;
+    for (const entry of this.#active.values()) {
+      if (entry.api.handleKeydown?.({ ...context, editor: entry.context.editor })) return true;
     }
     return false;
   }
 
   #createContext(name, options, subscriptions) {
-    const editor = this.#editor;
-    const core = editor?.core ?? null;
-    const commands = core?.commands ?? null;
-    const keybindings = core?.keybindings ?? null;
+    const host = this.#editor;
+    const core = host?.core ?? null;
+    const document = core?.document ?? null;
     const decorations = core?.decorations ?? null;
-    const contextState = { options };
+    const markers = core?.markers ?? null;
+    const state = { options };
+    let decorationSequence = 0;
+    let markerSequence = 0;
+
+    const editor = Object.freeze({
+      get value() { return host?.value ?? ''; },
+      set value(value) { if (host) host.value = value; },
+      get language() { return host?.lang ?? 'plain'; },
+      get selectionStart() { return host?.selectionStart ?? 0; },
+      get selectionEnd() { return host?.selectionEnd ?? 0; },
+      get lineCount() { return document?.lineCount ?? 1; },
+      getText: range => document?.getText(range) ?? '',
+      getLine: line => document?.getLine(line) ?? '',
+      getPositionAt: offset => document?.getPositionAt(offset) ?? null,
+      getOffsetAt: position => document?.getOffsetAt(position) ?? null,
+      focus: (...args) => host?.focus(...args),
+      select: () => host?.select(),
+      setSelectionRange: (...args) => host?.setSelectionRange(...args),
+      insertText: value => host?.insertText(value),
+      refresh: () => host?.refresh()
+    });
+
+    const documentApi = Object.freeze({
+      get version() { return document?.version ?? 0; },
+      get length() { return document?.length ?? 0; },
+      get lineCount() { return document?.lineCount ?? 1; },
+      getText: range => document?.getText(range) ?? '',
+      getLine: line => document?.getLine(line) ?? '',
+      getPositionAt: offset => document?.getPositionAt(offset) ?? null,
+      getOffsetAt: position => document?.getOffsetAt(position) ?? null
+    });
+
+    const decorationApi = Object.freeze({
+      get value() { return decorations?.value ?? null; },
+      get size() { return decorations?.size ?? 0; },
+      add: decoration => {
+        if (!decorations) throw new Error('Decorations are unavailable');
+        const key = `${name}:${decoration?.key ?? ++decorationSequence}`;
+        decorations.add({ ...decoration, key });
+        const dispose = () => decorations.remove(key);
+        subscriptions.add(dispose);
+        return Object.freeze({ key, dispose });
+      },
+      remove: target => decorations?.remove(target) ?? false,
+      clear: () => {
+        if (!decorations) return false;
+        const owned = decorations.value.decorations.filter(item => String(item.key ?? '').startsWith(`${name}:`)).map(item => item.key);
+        for (const key of owned) decorations.remove(key);
+        return owned.length > 0;
+      },
+      find: (...args) => decorations?.find(...args) ?? []
+    });
+
+    const markerApi = Object.freeze({
+      get value() { return markers?.value ?? null; },
+      get size() { return markers?.size ?? 0; },
+      add: marker => {
+        if (!markers) throw new Error('Markers are unavailable');
+        const key = `${name}:${marker?.key ?? ++markerSequence}`;
+        markers.add({ ...marker, key });
+        const dispose = () => markers.remove(key);
+        subscriptions.add(dispose);
+        return Object.freeze({ key, dispose });
+      },
+      remove: target => markers?.remove(target) ?? false,
+      clear: () => {
+        if (!markers) return false;
+        const owned = markers.value.markers.filter(item => String(item.key ?? '').startsWith(`${name}:`)).map(item => item.key);
+        for (const key of owned) markers.remove(key);
+        return owned.length > 0;
+      },
+      find: (...args) => markers?.find(...args) ?? []
+    });
 
     const context = {
       name,
-      get options() { return contextState.options; },
+      get options() { return state.options; },
       editor,
-      core,
-      commands,
-      keybindings,
-      decorations,
-      subscriptions,
-
+      document: documentApi,
+      decorations: decorationApi,
+      markers: markerApi,
       has: id => this.has(id),
       get: id => this.get(id),
-
-      on: (target, type, listener) => {
-        if (!target || typeof target.on !== 'function') {
-          throw new TypeError('Event target must provide on(type, listener)');
-        }
-        return subscriptions.add(target.on(type, listener));
+      on: (type, listener) => {
+        if (!core) throw new Error('Editor events are unavailable');
+        return subscriptions.add(core.on(type, listener));
       },
-
-      listen: (target, type, listener, listenerOptions) => {
-        if (!target || typeof target.addEventListener !== 'function') {
-          throw new TypeError('Event target must provide addEventListener()');
-        }
-        target.addEventListener(type, listener, listenerOptions);
-        return subscriptions.add(() =>
-          target.removeEventListener(type, listener, listenerOptions)
-        );
+      listen: (type, listener, listenerOptions) => {
+        if (!host?.addEventListener) throw new Error('Editor DOM events are unavailable');
+        host.addEventListener(type, listener, listenerOptions);
+        return subscriptions.add(() => host.removeEventListener(type, listener, listenerOptions));
       },
-
       registerCommand: (id, handler, commandOptions) => {
-        if (!commands) throw new Error('Editor Core commands are unavailable');
-        return subscriptions.add(commands.register(id, handler, commandOptions));
+        if (!core?.commands) throw new Error('Editor commands are unavailable');
+        return subscriptions.add(core.commands.register(id, handler, commandOptions));
       },
-
+      executeCommand: (id, commandContext, ...args) => {
+        if (!core?.commands) throw new Error('Editor commands are unavailable');
+        return core.commands.execute(id, commandContext, ...args);
+      },
       registerKeybinding: (key, command, bindingOptions = {}) => {
-        if (!keybindings) throw new Error('Editor Core keybindings are unavailable');
-        return subscriptions.add(keybindings.register(key, command, {
-          ...bindingOptions,
-          source: bindingOptions.source ?? name
-        }));
-      },
-
-      addDecoration: decoration => {
-        if (!decorations) throw new Error('Editor Core decorations are unavailable');
-        const key = `${name}:${decoration?.key ?? ++contextDecorationSequence}`;
-        const value = { ...decoration, key };
-        decorations.add(value);
-        subscriptions.add(() => decorations.remove(key));
-        return value;
+        if (!core?.keybindings) throw new Error('Editor keybindings are unavailable');
+        return subscriptions.add(core.keybindings.register(key, command, { ...bindingOptions, source: bindingOptions.source ?? name }));
       }
     };
-
-    let contextDecorationSequence = 0;
-    return {
-      context: Object.freeze(context),
-      setOptions: value => { contextState.options = value; }
-    };
+    return { context: Object.freeze(context), setOptions: value => { state.options = value; } };
   }
 }
 
