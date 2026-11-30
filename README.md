@@ -12,7 +12,7 @@
 - **Extensions** — Editor Core に依存しない追加機能。Emmet / TabStops などを必要に応じて読み込み
 - **Auto-closing** — 括弧や引用符、HTML タグなどの自動補完ルール
 - **Smart Indentation** — 言語定義に基づく Enter / Tab のインデント制御
-- **Canvas / DOM Rendering** — 描画方式を切り替え可能
+- **Canvas Rendering** — Canvas による構文・診断・拡張装飾の描画
 - **IME Support** — TextArea を入力層として利用し、日本語 IME に対応
 - **Web Components** — `<com-editor>` として既存の HTML に組み込み可能
 
@@ -36,7 +36,7 @@
 | `tab` | Tab キーで挿入するスペース数 |
 | `readonly` | 読み取り専用 |
 | `disabled` | 編集無効 |
-| `renderer` | 描画方式（`canvas` / `dom`） |
+| `renderer` | 描画方式（`canvas`） |
 
 ## Architecture
 
@@ -62,7 +62,25 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 
 `codes/extensions/index.js` の `Extensions` が読み込み・有効化・無効化・各機能のフックを管理します。Editor Core は個々の拡張機能を直接 import しません。拡張機能は `codes/extensions/<name>/` に配置し、共通の Extension API を通じて補完候補、挿入処理、入力イベント、キー操作に参加します。
 
-実行時には `editor.Extensions.enable('Emmet')` / `editor.Extensions.disable('Emmet')` で切り替えられます。現在有効な機能は `editor.EnabledExtensions.has('Emmet')` / `editor.EnabledExtensions.has('TabStops')` で確認できます。Emmet と TabStops は互いの実装を直接 import しません。Emmet は挿入テキストと選択位置を返し、TabStops は共通 API から選択位置を受け取って移動します。TabStops が無効でも、Emmet の展開自体は通常のテキスト挿入として動作します。
+実行時には `editor.Extensions.enable('Emmet')` / `editor.Extensions.disable('Emmet')` で切り替えられます。現在有効な機能は `editor.EnabledExtensions.has('Emmet')` / `editor.EnabledExtensions.has('TabStops')` で確認できます。
+
+#### JavaScript からの拡張機能登録
+
+拡張機能は `activate(context, options)` を持つオブジェクト、またはそれを返す動的 import ローダーとして登録できます。
+
+```js
+const editor = document.querySelector('com-editor');
+
+editor.Extensions.register('MyExtension', () =>
+  import('./extensions/my-extension.js')
+);
+
+await editor.Extensions.enable('MyExtension', { enabled: true });
+```
+
+拡張機能のモジュールは `default` export で定義を公開します。`activate` に渡される context から `editor` / `core` / `commands` / `keybindings` / `decorations` にアクセスできます。イベントやコマンドなどの解除処理は `subscriptions.add(disposer)` に登録すると、無効化時にまとめて破棄されます。
+
+装飾は `context.addDecoration({ from, to, kind, options })` で追加できます。Canvas Renderer は現在、`options.background` / `options.underlineColor` / `options.borderColor` を描画します。装飾の範囲は UTF-16 オフセットです。Emmet と TabStops は互いの実装を直接 import しません。Emmet は挿入テキストと選択位置を返し、TabStops は共通 API から選択位置を受け取って移動します。TabStops が無効でも、Emmet の展開自体は通常のテキスト挿入として動作します。
 
 `codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
@@ -82,7 +100,7 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 - **DocumentModel** は編集文書の正本です。
 - **TextAreaInput** はブラウザ入力と IME を受け持ちます。
 - **EditorView** は入力層と Renderer を接続します。
-- **CanvasRenderer / DOMRenderer** は表示を担当し、文書データや言語解析の所有者にはなりません。
+- **CanvasRenderer** は表示を担当し、文書データや言語解析の所有者にはなりません。
 
 ## Project structure
 
@@ -104,15 +122,15 @@ Editor2/
     ├── extensions/       # 任意機能の管理と Emmet / TabStops などの拡張機能
     ├── diagnostics/      # 診断情報の管理
     ├── highlighting/     # AST に基づくハイライト処理
-    └── renderers/        # Canvas / DOM Renderer
+    └── renderers/        # Canvas Renderer
 ```
 
 ## Development
 
 開発用ブランチは `dev` です。主な開発対象は `codes/` 以下です。
 
-`dev` への push を契機に GitHub Actions が esbuild でバンドル・minify し、生成物を `main` に公開します。`main` は jsDelivr (`@main`) から配信するビルド成果物専用ブランチです。GitHub Pages も同じビルド成果物からデプロイします。ソースは `dev` の `codes/` 以下で管理します。
+`dev` への push を契機に GitHub Actions が esbuild でバンドル・minify し、生成物を `main` に公開します。`main` は jsDelivr (`@main`) から配信するビルド成果物専用ブランチです。Cloudflare Pages は `main` ブランチを公開元として利用します。ソースは `dev` の `codes/` 以下で管理します。
 
 ## Deployment
 
-GitHub Pages の公開元は **GitHub Actions** に設定してください。デプロイ処理は `.github/workflows/deploy.yml` で管理します。
+Cloudflare Pages の公開元は `main` ブランチです。ビルドと `main` への反映は `.github/workflows/deploy.yml` で管理します。
