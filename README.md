@@ -9,7 +9,7 @@
 - **Incremental Processing** — 編集内容に応じた Lexer / Parser の差分処理とキャッシュ
 - **Diagnostics** — Parser・Analyzer が生成した診断情報と、変更差分の管理
 - **Code Completion** — AST・スコープ情報を利用した入力補完
-- **Emmet** — HTML 言語で有効化できる独立モジュールによる省略記法の展開
+- **Extensions** — Editor Core に依存しない追加機能。Emmet / Snippets などを必要に応じて読み込み
 - **Auto-closing** — 括弧や引用符、HTML タグなどの自動補完ルール
 - **Smart Indentation** — 言語定義に基づく Enter / Tab のインデント制御
 - **Canvas / DOM Rendering** — 描画方式を切り替え可能
@@ -58,7 +58,11 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 - `styles` — トークンの表示スタイル
 - `editor` — インデント、自動補完などの編集ルール
 
-Emmet は通常の補完 UI に候補として統合し、言語定義のトップレベル `emmet` 設定で有効化します。たとえば HTML では `emmet: { apply: true, options: { tags: { void, known }, requireOperator, aliases, classAttrName, selfClosingSlash } }` のように、言語ごとのタグ仕様と展開ルールを渡します。エイリアスは `{ name, type, value }` 形式で、`type` は `tag`・`class`・`id` を指定できます。Emmet モジュール自体は HTML / SVG / XML を判定せず、渡されたオプションだけを使って解析・生成します。
+追加機能は `extensions` に定義します。各拡張機能は `enabled` と、その機能に固有の設定を持ちます。たとえば HTML では Emmet のタグ仕様を `extensions.Emmet.options` に、HTML 文書テンプレートなどの Snippets 定義を `extensions.Snippets.definitions` に置きます。言語固有の定義は言語ファイルに残し、拡張機能の実装とは分離します。
+
+`codes/extensions/index.js` の `Extensions` が読み込み・有効化・無効化・各機能のフックを管理します。Editor Core は個々の拡張機能を直接 import しません。拡張機能は `codes/extensions/<name>/` に配置し、共通の Extension API を通じて補完候補、挿入処理、入力イベント、キー操作に参加します。
+
+実行時には `editor.Extensions.enable('Emmet')` / `editor.Extensions.disable('Emmet')` で切り替えられます。現在有効な機能は `editor.EnabledExtensions.has('Emmet')` で確認できます。Emmet と Snippets は互いの実装を直接 import せず、Snippets が有効なら Emmet の展開結果に含まれるプレースホルダーを Snippets 側で処理します。
 
 `codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
@@ -97,7 +101,7 @@ Editor2/
     ├── parsers/          # Parser 実装と ParserRegistry
     ├── analyzers/        # AST / Scope 解析
     ├── completion/       # 入力補完
-    ├── emmet/            # Emmet 記法の解析と HTML 生成
+    ├── extensions/       # 任意機能の管理と Emmet / Snippets などの拡張機能
     ├── diagnostics/      # 診断情報の管理
     ├── highlighting/     # AST に基づくハイライト処理
     └── renderers/        # Canvas / DOM Renderer
