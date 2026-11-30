@@ -242,7 +242,6 @@ const MARKUP = `
         <div class="workspace">
           <div class="gutter" aria-hidden="true"></div>
           <div class="surface">
-            <pre class="highlight highlight-dom" aria-hidden="true"></pre>
             <textarea spellcheck="false" autocapitalize="off" autocomplete="off"
               autocorrect="off" wrap="off" part="input"></textarea>
           </div>
@@ -267,6 +266,7 @@ export class EditorView {
   #actions;
   #unsubscribe = null;
   #unsubscribeSelection = null;
+  #unsubscribeDecorations = null;
   #selectionListenerAttached = false;
   #selectionFrame = 0;
   #handleInputSelectionChange = () => {
@@ -346,6 +346,13 @@ export class EditorView {
     }
     if (!this.#unsubscribe) {
       this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
+    }
+    if (!this.#unsubscribeDecorations) {
+      this.#unsubscribeDecorations = this.#core.on('decoration-change', () => {
+        if (!this.#renderModel) return;
+        this.#renderModel = { ...this.#renderModel, decorations: this.#core.decorations.value.decorations };
+        this.#renderer?.render(this.#renderModel);
+      });
     }
     if (!this.#unsubscribeSelection) {
       this.#unsubscribeSelection = this.#core.on('selection-change', () => {
@@ -427,6 +434,7 @@ export class EditorView {
       styles,
       diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
       diagnosticDiff,
+      decorations: this.#core.decorations.value.decorations,
       plain: !Array.isArray(tokens),
       selection: this.#getRenderSelection()
     };
@@ -496,6 +504,8 @@ export class EditorView {
     this.#unsubscribe = null;
     this.#unsubscribeSelection?.();
     this.#unsubscribeSelection = null;
+    this.#unsubscribeDecorations?.();
+    this.#unsubscribeDecorations = null;
     if (this.#selectionListenerAttached) {
       this.#textarea.removeEventListener('selectionchange', this.#handleInputSelectionChange);
       this.#selectionListenerAttached = false;
