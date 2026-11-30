@@ -1,7 +1,7 @@
 /** Optional editor extension lifecycle and integration host. */
 const loaders = new Map([
   ['Emmet', () => import('./emmet/index.js')],
-  ['Snippets', () => import('./snippets/index.js')]
+  ['TabStops', () => import('./tab-stops/index.js')]
 ]);
 export class Extensions {
   static register(id, loader) {
