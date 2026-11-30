@@ -1,7 +1,7 @@
 import { Lexer } from './lexer.js';
 
 /**
- * MarkupLexer — lightweight, lossless HTML tokenizer.
+ * MarkupLexer — lightweight, lossless markup tokenizer.
  *
  * The tokenizer deliberately does not attempt to validate HTML. It identifies
  * markup, attributes, comments, declarations, entities, and text while keeping
@@ -111,10 +111,10 @@ export class MarkupLexer extends Lexer {
         inTag = false;
 
         const opening = source.slice(tagStart, i);
-        const openingMatch = opening.match(/^<\\s*([A-Za-z][\\w:-]*)\\b([\\s\\S]*?)>$/);
+        const openingMatch = opening.match(/^<\s*([A-Za-z][\w:-]*)\b([\s\S]*?)>$/);
         const tagName = openingMatch?.[1]?.toLowerCase();
-        if (tagName && this.rawTextElements?.has(tagName) && !/\\/\\s*>$/.test(opening)) {
-          const closePattern = new RegExp('</\\\\s*' + tagName + '\\\\s*>', 'ig');
+        if (tagName && this.rawTextElements?.has(tagName) && !/\/\s*>$/.test(opening)) {
+          const closePattern = new RegExp('</\\s*' + tagName + '\\s*>', 'ig');
           closePattern.lastIndex = i;
           const closeMatch = closePattern.exec(source);
           const bodyEnd = closeMatch ? closeMatch.index : source.length;
@@ -123,13 +123,13 @@ export class MarkupLexer extends Lexer {
           let embeddedLanguage = null;
 
           if (tagName === 'script') {
-            const typeMatch = opening.match(/\\btype\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
+            const typeMatch = opening.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
             const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').trim().toLowerCase();
             if (['application/json', 'application/ld+json', 'importmap'].includes(type)) {
               tokenizer = context.tokenizeJSON;
               embeddedLanguage = 'json';
             } else if (!type || type === 'module' ||
-                /^(text|application)\\/(javascript|ecmascript)$/.test(type)) {
+                /^(text|application)\/(javascript|ecmascript)$/.test(type)) {
               tokenizer = context.tokenizeScript;
               embeddedLanguage = 'javascript';
             }
