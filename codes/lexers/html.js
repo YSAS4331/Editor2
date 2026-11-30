@@ -27,7 +27,7 @@ export class HTMLLexer extends MarkupLexer {
   static getEmbeddedRegionAt(source, position) {
     if (typeof source !== 'string' || !Number.isInteger(position)) return null;
 
-    const pattern = /<(script|style)\\b([^>]*)>([\\s\\S]*?)(<\\/\\s*\\1\\s*>|$)/gi;
+    const pattern = /<(script|style)\b([^>]*)>([\s\S]*?)(<\/\s*\1\s*>|$)/gi;
     let match;
     while ((match = pattern.exec(source))) {
       const bodyStart = match.index + match[0].indexOf('>') + 1;
