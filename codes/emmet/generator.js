@@ -4,7 +4,7 @@ function escapeAttribute(value) {
   return String(value).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 }
 
-function renderNode(node, depth, unit, state) {
+function renderNode(node, depth, unit, state, baseOffset = 0) {
   const indent = unit.repeat(depth);
   const tag = node.tag;
   const attrs = [];
@@ -15,15 +15,15 @@ function renderNode(node, depth, unit, state) {
   }
   const opening = '<' + tag + (attrs.length ? ' ' + attrs.join(' ') : '') + '>';
   if (VOID_ELEMENTS.has(tag.toLowerCase())) return indent + opening;
-  const children = node.children.map(child => renderNode(child, depth + 1, unit, state));
+  const children = node.children.map(child => renderNode(child, depth + 1, unit, state, baseOffset + indent.length + opening.length + 1));
   if (!children.length && !node.text) {
     const result = indent + opening + '</' + tag + '>';
-    if (state.cursorOffset == null) state.cursorOffset = indent.length + opening.length;
+    if (state.cursorOffset == null) state.cursorOffset = baseOffset + indent.length + opening.length;
     return result;
   }
   if (!children.length) {
     const result = indent + opening + node.text + '</' + tag + '>';
-    if (state.cursorOffset == null) state.cursorOffset = indent.length + opening.length + node.text.length;
+    if (state.cursorOffset == null) state.cursorOffset = baseOffset + indent.length + opening.length + node.text.length;
     return result;
   }
   const body = node.text ? [unit.repeat(depth + 1) + node.text, ...children] : children;
@@ -32,6 +32,13 @@ function renderNode(node, depth, unit, state) {
 
 export function generateHTML(nodes, { indent = '  ' } = {}) {
   const state = { cursorOffset: null };
-  const text = nodes.map(node => renderNode(node, 0, indent, state)).join('\n');
+  const rendered = [];
+  let offset = 0;
+  for (const node of nodes) {
+    const output = renderNode(node, 0, indent, state, offset);
+    rendered.push(output);
+    offset += output.length + 1;
+  }
+  const text = rendered.join('\n');
   return Object.freeze({ text, cursorOffset: state.cursorOffset ?? text.length });
 }
