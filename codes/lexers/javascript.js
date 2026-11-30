@@ -131,8 +131,15 @@ function splitSourceLines(source) {
   return lines;
 }
 function tokenContextSignature(tokens) {
+  const valueLike = new Set([
+    'identifier','property','function','className','constant',
+    'number','string','template','regex','boolean','null'
+  ]);
   return tokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
-    .slice(-2).map(token => [token.type, token.value]);
+    .slice(-2).map(token => [
+      valueLike.has(token.type) ? 'value' : token.type,
+      token.value
+    ]);
 }
 
 export class JavaScriptLexer extends Lexer {
@@ -382,27 +389,30 @@ export class JavaScriptLexer extends Lexer {
     const newLines = splitSourceLines(source);
     const oldRows = [];
     let oldOffset = 0;
-    let tokenIndex = 0;
     let carried = [];
 
     for (const line of oldLines) {
       const rowStart = oldOffset;
       const rowEnd = rowStart + line.length;
       const rowTokens = [];
-      while (tokenIndex < previousTokens.length &&
-             previousTokens[tokenIndex].start < rowEnd) {
-        const token = previousTokens[tokenIndex++];
+      for (const token of previousTokens) {
+        if (token.start >= rowEnd || token.end <= rowStart) continue;
         const start = Math.max(token.start, rowStart);
         const end = Math.min(token.end, rowEnd);
         if (end <= start) continue;
         if (token.type !== 'plain' && (token.start < rowStart || token.end > rowEnd)) return null;
         rowTokens.push(Object.freeze({
-          ...token, value: previousSource.slice(start, end),
-          start: start - rowStart, end: end - rowStart
+          ...token,
+          value: previousSource.slice(start, end),
+          start: start - rowStart,
+          end: end - rowStart
         }));
       }
       oldRows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
-      carried = [...carried, ...rowTokens.filter(t => t.type !== 'plain' && t.type !== 'comment')].slice(-2);
+      carried = [
+        ...carried,
+        ...rowTokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
+      ].slice(-2);
       oldOffset = rowEnd;
     }
 
