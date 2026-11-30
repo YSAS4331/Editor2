@@ -112,6 +112,7 @@ class Editor extends HTMLElement {
   #connected = false;
   #maxHighlightLength = 100000;
   #performanceStats = Object.freeze({});
+  #renderedHighlight = null;
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
@@ -194,6 +195,10 @@ class Editor extends HTMLElement {
   set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
   get performanceStats() { return this.#performanceStats; }
+  // Exact source/token result most recently handed to EditorView for highlighting.
+  get renderedHighlight() { return this.#renderedHighlight; }
+  get renderedTokens() { return this.#renderedHighlight?.tokens ?? null; }
+  get renderedSource() { return this.#renderedHighlight?.source ?? null; }
   get diagnostics() { return this.#diagnosticManager.getDiagnostics(); }
   get diagnosticChanges() { return this.#diagnosticManager.getDiff(); }
 
@@ -654,6 +659,7 @@ class Editor extends HTMLElement {
   #renderHighlight() {
     const source = this.#input.value;
     const tokens = this.#getTokens(source);
+    this.#renderedHighlight = Object.freeze({ source, tokens });
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {},
       this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
@@ -675,10 +681,12 @@ class Editor extends HTMLElement {
   #render() {
     const source = this.#core.document.getText();
     debug.log('Editor', 'render', { length: source.length, language: this.#lang });
+    const tokens = this.#getTokens(source);
+    this.#renderedHighlight = Object.freeze({ source, tokens });
     this.#view.render({
       source,
       language: this.#lang,
-      tokens: this.#getTokens(source),
+      tokens,
       styles: this.#lexer?.styles ?? {},
       diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
       diagnosticDiff: this.#diagnosticManager.getDiff()
