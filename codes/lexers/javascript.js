@@ -78,7 +78,7 @@ function getJavaScriptCompletionContext(significant) {
         }
       }
       stack.push(kind);
-    } else if (token.value === '}') {
+    } else if (token.value === '}' && token.type !== 'template-expression-end') {
       stack.pop();
     }
   }
