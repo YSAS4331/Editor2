@@ -10,7 +10,7 @@ export class CanvasRenderer extends Renderer {
   #element = null;
   #diagnosticElement = null;
   #cursorElement = null;
-  #model = { source: '', tokens: null, styles: {}, diagnostics: [], plain: false };
+  #model = { source: '', tokens: null, styles: {}, diagnostics: [], decorations: [], plain: false };
   #scrollTop = 0;
   #scrollLeft = 0;
   #selection = { start: 0, end: 0, cursor: 0, focused: false };
