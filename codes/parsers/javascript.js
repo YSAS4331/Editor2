@@ -38,7 +38,7 @@ function findSmallestReparseableStatement(root, position) {
         value.start <= position && position <= value.end) {
       const span = value.end - value.start;
       if (!best || span < best.node.end - best.node.start) {
-        best = { node: value, path };
+        best = { node: value, path, ancestors: nextAncestors };
       }
     }
     for (const [key, child] of Object.entries(value)) {
@@ -138,7 +138,20 @@ export class JavaScriptParser extends Parser {
       const targetTokens = tokens.filter(token =>
         token.start >= target.start && token.end <= targetEnd
       );
-      const parsedTarget = this.parse(targetTokens, source, { ...context, strictMode });
+      const functionContext = [...(statementTarget.ancestors ?? [])]
+        .reverse()
+        .find(({ node }) => [
+          'FunctionDeclaration',
+          'FunctionExpression',
+          'ArrowFunctionExpression'
+        ].includes(node.type));
+      const parsedTarget = this.parse(targetTokens, source, {
+        ...context,
+        strictMode,
+        asyncDepth: functionContext?.node.async ? 1 : 0,
+        generatorDepth: functionContext?.node.generator ? 1 : 0,
+        functionDepth: functionContext ? 1 : 0
+      });
       const parsedNode = parsedTarget.ast?.body?.length === 1
         ? parsedTarget.ast.body[0]
         : null;
@@ -334,7 +347,9 @@ export class JavaScriptParser extends Parser {
     const hasUseStrictDirective = firstToken?.type==='string' &&
       firstToken.value.slice(1,-1)==='use strict';
     let strictDepth = moduleMode || hasUseStrictDirective || context.strictMode ? 1 : 0;
-    let asyncDepth = 0, generatorDepth = 0, functionDepth = 0;
+    let asyncDepth = context.asyncDepth ?? 0;
+    let generatorDepth = context.generatorDepth ?? 0;
+    let functionDepth = context.functionDepth ?? 0;
     const cur = (n=0) => input[i+n] ?? null;
     const val = (n=0) => cur(n)?.value ?? '';
     const start = t => t?.start ?? source.length;
