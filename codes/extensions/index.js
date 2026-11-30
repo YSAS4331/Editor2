@@ -11,7 +11,7 @@ export class Extensions {
   }
   static unregister(id) { return loaders.delete(String(id)); }
 
-  #editor; #active = new Map(); #loading = new Map();
+  #editor; #active = new Map(); #loading = new Map(); #configuration = Promise.resolve();
   constructor(editor) { this.#editor = editor; }
   get EnabledExtensions() {
     const manager = this;
@@ -51,7 +51,13 @@ export class Extensions {
     await entry.definition.deactivate?.(this.#context(name, entry.options), entry.api);
     this.#active.delete(name); return true;
   }
-  async configure(config = {}) {
+  configure(config = {}) {
+    const apply = () => this.#applyConfiguration(config);
+    const task = this.#configuration.then(apply, apply);
+    this.#configuration = task.catch(() => {});
+    return task;
+  }
+  async #applyConfiguration(config) {
     const wanted = new Map(Object.entries(config).filter(([, value]) => value?.enabled === true));
     for (const id of this.#active.keys()) if (!wanted.has(id)) await this.disable(id);
     for (const [id, value] of wanted) await this.enable(id, value);
