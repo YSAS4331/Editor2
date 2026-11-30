@@ -58,11 +58,11 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 - `styles` — トークンの表示スタイル
 - `editor` — インデント、自動補完などの編集ルール
 
-追加機能は `extensions` に定義します。各拡張機能は `enabled` と、その機能に固有の設定を持ちます。たとえば HTML では Emmet のタグ仕様を `extensions.Emmet.options` に、HTML 文書テンプレートなどの Snippets 定義を `extensions.Snippets.definitions` に置きます。言語固有の定義は言語ファイルに残し、拡張機能の実装とは分離します。
+追加機能は `extensions` に定義します。各拡張機能は `enabled` と、その機能に固有の設定を持ちます。たとえば HTML では Emmet のタグ仕様や `doc` / `!` / `document` テンプレートを `extensions.Emmet.options` に置きます。テンプレートが返す選択位置は共通の `selections` API で表現し、`TabStops` 拡張が Tab / Shift+Tab による移動を担当します。言語固有の定義は言語ファイルに残し、拡張機能の実装とは分離します。
 
 `codes/extensions/index.js` の `Extensions` が読み込み・有効化・無効化・各機能のフックを管理します。Editor Core は個々の拡張機能を直接 import しません。拡張機能は `codes/extensions/<name>/` に配置し、共通の Extension API を通じて補完候補、挿入処理、入力イベント、キー操作に参加します。
 
-実行時には `editor.Extensions.enable('Emmet')` / `editor.Extensions.disable('Emmet')` で切り替えられます。現在有効な機能は `editor.EnabledExtensions.has('Emmet')` で確認できます。Emmet と Snippets は互いの実装を直接 import せず、Snippets が有効なら Emmet の展開結果に含まれるプレースホルダーを Snippets 側で処理します。
+実行時には `editor.Extensions.enable('Emmet')` / `editor.Extensions.disable('Emmet')` で切り替えられます。現在有効な機能は `editor.EnabledExtensions.has('Emmet')` / `editor.EnabledExtensions.has('TabStops')` で確認できます。Emmet と TabStops は互いの実装を直接 import しません。Emmet は挿入テキストと選択位置を返し、TabStops は共通 API から選択位置を受け取って移動します。TabStops が無効でも、Emmet の展開自体は通常のテキスト挿入として動作します。
 
 `codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
