@@ -43,6 +43,83 @@ function freezeTree(node) {
 export class HTMLParser extends Parser {
   static langMap = ['html', 'htm', 'xhtml'];
 
+  static parseEmbedded(parsed, source, context = {}) {
+    if (!parsed?.ast ||
+        typeof context.getEmbeddedLanguageAt !== 'function' ||
+        typeof context.getLanguageServices !== 'function') return parsed;
+
+    const diagnostics = [...(parsed.diagnostics ?? [])];
+    const visit = node => {
+      if (!node || typeof node !== 'object') return;
+      if (node.type === 'Element') {
+        const bodyStart = Number.isFinite(node.openEnd) ? node.openEnd : node.start;
+        const bodyEnd = Number.isFinite(node.endTagStart)
+          ? node.endTagStart
+          : (Number.isFinite(node.end) ? node.end : bodyStart);
+
+        if (bodyEnd >= bodyStart) {
+          const languageId = context.getEmbeddedLanguageAt(source, bodyStart);
+          const services = languageId
+            ? context.getLanguageServices(languageId)
+            : null;
+          const EmbeddedLexer = services?.lexer;
+          const EmbeddedParser = services?.parser;
+
+          if (EmbeddedLexer?.tokenize && EmbeddedParser?.parse) {
+            try {
+              const embeddedSource = source.slice(bodyStart, bodyEnd);
+              const embeddedTokens = EmbeddedLexer.tokenize(embeddedSource, {
+                ...context,
+                language: languageId,
+                embedded: true
+              });
+              const embeddedContext = {
+                ...context,
+                language: languageId,
+                embedded: true,
+                parentLanguage: context.language,
+                getEmbeddedLanguageAt: (text, position) =>
+                  typeof EmbeddedLexer.getEmbeddedLanguageAt === 'function'
+                    ? EmbeddedLexer.getEmbeddedLanguageAt(text, position)
+                    : null
+              };
+              let embeddedResult = EmbeddedParser.parse(
+                embeddedTokens, embeddedSource, embeddedContext
+              );
+              if (typeof EmbeddedParser.parseEmbedded === 'function') {
+                embeddedResult = EmbeddedParser.parseEmbedded(
+                  embeddedResult, embeddedSource, embeddedContext
+                );
+              }
+
+              for (const diagnostic of embeddedResult?.diagnostics ?? []) {
+                const start = diagnostic?.start;
+                const end = diagnostic?.end;
+                if (!Number.isInteger(start) || !Number.isInteger(end) ||
+                    start < 0 || end < start ||
+                    start > embeddedSource.length || end > embeddedSource.length) {
+                  continue;
+                }
+                diagnostics.push(Object.freeze({
+                  ...diagnostic,
+                  start: bodyStart + start,
+                  end: bodyStart + end
+                }));
+              }
+            } catch (error) {
+              context.onEmbeddedError?.(languageId, error);
+            }
+          }
+        }
+      }
+      for (const child of node.children ?? []) visit(child);
+    };
+    visit(parsed.ast);
+
+    if (diagnostics.length === (parsed.diagnostics ?? []).length) return parsed;
+    return Object.freeze({ ...parsed, diagnostics: Object.freeze(diagnostics) });
+  }
+
   static parse(tokens = [], source = '') {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
     if (!Array.isArray(tokens)) throw new TypeError('tokens must be an array');
