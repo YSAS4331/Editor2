@@ -15,7 +15,7 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
-import { loadLanguage } from '../languages/index.js';
+import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
@@ -183,7 +183,7 @@ class Editor extends HTMLElement {
     const parseStartedAt = performance.now();
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
     const lang = this.#lang;
-    const language = await Editor.loadLanguage(lang);
+    const language = await this.#prepareLanguage(lang);
     if (lang !== this.#lang) return null;
     this.#language = language;
     this.#lexer = language?.lexer ?? null;
@@ -453,6 +453,35 @@ class Editor extends HTMLElement {
     this.#view?.setTabSize(size);
   }
 
+  async #prepareLanguage(languageId) {
+    const language = await Editor.loadLanguage(languageId);
+    const embeddedIds = new Set();
+    const collect = value => {
+      if (typeof value === 'string') {
+        embeddedIds.add(value);
+      } else if (value && typeof value === 'object') {
+        for (const nested of Object.values(value)) collect(nested);
+      }
+    };
+    collect(language.embeddedLanguages);
+
+    const embedded = await Promise.all([...embeddedIds]
+      .filter(id => id !== languageId && hasLanguageLoader(id))
+      .map(async id => {
+        try { return await Editor.loadLanguage(id); }
+        catch (error) {
+          debug.warn('Editor', 'embedded-language:load-failed (' + id + ')', error);
+          return null;
+        }
+      }));
+    const embeddedStyles = Object.assign({}, ...embedded
+      .filter(Boolean).map(item => item.styles ?? {}));
+    return Object.freeze({
+      ...language,
+      styles: Object.freeze({ ...embeddedStyles, ...(language.styles ?? {}) })
+    });
+  }
+
   async #loadLexer() {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
@@ -472,7 +501,7 @@ class Editor extends HTMLElement {
     this.#diagnosticSource = null;
 
     try {
-      const language = await Editor.loadLanguage(lang);
+      const language = await this.#prepareLanguage(lang);
       if (!language) throw new Error(`No language registered for "${lang}"`);
       const Lexer = language.lexer;
       const Parser = language.parser;
@@ -509,9 +538,10 @@ class Editor extends HTMLElement {
     }
 
     const context = {
-      tokenizeStyle: Editor.lexers.get('css')?.tokenize,
-      tokenizeScript: Editor.lexers.get('js')?.tokenize,
-      tokenizeMarkup: Editor.lexers.get('html')?.tokenize
+      tokenizeStyle: source => lexerRegistry.get('css')?.tokenize(source),
+      tokenizeScript: source => lexerRegistry.get('javascript')?.tokenize(source),
+      tokenizeJSON: source => lexerRegistry.get('json')?.tokenize(source),
+      tokenizeMarkup: source => lexerRegistry.get('markup')?.tokenize(source)
     };
 
     try {
