@@ -9,15 +9,15 @@ export class LexerRegistry {
 
   get languages() { return this.#languages; }
 
-  register(LexerClass) {
+  register(LexerClass, aliasesOverride = null) {
     if (typeof LexerClass !== 'function' ||
         typeof LexerClass.tokenize !== 'function') {
       throw new TypeError('A Lexer class must implement static tokenize()');
     }
 
-    const aliases = Array.isArray(LexerClass.langMap) && LexerClass.langMap.length
+    const aliases = aliasesOverride ?? (Array.isArray(LexerClass.langMap) && LexerClass.langMap.length
       ? LexerClass.langMap
-      : LexerClass.langs;
+      : LexerClass.langs);
     if (!Array.isArray(aliases) || aliases.length === 0) {
       throw new TypeError('A Lexer class must declare static langMap');
     }
