@@ -64,7 +64,7 @@ export class Extensions {
     return this;
   }
   getCompletionRules(context) {
-    return [...this.#active.values()].flatMap(({api}) => api.getCompletionRules?.(context) ?? []);
+    return [...this.#active.values()].flatMap(({api}) => api.getCompletionRules?.({ ...context, extensions: this }) ?? []);
   }
   async resolveCompletion(item, context) {
     return this.get(item.extension)?.resolveCompletion?.(item, context) ?? null;
