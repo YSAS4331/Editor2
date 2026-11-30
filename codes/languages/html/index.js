@@ -71,7 +71,7 @@ const closingTagRule = Object.freeze({
   priority: -30,
   showWithoutPrefix: true,
   match: ({ before }) => /<\/\s*[A-Za-z]?[\w:-]*$/.test(before),
-  items: ({ ast, position }) => {
+  items: ({ ast, position, before }) => {
     const closingStart = before.lastIndexOf('</');
     const open = getOpenElements(ast, position, closingStart)
       .sort((a, b) => b.start - a.start);
@@ -90,7 +90,7 @@ const attributeRule = Object.freeze({
   priority: -10,
   showWithoutPrefix: true,
   match: ({ before }) =>
-    /<([A-Za-z][\w:-]*)(?:\s+[^<>]*)?$/.test(before) &&
+    /<([A-Za-z][\w:-]*)\s+[^<>]*$/.test(before) &&
     !/=\s*[^\s]*$/.test(before),
   items: ({ before }) => {
     const tag = before.match(/<([A-Za-z][\w:-]*)\b/)?.[1]?.toLowerCase();
