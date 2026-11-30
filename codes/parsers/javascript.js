@@ -10,6 +10,46 @@ const PRECEDENCE = new Map([
 const ASSIGN = new Set(['=','+=','-=','*=','/=','%=','**=','<<=','>>=','>>>=','&=','|=','^=','&&=','||=','??=']);
 const PREFIX = new Set(['!','~','+','-','typeof','void','delete','await','yield']);
 
+function findSmallestReparseableStatement(root, position) {
+  let best = null;
+  const visited = new Set();
+  const statementTypes = new Set([
+    'BlockStatement','EmptyStatement','ExpressionStatement','VariableDeclaration',
+    'UsingDeclaration','FunctionDeclaration','ClassDeclaration','IfStatement',
+    'SwitchStatement','ForStatement','ForInStatement','ForOfStatement','WhileStatement',
+    'DoWhileStatement','ReturnStatement','ThrowStatement','BreakStatement',
+    'ContinueStatement','TryStatement','WithStatement','LabeledStatement',
+    'DebuggerStatement','ImportDeclaration','ExportNamedDeclaration',
+    'ExportDefaultDeclaration','ExportAllDeclaration'
+  ]);
+  const visit = (value, path, ancestors) => {
+    if (!value || typeof value !== 'object' || visited.has(value)) return;
+    visited.add(value);
+    if (Array.isArray(value)) {
+      value.forEach((item, index) => visit(item, [...path, index], ancestors));
+      return;
+    }
+    const isNode = typeof value.type === 'string' &&
+      Number.isInteger(value.start) && Number.isInteger(value.end);
+    const nextAncestors = isNode
+      ? [...ancestors, { node: value, path }]
+      : ancestors;
+    if (isNode && statementTypes.has(value.type) &&
+        value.start <= position && position <= value.end) {
+      const span = value.end - value.start;
+      if (!best || span < best.node.end - best.node.start) {
+        best = { node: value, path };
+      }
+    }
+    for (const [key, child] of Object.entries(value)) {
+      if (key === 'parent' || key === 'scope' || key === 'analysis') continue;
+      if (child && typeof child === 'object') visit(child, [...path, key], nextAncestors);
+    }
+  };
+  visit(root, [], []);
+  return best;
+}
+
 function findSmallestAstNode(root, position) {
   let best = null;
   const visited = new Set();
