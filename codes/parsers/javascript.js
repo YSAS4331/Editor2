@@ -128,6 +128,76 @@ export class JavaScriptParser extends Parser {
       previousBody[0]?.start === 0 &&
       previousSource.slice(0, previousBody[0].end).trimStart().startsWith('"use strict"')
     ));
+    const statementTarget = findSmallestReparseableStatement(previousResult.ast, prefix);
+    const isNestedStatement = statementTarget?.path?.length > 2;
+    if (isNestedStatement && statementTarget.node.start <= prefix &&
+        oldEnd <= statementTarget.node.end) {
+      const target = statementTarget.node;
+      const targetEnd = target.end >= oldEnd ? target.end + delta : target.end;
+      const targetTokens = tokens.filter(token =>
+        token.start >= target.start && token.end <= targetEnd
+      );
+      const parsedTarget = this.parse(targetTokens, source, { ...context, strictMode });
+      const parsedNode = parsedTarget.ast?.body?.length === 1
+        ? parsedTarget.ast.body[0]
+        : null;
+      if (parsedNode && parsedNode.type === target.type) {
+        const shiftSubtree = (value, amount) => {
+          if (Array.isArray(value)) return value.map(item => shiftSubtree(item, amount));
+          if (!value || typeof value !== 'object') return value;
+          const shifted = {};
+          for (const [key, item] of Object.entries(value)) {
+            shifted[key] = (key === 'start' || key === 'end') && typeof item === 'number'
+              ? item + amount
+              : shiftSubtree(item, amount);
+          }
+          return Object.freeze(shifted);
+        };
+        const replacePath = (value, path, depth = 0) => {
+          if (depth === path.length) return parsedNode;
+          if (Array.isArray(value)) {
+            return Object.freeze(value.map((item, index) => {
+              if (index === path[depth]) return replacePath(item, path, depth + 1);
+              return item && Number.isInteger(item.start) && item.start >= oldEnd && delta
+                ? shiftSubtree(item, delta)
+                : item;
+            }));
+          }
+          if (!value || typeof value !== 'object') return value;
+          const key = path[depth];
+          const next = {};
+          for (const [name, item] of Object.entries(value)) {
+            if (name === key) next[name] = replacePath(item, path, depth + 1);
+            else next[name] = item && Number.isInteger(item.start) && item.start >= oldEnd && delta
+              ? shiftSubtree(item, delta)
+              : item;
+          }
+          if (Number.isInteger(value.end)) next.end = value.end + delta;
+          return Object.freeze(next);
+        };
+        const ast = replacePath(previousResult.ast, statementTarget.path);
+        const diagnostics = [];
+        for (const diagnostic of previousResult.diagnostics ?? []) {
+          if (diagnostic.end <= target.start) diagnostics.push(diagnostic);
+          else if (diagnostic.start >= target.end) diagnostics.push(delta ? shiftSubtree(diagnostic, delta) : diagnostic);
+        }
+        diagnostics.push(...(parsedTarget.diagnostics ?? []));
+        const result = this.createResult(ast, diagnostics);
+        return Object.freeze({
+          ...result,
+          incremental: Object.freeze({
+            mode: 'ast-guided-node',
+            targetNode: target.type,
+            targetRange: Object.freeze({ start: target.start, end: target.end }),
+            reparseNode: target.type,
+            reparseRange: Object.freeze({ start: target.start, end: targetEnd }),
+            reusedBefore: 0,
+            reusedAfter: 0,
+            replacedTopLevelNodes: 0
+          })
+        });
+      }
+    }
     const parsedRegion = this.parse(regionTokens, source, { ...context, strictMode });
     const replacement = parsedRegion.ast?.body ?? [];
 
