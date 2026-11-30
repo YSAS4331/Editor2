@@ -103,8 +103,41 @@ function regexMayStart(previous, previousBefore) {
   return ![')',']','}','++','--'].includes(previous.value);
 }
 
+
+function classifyJavaScriptTokens(tokens) {
+  const significant = tokens.map((token, index) => ({ token, index }))
+    .filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
+  const control = new Set(['if','for','while','switch','catch','with']);
+  for (let n = 0; n < significant.length; n++) {
+    const { token, index } = significant[n];
+    const before = significant[n - 1]?.token;
+    const after = significant[n + 1]?.token;
+    if (token.type !== 'identifier') continue;
+    let type = null;
+    if (before?.value === 'function') type = 'function';
+    else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
+    else if (before?.value === '.' || before?.value === '?.') type = 'property';
+    else if (after?.value === ':' && before?.value !== '?') type = 'property';
+    else if (after?.value === '(' && !control.has(token.value) && !CONTEXTUAL_KEYWORDS.has(token.value)) type = 'function';
+    else if (/^[A-Z][A-Z0-9_]*$/.test(token.value)) type = 'constant';
+    if (type) tokens[index] = Object.freeze({ ...token, type });
+  }
+  return tokens;
+}
+function splitSourceLines(source) {
+  const lines = source.match(/[^\\n]*\\n|[^\\n]+$/g) ?? [];
+  if (!lines.length) return [''];
+  if (source.endsWith('\\n')) lines.push('');
+  return lines;
+}
+function tokenContextSignature(tokens) {
+  return tokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
+    .slice(-2).map(token => [token.type, token.value]);
+}
+
 export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
+  static lineTokenCaches = new WeakMap();
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
   static specialIdentifiers = Object.freeze(['meta','target']);
@@ -340,6 +373,108 @@ export class JavaScriptLexer extends Lexer {
     formatting: Object.freeze({})
   });
 
+
+  static tokenizeByLineIncremental(source, previousSource, previousTokens, context = {}) {
+    if (typeof source !== 'string' || typeof previousSource !== 'string' ||
+        !Array.isArray(previousTokens)) return null;
+
+    const oldLines = splitSourceLines(previousSource);
+    const newLines = splitSourceLines(source);
+    const oldRows = [];
+    let oldOffset = 0;
+    let tokenIndex = 0;
+    let carried = [];
+
+    for (const line of oldLines) {
+      const rowStart = oldOffset;
+      const rowEnd = rowStart + line.length;
+      const rowTokens = [];
+      while (tokenIndex < previousTokens.length &&
+             previousTokens[tokenIndex].start < rowEnd) {
+        const token = previousTokens[tokenIndex++];
+        const start = Math.max(token.start, rowStart);
+        const end = Math.min(token.end, rowEnd);
+        if (end <= start) continue;
+        if (token.type !== 'plain' && (token.start < rowStart || token.end > rowEnd)) return null;
+        rowTokens.push(Object.freeze({
+          ...token, value: previousSource.slice(start, end),
+          start: start - rowStart, end: end - rowStart
+        }));
+      }
+      oldRows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
+      carried = [...carried, ...rowTokens.filter(t => t.type !== 'plain' && t.type !== 'comment')].slice(-2);
+      oldOffset = rowEnd;
+    }
+
+    if (previousTokens.some(token =>
+      token.type !== 'plain' && /[\\r\\n\\u2028\\u2029]/.test(token.value)
+    )) return null;
+    if (previousTokens.some(token =>
+      token.type === 'template' && token.value.startsWith('`') && !token.value.endsWith('`')
+    )) return null;
+
+    let prefix = 0;
+    while (prefix < oldLines.length && prefix < newLines.length &&
+           oldLines[prefix] === newLines[prefix]) prefix++;
+    let suffix = 0;
+    while (suffix < oldLines.length - prefix && suffix < newLines.length - prefix &&
+           oldLines[oldLines.length - 1 - suffix] === newLines[newLines.length - 1 - suffix]) suffix++;
+
+    const rows = oldRows.slice(0, prefix);
+    carried = [];
+    for (const row of rows) {
+      carried = [...carried, ...row.tokens.filter(t => t.type !== 'plain' && t.type !== 'comment')].slice(-2);
+    }
+
+    const oldSuffixStart = oldLines.length - suffix;
+    const lineDelta = newLines.length - oldLines.length;
+    let relexedLineCount = 0;
+    let reusedLineCount = prefix;
+
+    for (let lineIndex = prefix; lineIndex < newLines.length; lineIndex++) {
+      const oldIndex = lineIndex - lineDelta;
+      if (suffix > 0 && oldIndex >= oldSuffixStart &&
+          oldLines[oldIndex] === newLines[lineIndex] &&
+          JSON.stringify(tokenContextSignature(carried)) === JSON.stringify(oldRows[oldIndex].startContext)) {
+        rows.push(...oldRows.slice(oldIndex));
+        reusedLineCount += oldRows.length - oldIndex;
+        break;
+      }
+
+      const line = newLines[lineIndex];
+      const rowTokens = this.tokenize(line, {
+        ...context, deferClassification: true,
+        initialPrevious: carried.at(-1) ?? null,
+        initialPreviousBefore: carried.at(-2) ?? null,
+        prefixTokens: carried
+      });
+      if (rowTokens.some(token => token.type === 'invalid' ||
+          (token.type === 'template' && token.value.startsWith('`') && !token.value.endsWith('`')))) return null;
+
+      rows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
+      carried = [...carried, ...rowTokens.filter(t => t.type !== 'plain' && t.type !== 'comment')].slice(-2);
+      relexedLineCount++;
+    }
+
+    const tokens = [];
+    let offset = 0;
+    for (const row of rows) {
+      for (const token of row.tokens) {
+        const start = token.start + offset;
+        const end = token.end + offset;
+        tokens.push(Object.freeze({ ...token, value: source.slice(start, end), start, end }));
+      }
+      offset += row.text.length;
+    }
+    const result = this.validateTokens(source, classifyJavaScriptTokens(tokens));
+    this.lineTokenCaches.set(result, rows);
+    this._lastLineTokenStats = Object.freeze({
+      lineCount: newLines.length, relexedLineCount, reusedLineCount,
+      mode: 'line-incremental'
+    });
+    return result;
+  }
+
   /**
    * Re-tokenize from a safe lexical boundary after an edit.
    * Template literals are conservatively handled by a full pass because
@@ -351,6 +486,9 @@ export class JavaScriptLexer extends Lexer {
       return this.tokenize(source, context);
     }
     if (source === previousSource) return previousTokens;
+
+    const lineTokens = this.tokenizeByLineIncremental(source, previousSource, previousTokens, context);
+    if (lineTokens) return lineTokens;
 
     let commonPrefix = 0;
     const sharedLength = Math.min(source.length, previousSource.length);
@@ -772,30 +910,7 @@ export class JavaScriptLexer extends Lexer {
     };
 
     scanCode(0);
-    const prefixSignificant = (context.prefixTokens ?? [])
-      .filter(token => token.type !== 'plain' && token.type !== 'comment')
-      .map(token => ({ token, index: -1 }));
-    const significant = [
-      ...prefixSignificant,
-      ...tokens.map((token, index) => ({ token, index }))
-    ].filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
-    const control = new Set(['if','for','while','switch','catch','with']);
-    for (let n = 0; n < significant.length; n++) {
-      const { token, index } = significant[n];
-      const before = significant[n - 1]?.token;
-      const beforeBefore = significant[n - 2]?.token;
-      const after = significant[n + 1]?.token;
-
-      if (index < 0 || token.type !== 'identifier') continue;
-      let type = null;
-      if (before?.value === 'function') type = 'function';
-      else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
-      else if (before?.value === '.' || before?.value === '?.') type = 'property';
-      else if (after?.value === ':' && before?.value !== '?') type = 'property';
-      else if (after?.value === '(' && !control.has(token.value) && !CONTEXTUAL_KEYWORDS.has(token.value)) type = 'function';
-      else if (/^[A-Z][A-Z0-9_]*$/.test(token.value)) type = 'constant';
-      if (type) tokens[index] = Object.freeze({ ...token, type });
-    }
+    if (!context.deferClassification) classifyJavaScriptTokens(tokens);
     return this.validateTokens(source, tokens);
   }
 }
