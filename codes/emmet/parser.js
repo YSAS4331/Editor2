@@ -26,6 +26,9 @@ function parseElement(source, state, options) {
   if (/[A-Za-z]/.test(source[state.index] ?? '')) {
     tag = readUntil(source, state, '#.[{*: >+^)');
     tag = resolveAlias(tag, 'tag', options.aliases);
+    if (options.known?.size && !options.known.has(tag)) {
+      throw new SyntaxError(`Unknown tag: ${tag}`);
+    }
   }
   const node = { tag: tag || 'div', id: '', classes: [], attributes: [], text: '', children: [], parent: null, count: 1 };
 
