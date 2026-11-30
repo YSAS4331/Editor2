@@ -125,9 +125,9 @@ function classifyJavaScriptTokens(tokens) {
   return tokens;
 }
 function splitSourceLines(source) {
-  const lines = source.match(/[^\n]*\n|[^\n]+$/g) ?? [];
+  const lines = source.match(/[^\r\n\u2028\u2029]*(?:\r\n|\r|\n|\u2028|\u2029)|[^\r\n\u2028\u2029]+$/g) ?? [];
   if (!lines.length) return [''];
-  if (source.endsWith('\n')) lines.push('');
+  if (/[\r\n\u2028\u2029]$/.test(source)) lines.push('');
   return lines;
 }
 function tokenContextSignature(tokens) {
@@ -384,6 +384,7 @@ export class JavaScriptLexer extends Lexer {
   static tokenizeByLineIncremental(source, previousSource, previousTokens, context = {}) {
     if (typeof source !== 'string' || typeof previousSource !== 'string' ||
         !Array.isArray(previousTokens)) return null;
+    this._lastLineTokenStats = null;
 
     const oldLines = splitSourceLines(previousSource);
     const newLines = splitSourceLines(source);
