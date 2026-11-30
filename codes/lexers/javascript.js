@@ -709,6 +709,8 @@ export class JavaScriptLexer extends Lexer {
     contextualKeyword: 'var(--one-keyword)',
     string: 'var(--one-string)',
     template: 'var(--one-string)',
+    'template-expression-start': 'var(--one-punc)',
+    'template-expression-end': 'var(--one-punc)',
     number: 'var(--one-number)',
     comment: 'var(--one-comment)',
     operator: 'var(--one-punc)',
@@ -872,7 +874,7 @@ export class JavaScriptLexer extends Lexer {
         }
 
         if (stopAtTemplateBrace && c === '}' && braceDepth === 0) {
-          push('punctuation', i, i + 1);
+          push('template-expression-end', i, i + 1);
           return i + 1;
         }
 
@@ -910,7 +912,7 @@ export class JavaScriptLexer extends Lexer {
               break;
             }
             if (!part.expression) break;
-            push('punctuation', cursor, cursor + 2);
+            push('template-expression-start', cursor, cursor + 2);
             cursor += 2;
             const expressionEnd = scanCode(cursor, true);
             if (expressionEnd === cursor && cursor >= source.length) break;
