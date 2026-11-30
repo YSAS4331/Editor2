@@ -288,17 +288,45 @@ export class CanvasRenderer extends Renderer {
       }
     };
 
-    const tokens = this.#model.tokens || [{ type: 'plain', value: this.#model.source }];
-    for (const token of tokens) {
-      const color = resolveColor(token.type || 'plain');
-      const parts = String(token.value ?? '').split('\n');
-      for (let index = 0; index < parts.length; index++) {
-        drawText(parts[index], color);
-        if (index < parts.length - 1) {
-          x = paddingLeft - this.#scrollLeft;
-          y += lineHeight;
+    // Foreground decorations override token colors only within their ranges.
+    // Offsets are UTF-16 indices, matching Decoration and the document model.
+    const drawStyledText = (text, baseColor, sourceOffset) => {
+      if (!text) return;
+      const endOffset = sourceOffset + text.length;
+      const ranges = this.#model.decorations
+        .map(decoration => ({
+          from: Math.max(sourceOffset, Number(decoration.from) || 0),
+          to: Math.min(endOffset, Number(decoration.to) || 0),
+          color: decoration.options?.color ?? decoration.options?.textColor
+        }))
+        .filter(range => range.color && range.to > range.from);
+      const boundaries = [...new Set([
+        sourceOffset, endOffset,
+        ...ranges.flatMap(range => [range.from, range.to])
+      ])].sort((a, b) => a - b);
+
+      for (let index = 0; index < boundaries.length - 1; index++) {
+        const from = boundaries[index], to = boundaries[index + 1];
+        if (to <= from) continue;
+        const decoration = ranges.find(range => range.from <= from && range.to >= to);
+        const color = decoration?.color ?? baseColor;
+        const parts = text.slice(from - sourceOffset, to - sourceOffset).split('\n');
+        for (let part = 0; part < parts.length; part++) {
+          drawText(parts[part], color);
+          if (part < parts.length - 1) {
+            x = paddingLeft - this.#scrollLeft;
+            y += lineHeight;
+          }
         }
       }
+    };
+
+    const tokens = this.#model.tokens || [{ type: 'plain', value: this.#model.source }];
+    let sourceOffset = 0;
+    for (const token of tokens) {
+      const value = String(token.value ?? '');
+      drawStyledText(value, resolveColor(token.type || 'plain'), sourceOffset);
+      sourceOffset += value.length;
     }
 
   }
