@@ -1,6 +1,6 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
-import { parseEmmet } from '../../emmet/parser.js';
+import { parseEmmet } from '../../extensions/emmet/parser.js';
 
 const HTML_TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
@@ -63,53 +63,6 @@ function getOpenElements(node, position, closingStart, result = []) {
 function completionItem(label, kind, detail = '') {
   return { label, insertText: label, kind, detail };
 }
-
-const emmetRule = Object.freeze({
-  id: 'html-emmet',
-  priority: -40,
-  showWithoutPrefix: true,
-  match: ({ source, position, tokens, language }) => {
-    if (!language?.emmet?.apply) return false;
-    const lineStart = source.lastIndexOf('\n', position - 1) + 1;
-    const line = source.slice(lineStart, position);
-    const match = line.match(/^([\t ]*)(\S+)$/);
-    if (!match) return false;
-
-    const abbreviationStart = lineStart + match[1].length;
-    const token = tokens.find(item =>
-      item.type === 'text' &&
-      item.start <= abbreviationStart &&
-      abbreviationStart < item.end
-    );
-    if (!token) return false;
-
-    if (typeof language.emmet.options?.snippets?.[match[2]]?.text === 'string') {
-      return true;
-    }
-    try {
-      parseEmmet(match[2], language.emmet.options);
-      return true;
-    } catch {
-      return false;
-    }
-  },
-  items: ({ source, position }) => {
-    const lineStart = source.lastIndexOf('\n', position - 1) + 1;
-    const line = source.slice(lineStart, position);
-    const match = line.match(/^([\t ]*)(\S+)$/);
-    if (!match) return [];
-
-    const replaceFrom = lineStart + match[1].length;
-    return [{
-      label: match[2],
-      insertText: match[2],
-      kind: 'Emmet',
-      detail: 'Expand Emmet abbreviation',
-      replaceFrom,
-      replaceTo: position
-    }];
-  }
-});
 
 const tagRule = Object.freeze({
   id: 'html-tag-name',
@@ -185,32 +138,26 @@ export const HTMLLanguage = Object.freeze({
   aliases: Object.freeze(['htm', 'xhtml']),
   lexer: HTMLLexer,
   parser: HTMLParser,
-  emmet: Object.freeze({
-    apply: true,
-    options: Object.freeze({
-      tags: Object.freeze({
-        void: HTML_VOID_TAGS,
-        known: HTML_TAGS
-      }),
-      requireOperator: false,
-      aliases: Object.freeze([
-        // { name: 'bq', type: 'tag', value: 'blockquote' },
-        // { name: 'btn', type: 'class', value: 'button' },
-        // { name: 'app', type: 'id', value: 'app' }
-      ]),
-      snippets: (() => {
+  extensions: Object.freeze({
+    Emmet: Object.freeze({
+      enabled: true,
+      options: Object.freeze({
+        tags: Object.freeze({ void: HTML_VOID_TAGS, known: HTML_TAGS }),
+        requireOperator: false,
+        aliases: Object.freeze([]),
+        classAttrName: 'class',
+        selfClosingSlash: false
+      })
+    }),
+    Snippets: Object.freeze({
+      enabled: true,
+      definitions: (() => {
         const documentSnippet = Object.freeze({
-          text: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title>${1:}</title>\n  </head>\n  <body>\n    ${2:}\n  </body>\n</html>$0',
-          cursorOffset: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    '.length
+          text: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title>${1:}</title>\\n  </head>\\n  <body>\\n    ${2:}\\n  </body>\\n</html>$0',
+          cursorOffset: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    '.length
         });
-        return Object.freeze({
-          doc: documentSnippet,
-          '!': documentSnippet,
-          document: documentSnippet
-        });
-      })(),
-      classAttrName: 'class',
-      selfClosingSlash: false
+        return Object.freeze({ doc: documentSnippet, '!': documentSnippet, document: documentSnippet });
+      })()
     })
   }),
   styles: Object.freeze({
@@ -245,7 +192,7 @@ export const HTMLLanguage = Object.freeze({
             const abbreviation = before.replace(/[>+^]+$/, '');
             if (!abbreviation) return null;
             try {
-              parseEmmet(abbreviation, HTMLLanguage.emmet.options);
+              parseEmmet(abbreviation, HTMLLanguage.extensions.Emmet.options);
               return { open, close, cursorOffset: 1 };
             } catch { return null; }
           }
@@ -292,7 +239,7 @@ export const HTMLLanguage = Object.freeze({
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
   completion: Object.freeze({
-    rules: Object.freeze([emmetRule, closingTagRule, tagRule, attributeRule])
+    rules: Object.freeze([closingTagRule, tagRule, attributeRule])
   })
 });
 
