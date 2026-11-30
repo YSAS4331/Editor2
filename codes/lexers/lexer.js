@@ -1,22 +1,12 @@
 /**
  * Lexer — shared contract for language tokenizers.
  *
- * Subclasses define static langMap, optional static styles, and static tokenize().
+ * Subclasses implement static tokenize(). Language metadata lives in languages/.
  * Tokens use UTF-16 offsets and half-open [start, end) ranges.
  */
 export class Lexer {
-  static langMap = [];
-  static keywords = Object.freeze([]);
-  static contextualKeywords = Object.freeze([]);
-  static completionRules = Object.freeze([]);
-  static editor = Object.freeze({
-    indent: Object.freeze({}),
-    pairs: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
-    completion: Object.freeze({}),
-    comments: Object.freeze({}),
-    formatting: Object.freeze({})
-  });
-  static styles = Object.freeze({});
+);
+);
 
   static tokenize() {
     throw new TypeError(`${this.name} must implement static tokenize(source, context)`);
