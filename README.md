@@ -1,76 +1,79 @@
 # Editor2
 
 ブラウザ上で動作する、Web Components ベースのコードエディタです。
+`<com-editor>` としてページに配置でき、言語ごとの Lexer・Parser・編集設定を組み合わせて動作します。
 
 ## Features
 
-- **Web Components** — `<com-editor>` として既存のページに組み込めます。
-- **Syntax Highlighting** — Lexer を登録することで、言語ごとの構文解析・ハイライトに対応します。
-- **Canvas Rendering** — Canvas でコード、選択範囲、カーソルを描画します。
-- **Line Numbers** — 行番号と現在行を表示します。
-- **Editing Support** — Tab インデント、自動インデント、選択範囲の操作に対応します。
-- **Lightweight** — HTML・CSS・JavaScript を中心としたブラウザ向けの構成です。
+- **Syntax Highlighting** — 言語ごとの Lexer と AST 情報を使った構文ハイライト
+- **Incremental Processing** — 編集内容に応じた Lexer / Parser の差分処理とキャッシュ
+- **Diagnostics** — Parser・Analyzer が生成した診断情報と、変更差分の管理
+- **Code Completion** — AST・スコープ情報を利用した入力補完
+- **Auto-closing** — 括弧や引用符、HTML タグなどの自動補完ルール
+- **Smart Indentation** — 言語定義に基づく Enter / Tab のインデント制御
+- **Canvas / DOM Rendering** — 描画方式を切り替え可能
+- **IME Support** — TextArea を入力層として利用し、日本語 IME に対応
+- **Web Components** — `<com-editor>` として既存の HTML に組み込み可能
 
-## Design policy
+## Quick start
 
-Editor2 は、単に構文を色分けするだけのエディタではなく、将来的に VS Code のような言語別の編集体験を提供できるエディタを目指します。
+`codes/index.html` がデモページです。
 
-そのため、エディタ本体と各言語の仕様・編集ルールを分離します。
+```html
+<script type="module" src="./components/editor.js"></script>
 
-### Rendering と Input の役割
+<com-editor lang="javascript"></com-editor>
+```
 
-- **CanvasRenderer** はコード・選択範囲・カーソルの描画を担当します。通常の描画経路では DOMRenderer を使用せず、Canvas を標準にします。
-- **TextAreaInput** はブラウザの文字入力・日本語 IME との接続を担当します。入力要素は描画面ではなく、入力イベントと変換状態を受け渡すアダプターとして扱います。
-- **TextAreaState** は入力要素の値と選択範囲をスナップショットとして保持し、DocumentModel との差分を検出します。
-- **DocumentModel** は全文の唯一の正本です。Renderer や入力要素を文書データの所有者にしません。
+主な属性:
 
-### Editor と Lexer の役割
+| 属性 | 用途 |
+| --- | --- |
+| `lang` | 言語 ID または alias |
+| `value` | 初期テキスト |
+| `placeholder` | プレースホルダー |
+| `tab` | Tab キーで挿入するスペース数 |
+| `readonly` | 読み取り専用 |
+| `disabled` | 編集無効 |
+| `renderer` | 描画方式（`canvas` / `dom`） |
 
-- **Editor** は、テキスト入力、選択範囲、カーソル、スクロール、行番号、編集操作など、言語に依存しない共通機能を担当します。
-- **Lexer** は、言語の識別、トークン化、構文ハイライト、および言語固有の編集ルールを提供します。
-- 言語ごとの差は、原則として Lexer 側の定義によって表現します。言語を追加するたびに Editor 本体へ個別の条件分岐を増やす設計にはしません。
+## Architecture
 
-### 拡張可能なルール定義
+Editor2 は、エディタ共通機能と言語固有の処理を分離しています。
 
-編集補助の条件を固定的な文字列判定だけに限定しません。単純な宣言形式から複雑な判定関数まで、用途に応じて追加できる仕組みを目指します。
+### Editor
 
-ルールの判定方式として、次のような種類を想定しています。
+`codes/components/editor.js` が Web Component としての入口です。入力イベント、カーソル・選択範囲、補完 UI、言語サービスの切り替えなどを統合します。言語の文法そのものは Editor に持たせません。
 
-- **string** — 特定の文字列や文字を判定する。
-- **regex** — 正規表現でパターンを判定する。必要に応じてカーソル位置などの特殊な位置情報も扱えるようにする。
-- **token** — トークンの種類や値を使って判定する。文字列リテラルやコメント内の記号を誤判定しにくくする。
-- **function** — カーソル位置、カーソル前後の文字列、現在行、文書全体などを受け取り、独自の条件を判定する。
+### Language definitions
 
-これらは設計上の方針・候補であり、具体的な API や構文は実装時に整理します。複雑な言語仕様を無理に単純な設定へ押し込まず、必要な場合は関数で表現できることを重視します。
+言語ごとの設定は `codes/languages/<language>/index.js` に定義します。定義には主に次の情報をまとめます。
 
-### 言語別の編集機能
+- `id` / `aliases` — 言語 ID と別名
+- `lexer` — トークン化
+- `parser` — 構文解析（対応する言語のみ）
+- `styles` — トークンの表示スタイル
+- `editor` — インデント、自動補完などの編集ルール
 
-Lexer 側で定義できるようにしたい機能の例です。
+`codes/languages/index.js` が組み込み言語の定義を集約し、`LanguageRegistry` に登録します。現在はこの一覧から各言語定義を静的 import する構成です。
 
-- **Indentation** — 自動インデント、インデントの増加・減少・維持・リセットなど。
-- **Auto-closing** — 括弧や引用符の自動補完。HTML/XML のタグのように、入力内容から閉じ側を動的に生成するケースにも対応する。
-- **Completion** — 入力候補の提示。候補の表示名、挿入テキスト、説明、種類、優先順位などを扱えるようにする。
-- **Snippets** — 定型コードの展開。
-- **Comments** — 言語ごとのコメント記号に応じたコメントアウト・解除。
-- **Formatting** — 言語ごとのコード整形。
-- **Diagnostics** — 構文や入力内容に関する警告・エラーの表示。
-- **Bracket matching / Folding** — 括弧の対応表示やコードの折りたたみ。
+### Processing pipeline
 
-たとえば自動補完では、固定の対応表だけでなく関数による判定・生成も可能にし、HTML/XML のタグ補完のような動的な処理を表現できる設計を目指します。
+言語の切り替え時、Editor は Lexer / Parser の登録処理を読み込んだ後、`LanguageRegistry` から対象言語の定義を取得します。定義に含まれる Lexer・Parser・スタイル・編集ルールを使って、その言語の編集体験を構成します。
 
-### パフォーマンス
+- **Lexer** — ソースコードをトークン列に変換
+- **Parser** — トークン列を AST などの構文情報に変換
+- **Analyzer** — AST を解析し、スコープ・シンボル・診断情報などを生成
+- **CompletionProvider** — 言語情報と解析結果から補完候補を生成
+- **DiagnosticManager** — 診断情報のスナップショットと差分を管理
+- **Renderer** — トークン、カーソル、選択範囲、診断表示を描画
 
-入力中の応答性を重視します。特に構文ハイライトは、入力のたびに文書全体を無条件で再解析・再描画する方式に依存しないようにします。将来的には変更範囲を中心に解析・更新する差分処理を目指します。
+### Document and input
 
-大きな文書や解析負荷が高い場合にも、編集操作そのものが重くならない構成を優先します。
-
-### Diagnostics の共通契約
-
-- **Parser / Analyzer** は言語固有の解析結果から診断情報を生成します。診断情報は `message`・`start`・`end`・`severity`・`code`・`source` を共通形式として扱います。
-- **DiagnosticManager** は言語に依存しない診断情報のスナップショットを管理し、更新ごとに `added`・`removed`・`updated`・`unchanged` の差分を提供します。
-- **Editor** は Parser / Analyzer の診断情報を統合して DiagnosticManager に渡します。Renderer は診断情報を表示する責務を持ち、診断の生成・管理は行いません。
-- 診断情報の位置は文書オフセットで表します。編集で位置が移動した同一診断は、差分上 `updated` として扱います。
-- CanvasRenderer は診断表示を専用 Canvas レイヤーに分離します。編集時は変更された行と診断差分が影響する行だけを消去・再描画し、行数が変わる編集やスクロール・リサイズ時は全体を再描画します。
+- **DocumentModel** は編集文書の正本です。
+- **TextAreaInput** はブラウザ入力と IME を受け持ちます。
+- **EditorView** は入力層と Renderer を接続します。
+- **CanvasRenderer / DOMRenderer** は表示を担当し、文書データや言語解析の所有者にはなりません。
 
 ## Project structure
 
@@ -78,20 +81,28 @@ Lexer 側で定義できるようにしたい機能の例です。
 Editor2/
 ├── .github/
 │   └── workflows/
-│       └── deploy.yml       # ビルド・GitHub Pages へのデプロイ
+│       └── deploy.yml
 ├── README.md
-└── codes/                   # 公開するサイト本体
+└── codes/
     ├── index.html
-    ├── components/          # Web Components
-    └── lexers/              # 言語別 Lexer
+    ├── components/       # Editor と View
+    ├── core/             # DocumentModel などの共通基盤
+    ├── languages/        # 言語定義と LanguageRegistry
+    ├── lexers/           # Lexer 実装と LexerRegistry
+    ├── parsers/          # Parser 実装と ParserRegistry
+    ├── analyzers/        # AST / Scope 解析
+    ├── completion/       # 入力補完
+    ├── diagnostics/      # 診断情報の管理
+    ├── highlighting/     # AST に基づくハイライト処理
+    └── renderers/        # Canvas / DOM Renderer
 ```
 
 ## Development
 
-開発用ブランチは `dev` です。`codes/` 以下を編集して `dev` に push すると、GitHub Actions が HTML・CSS・JavaScript を minify し、GitHub Pages にデプロイします。
+開発用ブランチは `dev` です。主な開発対象は `codes/` 以下です。
 
-GitHub Actions の `workflow_dispatch` から手動実行することもできます。
+`dev` への push を契機に GitHub Actions がビルド・デプロイ処理を実行し、生成物を `main` に反映します。依存パッケージのインストールを前提としない、ブラウザ標準の JavaScript / HTML / CSS を中心とした構成です。
 
 ## Deployment
 
-GitHub Pages の公開元は **GitHub Actions** に設定してください。デプロイ用ワークフローは `.github/workflows/deploy.yml` にあります。
+GitHub Pages の公開元は **GitHub Actions** に設定してください。デプロイ処理は `.github/workflows/deploy.yml` で管理します。
