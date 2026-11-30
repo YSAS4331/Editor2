@@ -948,14 +948,24 @@ class Editor extends HTMLElement {
 
     if (event.key === 'Backspace' && start === end && start > 0) {
       const rule = rules.find(item => {
-        if (item.type !== 'string' || typeof item.open !== 'string' ||
-            typeof item.close !== 'string') return false;
-        return source.slice(start - item.open.length, start) === item.open &&
-          source.slice(start, start + item.close.length) === item.close;
+        let result = null;
+        if (item.type === 'string') {
+          result = { open: item.open, close: item.close };
+        } else if (item.type === 'function' && typeof item.match === 'function') {
+          result = item.match(context);
+        }
+        return typeof result?.open === 'string' &&
+          typeof result?.close === 'string' &&
+          result.open.length > 0 && result.close.length > 0 &&
+          source.slice(start - result.open.length, start) === result.open &&
+          source.slice(start, start + result.close.length) === result.close;
       });
       if (rule) {
+        const result = rule.type === 'string'
+          ? { open: rule.open, close: rule.close }
+          : rule.match(context);
         event.preventDefault();
-        textarea.setRangeText('', start - rule.open.length, start + rule.close.length, 'end');
+        textarea.setRangeText('', start - result.open.length, start + result.close.length, 'end');
         this.#view.syncFromTextarea();
         this.#render();
         this.#emitInput('deleteContentBackward');
