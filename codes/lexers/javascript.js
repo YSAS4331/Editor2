@@ -194,6 +194,7 @@ function createLineTokenCache(source, tokens) {
 }
 
 export class JavaScriptLexer extends Lexer {
+  static _lastIncrementalStats = null;
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static lineTokenCaches = new WeakMap();
   static keywords = Object.freeze([...KEYWORDS]);
@@ -572,8 +573,19 @@ export class JavaScriptLexer extends Lexer {
     }
     if (source === previousSource) return previousTokens;
 
+    this._lastIncrementalStats = Object.freeze({
+      path: 'starting',
+      previousSourceLength: previousSource.length,
+      sourceLength: source.length
+    });
     const lineTokens = this.tokenizeByLineIncremental(source, previousSource, previousTokens, context);
-    if (lineTokens) return lineTokens;
+    if (lineTokens) {
+      this._lastIncrementalStats = Object.freeze({
+        path: 'line-incremental',
+        ...(this._lastLineTokenStats ?? {})
+      });
+      return lineTokens;
+    }
 
     let commonPrefix = 0;
     const sharedLength = Math.min(source.length, previousSource.length);
@@ -616,6 +628,16 @@ export class JavaScriptLexer extends Lexer {
         oldChangeEnd <= range.end)
       .sort((a, b) => b.start - a.start || a.end - b.end)[0];
 
+    this._lastIncrementalStats = Object.freeze({
+      path: enclosingTemplate ? 'template-range' : 'no-enclosing-template',
+      commonPrefix,
+      oldChangeEnd,
+      newChangeEnd,
+      delta,
+      templateRanges,
+      enclosingTemplate: enclosingTemplate ?? null
+    });
+
     if (enclosingTemplate) {
       const restartOffset = enclosingTemplate.start;
       const oldTemplateEnd = enclosingTemplate.end;
@@ -629,6 +651,13 @@ export class JavaScriptLexer extends Lexer {
       const oldChanged = previousSource.slice(commonPrefix, oldChangeEnd);
       const newChanged = source.slice(commonPrefix, newChangeEnd);
       const boundarySensitive = /[\`\\$\{\}\/\[\]]/.test(oldChanged + newChanged);
+      this._lastIncrementalStats = Object.freeze({
+        ...this._lastIncrementalStats,
+        boundarySensitive,
+        restartOffset,
+        oldTemplateEnd,
+        newTemplateEnd
+      });
 
       if (!boundarySensitive && newTemplateEnd <= source.length) {
         const regionSource = source.slice(restartOffset, newTemplateEnd);
@@ -654,6 +683,10 @@ export class JavaScriptLexer extends Lexer {
               start: token.start + delta,
               end: token.end + delta
             }));
+          this._lastIncrementalStats = Object.freeze({
+            ...this._lastIncrementalStats,
+            path: 'template-range-bounded-rescan'
+          });
           return [...prefixTokens, ...regionTokens, ...suffixTokens];
         }
       }
@@ -670,6 +703,10 @@ export class JavaScriptLexer extends Lexer {
         start: token.start + restartOffset,
         end: token.end + restartOffset
       }));
+      this._lastIncrementalStats = Object.freeze({
+        ...this._lastIncrementalStats,
+        path: 'template-range-to-eof'
+      });
       return [...prefixTokens, ...suffixTokens];
     }
 
@@ -677,6 +714,10 @@ export class JavaScriptLexer extends Lexer {
     // resumable. Otherwise restart a few tokens before the edit to preserve
     // context-sensitive token classification.
     if (previousTokens.some(token => token.type === 'template')) {
+      this._lastIncrementalStats = Object.freeze({
+        ...this._lastIncrementalStats,
+        path: 'full-rescan-previous-template'
+      });
       return this.tokenize(source, context);
     }
 
@@ -701,6 +742,12 @@ export class JavaScriptLexer extends Lexer {
       end: token.end + restartOffset
     }));
 
+    this._lastIncrementalStats = Object.freeze({
+      ...this._lastIncrementalStats,
+      path: 'suffix-rescan',
+      restartOffset,
+      restartIndex
+    });
     return [...prefixTokens, ...suffixTokens];
   }
 
