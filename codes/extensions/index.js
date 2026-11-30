@@ -220,6 +220,7 @@ export class Extensions {
     const commands = core?.commands ?? null;
     const keybindings = core?.keybindings ?? null;
     const decorations = core?.decorations ?? null;
+    const contextState = { options };
 
     const context = {
       name,
