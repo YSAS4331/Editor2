@@ -140,20 +140,10 @@ export const HTMLLanguage = Object.freeze({
   extensions: Object.freeze({
     Emmet: Object.freeze({
       enabled: true,
-      options: Object.freeze({
-        tags: Object.freeze({ void: HTML_VOID_TAGS, known: HTML_TAGS }),
-        requireOperator: false,
-        aliases: Object.freeze([]),
-        classAttrName: 'class',
-        selfClosingSlash: false
-      })
-    }),
-    Emmet: Object.freeze({
-      enabled: true,
       options: (() => {
-        const documentText = '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    \\n  </body>\\n</html>';
+        const documentText = '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    \n  </body>\n</html>';
         const titleStart = documentText.indexOf('<title>') + '<title>'.length;
-        const bodyMarker = '    \\n  </body>';
+        const bodyMarker = '    \n  </body>';
         const bodyContentStart = documentText.indexOf(bodyMarker) + 4;
         const documentTemplate = Object.freeze({
           text: documentText,
