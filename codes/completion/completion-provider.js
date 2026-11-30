@@ -139,7 +139,7 @@ export class CompletionProvider {
     );
     const classDirectBody = completionContext.insideClass && !completionContext.insideFunction;
     const context = Object.freeze({
-      source, before, position, prefix, tokens, significant, previous, ast, language,
+      source, before, position, prefix, tokens, significant, previous, ast, language, extensions,
       previousWord: previous?.value ?? '',
       linePrefix: before.slice(before.lastIndexOf('\n') + 1),
       completionContext,
