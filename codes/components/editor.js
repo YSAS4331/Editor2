@@ -64,6 +64,7 @@ class Editor extends HTMLElement {
   #placeholder = '';
   #tab = '  ';
   #language = null;
+  #emmet = null;
   #lexer = null;
   #parser = null;
   #tokenCache = null;
@@ -492,6 +493,7 @@ class Editor extends HTMLElement {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
     this.#language = null;
+    this.#emmet = null;
     this.#lexer = null;
     this.#parser = null;
     this.#tokenCache = null;
@@ -511,11 +513,17 @@ class Editor extends HTMLElement {
       if (!language) throw new Error(`No language registered for "${lang}"`);
       const Lexer = language.lexer;
       const Parser = language.parser;
+      let emmet = null;
+      if (language.editor?.emmet === true || language.editor?.emmet?.enabled === true) {
+        try { emmet = await import('../emmet/index.js'); }
+        catch (error) { debug.warn('Emmet', 'module:load-failed', error); }
+      }
       if (lang !== 'plain' && (!Lexer || typeof Lexer.tokenize !== 'function')) {
         throw new TypeError(`Language "${lang}" must provide a Lexer with static tokenize()`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#language = language;
+      this.#emmet = emmet;
       this.#lexer = Lexer;
       this.#parser = Parser;
       debug.log('Editor', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
@@ -1003,6 +1011,45 @@ class Editor extends HTMLElement {
     return false;
   }
 
+  #applyEmmet(event) {
+    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
+    if (!this.#emmet?.expandEmmet || this.#input.readOnly || this.#input.disabled) return false;
+
+    const textarea = this.#input;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    if (start !== end) return false;
+
+    const source = textarea.value;
+    if (this.#language?.lexer?.getEmbeddedLanguageAt?.(source, start)) return false;
+    const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+    const before = source.slice(lineStart, start);
+    const match = before.match(/^([	 ]*)([^\s]+)$/);
+    if (!match) return false;
+
+    const baseIndent = match[1];
+    const abbreviation = match[2];
+    const abbreviationStart = lineStart + baseIndent.length;
+    const tokens = this.#getTokens(source) ?? [];
+    const token = tokens.find(item => item.start <= abbreviationStart && abbreviationStart < item.end);
+    if (token?.type === 'comment') return false;
+
+    const expanded = this.#emmet.expandEmmet(abbreviation, { indent: this.#tab });
+    if (!expanded?.text) return false;
+
+    const lines = expanded.text.split('\n');
+    const insertText = lines.map((line, index) => index === 0 ? line : baseIndent + line).join('\n');
+    event.preventDefault();
+    textarea.setRangeText(insertText, abbreviationStart, start, 'end');
+    const cursor = abbreviationStart + Math.min(insertText.length, expanded.cursorOffset);
+    textarea.setSelectionRange(cursor, cursor);
+    this.#view.syncFromTextarea();
+    this.#render();
+    this.#emitInput('insertText');
+    this.#hideCompletions();
+    return true;
+  }
+
   #applyIndentation(event) {
     const textarea = this.#input;
     const source = textarea.value;
@@ -1188,6 +1235,7 @@ class Editor extends HTMLElement {
       }
     }
 
+    if (!this.#input.readOnly && !this.#input.disabled && this.#applyEmmet(event)) return;
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyIndentation(event)) return;
 
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
