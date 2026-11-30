@@ -234,9 +234,13 @@ export class HTMLParser extends Parser {
       }
 
       if (isClosing) {
-        const matchIndex = stack.findIndex((element, index) =>
-          index > 0 && element.tagName.toLowerCase() === normalizedName
-        );
+        let matchIndex = -1;
+        for (let index = stack.length - 1; index > 0; index--) {
+          if (stack[index].tagName.toLowerCase() === normalizedName) {
+            matchIndex = index;
+            break;
+          }
+        }
         if (matchIndex < 0) {
           report(
             `対応する開始タグのない </${tagName}> です。`,
