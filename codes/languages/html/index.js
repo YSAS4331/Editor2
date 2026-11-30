@@ -198,12 +198,17 @@ export const HTMLLanguage = Object.freeze({
         // { name: 'btn', type: 'class', value: 'button' },
         // { name: 'app', type: 'id', value: 'app' }
       ]),
-      snippets: Object.freeze({
-        doc: Object.freeze({
+      snippets: (() => {
+        const documentSnippet = Object.freeze({
           text: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    \n  </body>\n</html>',
           cursorOffset: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    '.length
-        })
-      }),
+        });
+        return Object.freeze({
+          doc: documentSnippet,
+          '!': documentSnippet,
+          document: documentSnippet
+        });
+      })(),
       classAttrName: 'class',
       selfClosingSlash: false
     })
