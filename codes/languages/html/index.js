@@ -1,6 +1,5 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
-import { parseEmmet } from '../../extensions/emmet/parser.js';
 
 const HTML_TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
@@ -193,7 +192,7 @@ export const HTMLLanguage = Object.freeze({
             const abbreviation = before.replace(/[>+^]+$/, '');
             if (!abbreviation) return null;
             try {
-              parseEmmet(abbreviation, HTMLLanguage.extensions.Emmet.options);
+              if (!context.extensions.get('Emmet')?.isValidAbbreviation?.(abbreviation, HTMLLanguage.extensions.Emmet.options)) return null;
               return { open, close, cursorOffset: 1 };
             } catch { return null; }
           }
