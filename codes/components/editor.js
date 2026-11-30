@@ -536,6 +536,7 @@ class Editor extends HTMLElement {
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#language = language;
       await this.#extensions.configure(language.extensions ?? {});
+      if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
       this.#parser = Parser;
       debug.log('Editor', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
