@@ -6,6 +6,9 @@ export const JavaScriptLanguage = Object.freeze({
   aliases: Object.freeze(['js', 'mjs', 'cjs']),
   lexer: JavaScriptLexer,
   parser: JavaScriptParser,
+  extensions: Object.freeze({
+    BracketPairColorizer: Object.freeze({ enabled: true })
+  }),
   styles: Object.freeze({
     keyword: 'var(--one-keyword)', contextualKeyword: 'var(--one-keyword)',
     function: 'var(--one-function)', className: 'var(--one-class)',
