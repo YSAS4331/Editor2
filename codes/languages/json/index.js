@@ -3,7 +3,7 @@ import { JSONParser } from '../../parsers/json.js';
 
 export const JSONLanguage = Object.freeze({
   id: 'json',
-  aliases: Object.freeze(['jsonc']),
+  aliases: Object.freeze([]),
   lexer: JSONLexer,
   parser: JSONParser,
   styles: Object.freeze({
