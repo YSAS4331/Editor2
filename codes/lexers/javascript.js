@@ -104,15 +104,19 @@ function regexMayStart(previous, previousBefore) {
 }
 
 
-function classifyJavaScriptTokens(tokens) {
-  const significant = tokens.map((token, index) => ({ token, index }))
-    .filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
+function classifyJavaScriptTokens(tokens, prefixTokens = []) {
+  const significant = [
+    ...prefixTokens
+      .filter(token => token.type !== 'plain' && token.type !== 'comment')
+      .map(token => ({ token, index: -1 })),
+    ...tokens.map((token, index) => ({ token, index }))
+  ].filter(({ token }) => token.type !== 'plain' && token.type !== 'comment');
   const control = new Set(['if','for','while','switch','catch','with']);
   for (let n = 0; n < significant.length; n++) {
     const { token, index } = significant[n];
     const before = significant[n - 1]?.token;
     const after = significant[n + 1]?.token;
-    if (token.type !== 'identifier') continue;
+    if (index < 0 || token.type !== 'identifier') continue;
     let type = null;
     if (before?.value === 'function') type = 'function';
     else if (before?.value === 'class' || before?.value === 'extends') type = 'className';
@@ -931,7 +935,7 @@ export class JavaScriptLexer extends Lexer {
     };
 
     scanCode(0);
-    if (!context.deferClassification) classifyJavaScriptTokens(tokens);
+    if (!context.deferClassification) classifyJavaScriptTokens(tokens, context.prefixTokens ?? []);
     return this.validateTokens(source, tokens);
   }
 }
