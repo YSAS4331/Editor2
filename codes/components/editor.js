@@ -15,6 +15,7 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
+import { loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
@@ -32,28 +33,17 @@ class Editor extends HTMLElement {
 
   static registerLanguage(definition) { return languageRegistry.register(definition); }
 
-  static loadLexers() {
-    if (!Editor.lexerLoadPromise) {
-      Editor.lexerLoadPromise = import('../lexers/index.js')
-        .then(() => Editor.lexers)
-        .catch(error => {
-          Editor.lexerLoadPromise = null;
-          throw error;
-        });
-    }
-    return Editor.lexerLoadPromise;
+  static loadLanguage(language) {
+    return loadLanguage(language);
   }
 
-  static loadParsers() {
-    if (!Editor.parserLoadPromise) {
-      Editor.parserLoadPromise = import('../parsers/index.js')
-        .then(() => Editor.parsers)
-        .catch(error => {
-          Editor.parserLoadPromise = null;
-          throw error;
-        });
-    }
-    return Editor.parserLoadPromise;
+  // Compatibility helpers now load only the requested language.
+  static loadLexers(language) {
+    return language ? loadLanguage(language).then(() => Editor.lexers) : Editor.lexers;
+  }
+
+  static loadParsers(language) {
+    return language ? loadLanguage(language).then(() => Editor.parsers) : Editor.parsers;
   }
 
   static get observedAttributes() {
@@ -192,8 +182,8 @@ class Editor extends HTMLElement {
   async parse() {
     const parseStartedAt = performance.now();
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
-    await Editor.loadParsers();
-    const Parser = Editor.parsers.get(this.#lang);
+    const language = await Editor.loadLanguage(this.#lang);
+    const Parser = language?.parser ?? null;
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#tokenizeSource(source);
@@ -477,8 +467,7 @@ class Editor extends HTMLElement {
     this.#diagnosticSource = null;
 
     try {
-      await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
-      const language = languageRegistry.get(lang);
+      const language = await Editor.loadLanguage(lang);
       if (!language) throw new Error(`No language registered for "${lang}"`);
       const Lexer = language.lexer;
       const Parser = language.parser;
