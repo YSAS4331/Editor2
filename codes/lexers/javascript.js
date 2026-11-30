@@ -149,15 +149,27 @@ function tokenContextSignature(tokens) {
 function hasUnterminatedTemplate(tokens) {
   const stack = [];
   for (const token of tokens) {
-    if (token.type !== 'template') continue;
-    const starts = token.value.startsWith('`');
-    const ends = token.value.endsWith('`');
-    if (starts && ends) {
-      if (stack.length) stack.pop();
+    if (token.type === 'template-expression-start') {
+      if (stack.length) stack.at(-1).inExpression = true;
       continue;
     }
-    if (starts) stack.push(token.start);
-    else if (ends && stack.length) stack.pop();
+    if (token.type === 'template-expression-end') {
+      if (stack.length) stack.at(-1).inExpression = false;
+      continue;
+    }
+    if (token.type !== 'template') continue;
+
+    const starts = token.value.startsWith('`');
+    const ends = token.value.endsWith('`');
+    if (starts && ends && token.value.length > 1) continue;
+    if (starts && ends) {
+      if (stack.length && !stack.at(-1).inExpression) stack.pop();
+      else stack.push({ start: token.start, inExpression: false });
+    } else if (starts) {
+      stack.push({ start: token.start, inExpression: false });
+    } else if (ends && stack.length) {
+      stack.pop();
+    }
   }
   return stack.length > 0;
 }
@@ -627,18 +639,29 @@ export class JavaScriptLexer extends Lexer {
     const templateRanges = [];
     const templateStack = [];
     for (const token of previousTokens) {
+      if (token.type === 'template-expression-start') {
+        if (templateStack.length) templateStack.at(-1).inExpression = true;
+        continue;
+      }
+      if (token.type === 'template-expression-end') {
+        if (templateStack.length) templateStack.at(-1).inExpression = false;
+        continue;
+      }
       if (token.type !== 'template') continue;
-      const starts = token.value.startsWith('\`');
-      const ends = token.value.endsWith('\`');
-      if (starts && ends) {
-        if (templateStack.length) {
+
+      const starts = token.value.startsWith('`');
+      const ends = token.value.endsWith('`');
+      if (starts && ends && token.value.length > 1) {
+        templateRanges.push({ start: token.start, end: token.end });
+      } else if (starts && ends) {
+        if (templateStack.length && !templateStack.at(-1).inExpression) {
           const opened = templateStack.pop();
           templateRanges.push({ start: opened.start, end: token.end });
         } else {
-          templateRanges.push({ start: token.start, end: token.end });
+          templateStack.push({ start: token.start, inExpression: false });
         }
       } else if (starts) {
-        templateStack.push({ start: token.start });
+        templateStack.push({ start: token.start, inExpression: false });
       } else if (ends && templateStack.length) {
         const opened = templateStack.pop();
         templateRanges.push({ start: opened.start, end: token.end });
