@@ -1178,7 +1178,7 @@ class Editor extends HTMLElement {
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#extensions.handleKeydown({
-      event, input: this.#input,
+      event, editor: this,
       syncSelection: () => this.#view.syncSelectionFromTextarea()
     })) return;
 
