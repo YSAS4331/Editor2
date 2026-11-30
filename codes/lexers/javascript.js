@@ -125,9 +125,9 @@ function classifyJavaScriptTokens(tokens) {
   return tokens;
 }
 function splitSourceLines(source) {
-  const lines = source.match(/[^\\n]*\\n|[^\\n]+$/g) ?? [];
+  const lines = source.match(/[^\n]*\n|[^\n]+$/g) ?? [];
   if (!lines.length) return [''];
-  if (source.endsWith('\\n')) lines.push('');
+  if (source.endsWith('\n')) lines.push('');
   return lines;
 }
 function tokenContextSignature(tokens) {
@@ -421,7 +421,7 @@ export class JavaScriptLexer extends Lexer {
     }
 
     if (previousTokens.some(token =>
-      token.type !== 'plain' && /[\\r\\n\\u2028\\u2029]/.test(token.value)
+      token.type !== 'plain' && /[\r\n\u2028\u2029]/.test(token.value)
     )) return null;
     if (previousTokens.some(token =>
       token.type === 'template' && token.value.startsWith('`') && !token.value.endsWith('`')
