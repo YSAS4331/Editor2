@@ -2,6 +2,7 @@
  * Built-in language parsers.
  */
 import { parserRegistry } from './registry.js';
+import { languages } from '../languages/index.js';
 import { PlainParser } from './plain.js';
 import { JSONParser } from './json.js';
 import { JavaScriptParser } from './javascript.js';
@@ -14,8 +15,10 @@ export { JavaScriptParser } from './javascript.js';
 
 export const parsers = [PlainParser, JSONParser, JavaScriptParser];
 
-for (const ParserClass of parsers) {
-  if (!parserRegistry.has(ParserClass.langMap[0])) parserRegistry.register(ParserClass);
+for (const language of languages) {
+  if (language.parser && !parserRegistry.has(language.id)) {
+    parserRegistry.register(language.parser, [language.id, ...(language.aliases ?? [])]);
+  }
 }
 
 export default parsers;
