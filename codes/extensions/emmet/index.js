@@ -31,6 +31,7 @@ export function expandEmmet(abbreviation,{indent='  ',options={}}={}) {
 export const EmmetExtension=Object.freeze({
   name:'Emmet',
   getCompletionRules(){return [completionRule()];},
+  isValidAbbreviation(value,options={}){try{parseEmmet(value,options);return true;}catch{return false;}},
   resolveCompletion(item,{language,indent}){
     if(item.extension!=='Emmet') return null;
     return expandEmmet(item.insertText,{indent,options:language?.extensions?.Emmet?.options??{}});
