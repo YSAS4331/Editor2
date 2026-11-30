@@ -109,11 +109,11 @@ export class MarkupParser extends Parser {
         let attributeEnd = attribute.end;
         let k = j + 1;
         while (k < endIndex && tokens[k].type === 'text' &&
-          /^\\s*$/.test(tokens[k].value)) k++;
+          /^\s*$/.test(tokens[k].value)) k++;
         if (tokens[k]?.type === 'attribute-equals') {
           k++;
           while (k < endIndex && tokens[k].type === 'text' &&
-            /^\\s*$/.test(tokens[k].value)) k++;
+            /^\s*$/.test(tokens[k].value)) k++;
           if (tokens[k] && ['string', 'unquoted-attribute', 'entity'].includes(tokens[k].type)) {
             const valueToken = tokens[k];
             valueStart = valueToken.start;
