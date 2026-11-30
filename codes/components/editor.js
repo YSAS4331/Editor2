@@ -602,8 +602,15 @@ class Editor extends HTMLElement {
 
   #getParsedSource(tokens, source) {
     if (this.#parseSourceText === source && this.#parseCache) {
-      this.#recordPerformance('parser', 0, {
-        cacheHit: true, mode: 'cached', sourceLength: source.length
+      // A cache read is not a parser execution. Keep "parser" as the most
+      // recent real execution so incremental/full parse diagnostics remain
+      // inspectable after render, analysis, and completion cache hits.
+      this.#performanceStats = Object.freeze({
+        ...this.#performanceStats,
+        parserCache: Object.freeze({
+          cacheHit: true,
+          sourceLength: source.length
+        })
       });
       return this.#parseCache;
     }
@@ -623,6 +630,10 @@ class Editor extends HTMLElement {
       ...(result?.incremental ?? {}),
       sourceLength: source.length, tokenCount: tokens.length,
       diagnosticCount: result?.diagnostics?.length ?? 0
+    });
+    this.#performanceStats = Object.freeze({
+      ...this.#performanceStats,
+      parserCache: Object.freeze({ cacheHit: false, sourceLength: source.length })
     });
     this.#parseSourceText = source;
     this.#parseTokens = tokens;
