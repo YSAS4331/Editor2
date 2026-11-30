@@ -68,7 +68,7 @@ export const SnippetsExtension=Object.freeze({
     return def&&typeof def.text==='string'?{text:def.text,cursorOffset:def.cursorOffset}:null;
    },
    processInsertion(result,context){if(!['Emmet','Snippets'].includes(context?.item?.extension))return result;const parsed=parseSnippet(result.text);return {...result,text:parsed.text,tabstops:parsed.tabstops};}},
-   beginSession(stops,offset,value){session=stops?.length?new SnippetSession(stops,offset):null;previous=String(value??'');return session?.current()??null;},
+   beginInsertion({result,offset,value}){session=result.tabstops?.length?new SnippetSession(result.tabstops,offset):null;previous=String(value??'');return session?.current()??null;},
    handleInput({value}){if(!session)return;if(!session.update(previous,value))session=null;previous=value;},
    handleKeydown({event,input,syncSelection}){
     if(!session||event.key!=='Tab'||event.ctrlKey||event.altKey||event.metaKey)return false;
