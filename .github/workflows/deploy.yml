@@ -31,21 +31,37 @@ jobs:
         with:
           node-version: 22
 
-      - name: Cache global npm modules
+      - name: Cache npm
         uses: actions/cache@v4
         with:
           path: ~/.npm
-          key: ${{ runner.os }}-npm-minify-${{ hashFiles('.github/workflows/deploy.yml') }}
+          key: ${{ runner.os }}-npm-esbuild-${{ hashFiles('.github/workflows/deploy.yml') }}
 
-      - name: Install minify tools
-        run: |
-          npm install -g html-minifier-terser terser clean-css-cli
+      - name: Install build tools
+        run: npm install -g esbuild html-minifier-terser clean-css-cli
 
       - name: Build
+        shell: bash
         run: |
           test -d codes || { echo "codes/ directory not found"; exit 1; }
           mkdir build
           cp -a codes/. build/
+
+          mapfile -t DYNAMIC_ENTRIES < <(
+            find codes/languages codes/extensions -mindepth 2 -type f -name "index.js" | sort
+          )
+
+          esbuild codes/components/editor.js "${DYNAMIC_ENTRIES[@]}" \
+            --bundle \
+            --splitting \
+            --format=esm \
+            --platform=browser \
+            --target=es2022 \
+            --minify \
+            --outbase=codes \
+            --outdir=build \
+            "--entry-names=[dir]/[name]" \
+            "--chunk-names=_shared/[name]-[hash]"
 
           find build -type f \( -name "*.html" -o -name "*.htm" \) -print0 | while IFS= read -r -d '' file; do
             html-minifier-terser \
@@ -63,10 +79,6 @@ jobs:
 
           find build -type f -name "*.css" -print0 | while IFS= read -r -d '' file; do
             cleancss -O2 -o "$file" "$file"
-          done
-
-          find build -type f \( -name "*.js" -o -name "*.mjs" \) -print0 | while IFS= read -r -d '' file; do
-            terser "$file" --compress --mangle --output "$file"
           done
 
       - name: Configure GitHub Pages
