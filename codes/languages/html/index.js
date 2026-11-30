@@ -200,8 +200,8 @@ export const HTMLLanguage = Object.freeze({
       ]),
       snippets: Object.freeze({
         doc: Object.freeze({
-          text: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    \\n  </body>\\n</html>',
-          cursorOffset: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    '.length
+          text: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    \n  </body>\n</html>',
+          cursorOffset: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    '.length
         })
       }),
       classAttrName: 'class',
