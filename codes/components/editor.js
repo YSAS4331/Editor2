@@ -359,6 +359,10 @@ class Editor extends HTMLElement {
       ? item.insertText + '()'
       : item.insertText;
     this.#input.setRangeText(insertText, this.#completionFrom, this.#completionTo, 'end');
+    if (Number.isInteger(item.cursorOffset)) {
+      const cursor = this.#completionFrom + Math.max(0, Math.min(insertText.length, item.cursorOffset));
+      this.#input.setSelectionRange(cursor, cursor);
+    }
     this.#view.syncFromTextarea();
     this.#view.syncSelectionFromTextarea();
     this.#render();
