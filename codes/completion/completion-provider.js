@@ -56,7 +56,7 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
 };
 
 export class CompletionProvider {
-  static complete({ lexer = null, language = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
+  static complete({ lexer = null, language = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false, extensions = null } = {}) {
     // Delegate embedded-language completion through the active Lexer's
     // region contract. The provider and Editor do not know host-language syntax.
     const embeddedRegion = lexer?.getEmbeddedRegionAt?.(source, position);
@@ -221,7 +221,7 @@ export class CompletionProvider {
     }
     let contextMatched = false;
     let showWithoutPrefix = false;
-    for (const rule of language?.completion?.rules ?? lexer?.completionRules ?? []) {
+    for (const rule of [...(language?.completion?.rules ?? lexer?.completionRules ?? []), ...(extensions?.getCompletionRules?.({ source, position, tokens, language }) ?? [])]) {
       // Member access is a distinct syntactic context. Only meta-property
       // rules may contribute keyword-like candidates after a dot.
       if (dot && !['import-meta-property', 'new-target-property'].includes(rule.id)) continue;
@@ -291,7 +291,8 @@ export class CompletionProvider {
         kind: item.kind ?? 'text', detail: item.detail ?? '',
         ...(Number.isInteger(item.cursorOffset) ? { cursorOffset: item.cursorOffset } : {}),
         ...(Number.isInteger(item.replaceFrom) ? { replaceFrom: item.replaceFrom } : {}),
-        ...(Number.isInteger(item.replaceTo) ? { replaceTo: item.replaceTo } : {})
+        ...(Number.isInteger(item.replaceTo) ? { replaceTo: item.replaceTo } : {}),
+        ...(typeof item.extension === 'string' ? { extension: item.extension } : {})
       }));
     }
     const rank = { variable: 0, parameter: 0, function: 1, class: 2, snippet: 3, keyword: 4, constant: 5 };
