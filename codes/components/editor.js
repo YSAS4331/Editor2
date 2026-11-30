@@ -14,7 +14,6 @@
 
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
-import { lexerRegistry } from '../lexers/registry.js';
 import { languageRegistry } from '../languages/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
@@ -23,59 +22,8 @@ import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 
 class Editor extends HTMLElement {
-  static lexers = lexerRegistry.languages;
-  static lexerModule = '../lexers/index.js';
-  static lexerLoadPromise = null;
-  static parsers = parserRegistry.languages;
-  static parserModule = '../parsers/index.js';
-  static parserLoadPromise = null;
-
-  static registerLexer(Lexer) {
-    debug.log('LexerRegistry', 'register', { name: Lexer?.name, langMap: Lexer?.langMap });
-    return lexerRegistry.register(Lexer);
-  }
-
-  static registerParser(Parser) {
-    debug.log('ParserRegistry', 'register', { name: Parser?.name, langMap: Parser?.langMap });
-    return parserRegistry.register(Parser);
-  }
-
-  static async loadParsers() {
-    if (!Editor.parserLoadPromise) {
-      Editor.parserLoadPromise = import(Editor.parserModule).then(module => {
-        const exported = module.default ?? Object.values(module);
-        const parsers = Array.isArray(exported) ? exported : [exported];
-        for (const Parser of parsers) {
-          if (typeof Parser === 'function' &&
-              ((Array.isArray(Parser.langMap) && Parser.langMap.length) || Array.isArray(Parser.langs))) {
-            Editor.registerParser(Parser);
-          }
-        }
-        return Editor.parsers;
-      }).catch(error => {
-        Editor.parserLoadPromise = null;
-        throw error;
-      });
-    }
-    return Editor.parserLoadPromise;
-  }
-
-  static async loadLexers() {
-    if (!Editor.lexerLoadPromise) {
-      Editor.lexerLoadPromise = import(Editor.lexerModule).then(module => {
-        const exported = module.default ?? Object.values(module);
-        const lexers = Array.isArray(exported) ? exported : [exported];
-        for (const Lexer of lexers) {
-          if (typeof Lexer === 'function' && ((Array.isArray(Lexer.langMap) && Lexer.langMap.length) || Array.isArray(Lexer.langs))) Editor.registerLexer(Lexer);
-        }
-        return Editor.lexers;
-      }).catch(error => {
-        Editor.lexerLoadPromise = null;
-        throw error;
-      });
-    }
-    return Editor.lexerLoadPromise;
-  }
+  static languages = languageRegistry.languages;
+  static registerLanguage(definition) { return languageRegistry.register(definition); }
 
   static get observedAttributes() {
     return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
