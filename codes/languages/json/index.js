@@ -1,0 +1,38 @@
+import { JSONLexer } from '../../lexers/json.js';
+import { JSONParser } from '../../parsers/json.js';
+
+export const JSONLanguage = Object.freeze({
+  id: 'json',
+  aliases: Object.freeze(['jsonc']),
+  lexer: JSONLexer,
+  parser: JSONParser,
+  styles: Object.freeze({
+    property: 'var(--one-ident)', string: 'var(--one-string)',
+    number: 'var(--one-number)', boolean: 'var(--one-keyword)',
+    punctuation: 'var(--one-punc)', comment: 'var(--one-comment)'
+  }),
+  editor: Object.freeze({
+    indent: Object.freeze({
+      enabled: true, tabSize: 2, insertSpaces: true,
+      rules: Object.freeze(['{', '[', '('].map(open => Object.freeze({
+        type: 'string', open, close: ({ '{': '}', '[': ']', '(': ')' })[open], indent: 1
+      })))
+    }),
+    pairs: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([
+        ...['{', '['].map(open => Object.freeze({ type: 'string', open, close: open === '{' ? '}' : ']' })),
+        Object.freeze({ type: 'string', open: '"', close: '"', skipIfNext: true,
+          notIn: Object.freeze(['string', 'property', 'comment']) })
+      ])
+    }),
+    completion: Object.freeze({}), comments: Object.freeze({}), formatting: Object.freeze({})
+  }),
+  completion: Object.freeze({
+    keywords: Object.freeze(['true', 'false', 'null']),
+    contextualKeywords: Object.freeze([]), literals: Object.freeze([]), globals: Object.freeze([]),
+    rules: Object.freeze([])
+  })
+});
+
+export default JSONLanguage;
