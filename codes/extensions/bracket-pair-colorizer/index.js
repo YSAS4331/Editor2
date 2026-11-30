@@ -28,7 +28,16 @@ function getBracket(token) {
 export const BracketPairColorizer = Object.freeze({
   name: 'BracketPairColorizer',
 
-  async activate(context) {
+  async activate(context, options = {}) {
+    let palette = [...PALETTE];
+    const normalizeColors = colors => {
+      if (!Array.isArray(colors) || colors.length === 0 || colors.some(color => typeof color !== 'string' || !color.trim())) {
+        throw new TypeError('colors must be a non-empty array of CSS color strings');
+      }
+      return colors.map(color => color.trim());
+    };
+    if (options.colors !== undefined) palette = normalizeColors(options.colors);
+
     let disposed = false;
     let updating = false;
     let pending = false;
@@ -67,7 +76,7 @@ export const BracketPairColorizer = Object.freeze({
             const opening = stack.at(-1);
             if (!opening || opening.close !== bracket.value) continue;
             stack.pop();
-            const color = PALETTE[(stack.length) % PALETTE.length];
+            const color = palette[stack.length % palette.length];
             matches.push({ from: opening.start, to: opening.start + 1, color });
             matches.push({ from: bracket.start, to: bracket.start + 1, color });
           }
@@ -92,6 +101,17 @@ export const BracketPairColorizer = Object.freeze({
 
     return {
       refresh: update,
+      get colors() { return Object.freeze([...palette]); },
+      setColors(colors) {
+        palette = normalizeColors(colors);
+        return update();
+      },
+      configure(nextOptions = {}) {
+        if (nextOptions.colors !== undefined) {
+          palette = normalizeColors(nextOptions.colors);
+          return update();
+        }
+      },
       dispose() {
         disposed = true;
         context.decorations.clear();
