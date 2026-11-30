@@ -11,6 +11,7 @@ export class JSONParser extends Parser {
   static parse(tokens, source, context = {}) {
     const diagnostics = [];
     const allowComments = context.language === 'jsonc';
+    const allowTrailingCommas = context.language === 'jsonc';
     const stream = tokens.filter(token =>
       !(token.type === 'plain' && /^\s*$/.test(token.value)) &&
       !(allowComments && token.type === 'comment')
@@ -160,7 +161,7 @@ export class JSONParser extends Parser {
         if (is(',')) {
           const comma = take();
           if (is('}')) {
-            report('末尾のカンマは使用できません。', comma);
+            if (!allowTrailingCommas) report('末尾のカンマは使用できません。', comma);
             break;
           }
           continue;
@@ -211,7 +212,7 @@ export class JSONParser extends Parser {
         if (is(',')) {
           const comma = take();
           if (is(']')) {
-            report('末尾のカンマは使用できません。', comma);
+            if (!allowTrailingCommas) report('末尾のカンマは使用できません。', comma);
             break;
           }
           continue;
