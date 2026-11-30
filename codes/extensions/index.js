@@ -1,0 +1,66 @@
+/** Optional editor extension lifecycle and integration host. */
+const loaders = Object.freeze({
+  Emmet: () => import('./emmet/index.js'),
+  Snippets: () => import('./snippets/index.js')
+});
+export class Extensions {
+  #editor; #active = new Map(); #loading = new Map();
+  constructor(editor) { this.#editor = editor; }
+  get EnabledExtensions() { return Object.freeze([...this.#active.keys()]); }
+  has(id) { return this.#active.has(String(id)); }
+  get(id) { return this.#active.get(String(id))?.api ?? null; }
+  list() { return [...this.#active.keys()]; }
+  async enable(id, options = {}) {
+    const name = String(id);
+    if (this.#active.has(name)) {
+      const entry = this.#active.get(name); entry.options = options;
+      await entry.api?.configure?.(options, this.#context(name, options));
+      return entry.api;
+    }
+    if (this.#loading.has(name)) return this.#loading.get(name);
+    const loader = loaders[name];
+    if (!loader) throw new Error(`Unknown extension: ${name}`);
+    const task = (async () => {
+      const module = await loader(), definition = module.default ?? module;
+      const context = this.#context(name, options);
+      const api = await definition.activate?.(context, options) ?? definition;
+      this.#active.set(name, { definition, api, options });
+      return api;
+    })();
+    this.#loading.set(name, task);
+    try { return await task; } finally { this.#loading.delete(name); }
+  }
+  async disable(id) {
+    const name = String(id), entry = this.#active.get(name);
+    if (!entry) return false;
+    await entry.definition.deactivate?.(this.#context(name, entry.options), entry.api);
+    this.#active.delete(name); return true;
+  }
+  async configure(config = {}) {
+    const wanted = new Map(Object.entries(config).filter(([, value]) => value?.enabled === true));
+    for (const id of this.#active.keys()) if (!wanted.has(id)) await this.disable(id);
+    for (const [id, value] of wanted) await this.enable(id, value);
+    return this;
+  }
+  getCompletionRules(context) {
+    return [...this.#active.values()].flatMap(({api}) => api.getCompletionRules?.(context) ?? []);
+  }
+  async resolveCompletion(item, context) {
+    return this.get(item.extension)?.resolveCompletion?.(item, context) ?? null;
+  }
+  async processInsertion(result, context) {
+    let value=result;
+    for (const {api} of this.#active.values()) value=await api.processInsertion?.(value,context) ?? value;
+    return value;
+  }
+  handleInput(context) { for (const {api} of this.#active.values()) api.handleInput?.(context); }
+  handleKeydown(context) {
+    for (const {api} of this.#active.values()) if (api.handleKeydown?.(context)) return true;
+    return false;
+  }
+  #context(name, options) {
+    return Object.freeze({editor:this.#editor, extensions:this, name, options,
+      has:id=>this.has(id), get:id=>this.get(id)});
+  }
+}
+export default Extensions;
