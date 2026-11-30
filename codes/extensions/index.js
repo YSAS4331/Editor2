@@ -154,6 +154,8 @@ export class Extensions {
     const state = { options };
     let decorationSequence = 0;
     let markerSequence = 0;
+    const ownedDecorations = new Map();
+    const ownedMarkers = new Map();
 
     const editor = Object.freeze({
       get value() { return host?.value ?? ''; },
@@ -188,17 +190,35 @@ export class Extensions {
       get size() { return decorations?.size ?? 0; },
       add: decoration => {
         if (!decorations) throw new Error('Decorations are unavailable');
-        const key = `${name}:${decoration?.key ?? ++decorationSequence}`;
+        const key = `${name}:${++decorationSequence}`;
         decorations.add({ ...decoration, key });
-        const dispose = () => decorations.remove(key);
+        const dispose = () => {
+          if (!ownedDecorations.delete(key)) return;
+          subscriptions.delete(dispose);
+          decorations.remove(key);
+        };
+        ownedDecorations.set(key, dispose);
         subscriptions.add(dispose);
         return Object.freeze({ key, dispose });
       },
-      remove: target => decorations?.remove(target) ?? false,
-      clear: () => {
+      remove: target => {
         if (!decorations) return false;
-        const owned = decorations.value.decorations.filter(item => String(item.key ?? '').startsWith(`${name}:`)).map(item => item.key);
-        for (const key of owned) decorations.remove(key);
+        if (typeof target === 'string') {
+          const dispose = ownedDecorations.get(target);
+          if (!dispose) return false;
+          dispose();
+          return true;
+        }
+        const key = target?.key;
+        if (key && ownedDecorations.has(key)) {
+          ownedDecorations.get(key)();
+          return true;
+        }
+        return decorations.remove(target);
+      },
+      clear: () => {
+        const owned = [...ownedDecorations.values()];
+        for (const dispose of owned) dispose();
         return owned.length > 0;
       },
       find: (...args) => decorations?.find(...args) ?? []
@@ -209,30 +229,44 @@ export class Extensions {
       get size() { return markers?.size ?? 0; },
       add: marker => {
         if (!markers) throw new Error('Markers are unavailable');
-        const key = `${name}:${marker?.key ?? ++markerSequence}`;
+        const key = `${name}:${++markerSequence}`;
         markers.add({
           ...marker,
           metadata: { ...(marker?.metadata ?? {}), extension: name, extensionKey: key }
         });
         const dispose = () => {
+          if (!ownedMarkers.delete(key)) return;
+          subscriptions.delete(dispose);
           const next = markers.value.filter(item => item.metadata.extensionKey !== key);
-          if (next.length !== markers.size) markers.set(next, 'remove');
+          markers.set(next, 'extension-remove');
         };
+        ownedMarkers.set(key, dispose);
         subscriptions.add(dispose);
         return Object.freeze({ key, dispose });
       },
       remove: target => {
         if (!markers) return false;
-        if (typeof target !== 'string') return markers.remove(target);
-        const next = markers.value.filter(marker => marker.metadata.extensionKey !== target);
-        if (next.length === markers.size) return false;
-        markers.set(next, 'remove');
-        return true;
+        if (typeof target === 'string') {
+          const dispose = ownedMarkers.get(target);
+          if (!dispose) return false;
+          dispose();
+          return true;
+        }
+        const owned = [...ownedMarkers.entries()].find(([, dispose]) => {
+          const marker = markers.value.markers.find(item =>
+            item.metadata.extensionKey === [...ownedMarkers.keys()].find(key => ownedMarkers.get(key) === dispose)
+          );
+          return marker === target;
+        });
+        if (owned) {
+          owned[1]();
+          return true;
+        }
+        return markers.remove(target);
       },
       clear: () => {
-        if (!markers) return false;
-        const owned = markers.value.markers.filter(item => String(item.key ?? '').startsWith(`${name}:`)).map(item => item.key);
-        for (const key of owned) markers.remove(key);
+        const owned = [...ownedMarkers.values()];
+        for (const dispose of owned) dispose();
         return owned.length > 0;
       },
       find: (...args) => markers?.find(...args) ?? []
