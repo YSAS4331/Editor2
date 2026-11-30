@@ -23,7 +23,7 @@ import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
-import { parseSnippet, SnippetSession } from '../snippet/index.js';
+import { Extensions } from '../extensions/index.js';
 
 class Editor extends HTMLElement {
   static languages = languageRegistry.languages;
@@ -65,9 +65,7 @@ class Editor extends HTMLElement {
   #placeholder = '';
   #tab = '  ';
   #language = null;
-  #emmet = null;
-  #snippet = null;
-  #snippetValue = '';
+  #extensions;
   #lexer = null;
   #parser = null;
   #tokenCache = null;
@@ -92,6 +90,7 @@ class Editor extends HTMLElement {
     this.#root = this.attachShadow({ mode: 'open' });
 
     this.#core = new EditorCore();
+    this.#extensions = new Extensions(this);
     this.#core.commands.register('history.undo', () => this.#core.history.undo());
     this.#core.commands.register('history.redo', () => this.#core.history.redo());
     this.#core.keybindings.register('ctrl+z', 'history.undo', { source: 'core' });
@@ -165,6 +164,8 @@ class Editor extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  get Extensions() { return this.#extensions; }
+  get EnabledExtensions() { return this.#extensions.EnabledExtensions; }
   get renderer() { return this.#view.rendererId; }
   set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
@@ -300,7 +301,7 @@ class Editor extends HTMLElement {
       return true;
     });
     return CompletionProvider.complete({
-      lexer: this.#lexer, language: this.#language, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      lexer: this.#lexer, language: this.#language, extensions: this.#extensions, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
       ast: analysis?.ast ?? null, source, position, limit, force
     });
   }
@@ -363,44 +364,33 @@ class Editor extends HTMLElement {
     const source = this.#input.value;
     const from = Number.isInteger(item.replaceFrom) ? item.replaceFrom : this.#completionFrom;
     const to = Number.isInteger(item.replaceTo) ? item.replaceTo : this.#completionTo;
-    let insertText = item.kind === 'function' && !item.insertText.includes('(')
-      ? item.insertText + '()'
-      : item.insertText;
-    let cursorOffset = item.cursorOffset;
-    let tabstops = [];
-
-    if (item.kind === 'Emmet') {
-      const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab, options: this.#language?.emmet?.options ?? {} });
-      if (!expanded?.text) return false;
-      const lineStart = source.lastIndexOf('\n', from - 1) + 1;
+    const context = { item, source, from, to, language: this.#language, indent: this.#tab };
+    let insertion = await this.#extensions.resolveCompletion(item, context);
+    if (!insertion) insertion = {
+      text: item.kind === 'function' && !item.insertText.includes('(') ? item.insertText + '()' : item.insertText,
+      cursorOffset: item.cursorOffset
+    };
+    if (!insertion || typeof insertion.text !== 'string') return false;
+    if (item.extension === 'Emmet') {
+      const lineStart = source.lastIndexOf('\\n', from - 1) + 1;
       const baseIndent = source.slice(lineStart, from);
-      const lines = expanded.text.split('\n');
-      insertText = lines.map((line, lineIndex) =>
-        lineIndex === 0 ? line : baseIndent + line
-      ).join('\n');
-      const indentBeforeCursor = expanded.text.slice(0, expanded.cursorOffset ?? expanded.text.length).split('\n').length - 1;
-      cursorOffset = (expanded.cursorOffset ?? expanded.text.length) + baseIndent.length * indentBeforeCursor;
-      const parsed = parseSnippet(insertText);
-      insertText = parsed.text;
-      tabstops = parsed.tabstops.map(stop => ({
-        ...stop,
-        start: stop.start,
-        end: stop.end
-      }));
-      if (!tabstops.length && Number.isInteger(cursorOffset)) {
-        tabstops = [{ index: 0, start: cursorOffset, end: cursorOffset }];
-      }
+      const lines = insertion.text.split('\\n');
+      const cursorLine = insertion.text.slice(0, insertion.cursorOffset ?? insertion.text.length).split('\\n').length - 1;
+      insertion = {
+        ...insertion,
+        text: lines.map((line, i) => i === 0 ? line : baseIndent + line).join('\\n'),
+        cursorOffset: (insertion.cursorOffset ?? insertion.text.length) + baseIndent.length * cursorLine
+      };
     }
-
+    insertion = await this.#extensions.processInsertion(insertion, context);
+    const insertText = insertion.text;
     this.#input.setRangeText(insertText, from, to, 'end');
-    this.#snippet = null;
-    this.#snippetValue = this.#input.value;
-    if (tabstops.length) {
-      this.#snippet = new SnippetSession(tabstops, from);
-      const stop = this.#snippet.current();
-      if (stop) this.#input.setSelectionRange(stop.start, stop.end);
-    } else if (Number.isInteger(cursorOffset)) {
-      const cursor = from + Math.max(0, Math.min(insertText.length, cursorOffset));
+    const stop = this.#extensions.get('Snippets')?.beginSession?.(
+      insertion.tabstops, from, this.#input.value
+    );
+    if (stop) this.#input.setSelectionRange(stop.start, stop.end);
+    else if (Number.isInteger(insertion.cursorOffset)) {
+      const cursor = from + Math.max(0, Math.min(insertText.length, insertion.cursorOffset));
       this.#input.setSelectionRange(cursor, cursor);
     }
     this.#view.syncFromTextarea();
@@ -532,7 +522,6 @@ class Editor extends HTMLElement {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
     this.#language = null;
-    this.#emmet = null;
     this.#lexer = null;
     this.#parser = null;
     this.#tokenCache = null;
@@ -552,17 +541,12 @@ class Editor extends HTMLElement {
       if (!language) throw new Error(`No language registered for "${lang}"`);
       const Lexer = language.lexer;
       const Parser = language.parser;
-      let emmet = null;
-      if (language.emmet?.apply === true) {
-        try { emmet = await import('../emmet/index.js'); }
-        catch (error) { debug.warn('Emmet', 'module:load-failed', error); }
-      }
       if (lang !== 'plain' && (!Lexer || typeof Lexer.tokenize !== 'function')) {
         throw new TypeError(`Language "${lang}" must provide a Lexer with static tokenize()`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#language = language;
-      this.#emmet = emmet;
+      await this.#extensions.configure(language.extensions ?? {});
       this.#lexer = Lexer;
       this.#parser = Parser;
       debug.log('Editor', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
@@ -816,10 +800,7 @@ class Editor extends HTMLElement {
   #bindEvents() {
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
-      if (this.#snippet) {
-        if (!this.#snippet.update(this.#snippetValue, this.#input.value)) this.#snippet = null;
-        this.#snippetValue = this.#input.value;
-      }
+      this.#extensions.handleInput({ value: this.#input.value, event });
       this.#view.syncFromTextarea();
       this.#renderGutter();
       this.#scheduleHighlight();
@@ -1204,20 +1185,10 @@ class Editor extends HTMLElement {
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
-    if (event.key === 'Tab' && this.#snippet &&
-        !event.ctrlKey && !event.altKey && !event.metaKey &&
-        !this.#input.readOnly && !this.#input.disabled) {
-      const stop = this.#snippet.move(event.shiftKey ? -1 : 1);
-      if (stop) {
-        event.preventDefault();
-        this.#input.setSelectionRange(stop.start, stop.end);
-        this.#view.syncSelectionFromTextarea();
-        this.#input.focus();
-        return;
-      }
-      this.#snippet = null;
-      this.#snippetValue = '';
-    }
+    if (!this.#input.readOnly && !this.#input.disabled && this.#extensions.handleKeydown({
+      event, input: this.#input,
+      syncSelection: () => this.#view.syncSelectionFromTextarea()
+    })) return;
 
     if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
       if (event.key === 'ArrowDown') {
