@@ -1,5 +1,6 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
+import { parseEmmet } from '../../emmet/parser.js';
 
 const TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
@@ -62,6 +63,49 @@ const VOID_ELEMENTS = new Set([
   'area','base','br','col','embed','hr','img','input','link','meta',
   'param','source','track','wbr'
 ]);
+
+const emmetRule = Object.freeze({
+  id: 'html-emmet',
+  priority: -40,
+  showWithoutPrefix: true,
+  match: ({ source, position, tokens }) => {
+    const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+    const line = source.slice(lineStart, position);
+    const match = line.match(/^([\\t ]*)(\\S+)$/);
+    if (!match) return false;
+
+    const abbreviationStart = lineStart + match[1].length;
+    const token = tokens.find(item =>
+      item.type === 'text' &&
+      item.start <= abbreviationStart &&
+      abbreviationStart < item.end
+    );
+    if (!token) return false;
+
+    try {
+      parseEmmet(match[2]);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+  items: ({ source, position }) => {
+    const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+    const line = source.slice(lineStart, position);
+    const match = line.match(/^([\\t ]*)(\\S+)$/);
+    if (!match) return [];
+
+    const replaceFrom = lineStart + match[1].length;
+    return [{
+      label: match[2],
+      insertText: match[2],
+      kind: 'Emmet',
+      detail: 'Expand Emmet abbreviation',
+      replaceFrom,
+      replaceTo: position
+    }];
+  }
+});
 
 const tagRule = Object.freeze({
   id: 'html-tag-name',
@@ -169,7 +213,7 @@ export const HTMLLanguage = Object.freeze({
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
   completion: Object.freeze({
-    rules: Object.freeze([closingTagRule, tagRule, attributeRule])
+    rules: Object.freeze([emmetRule, closingTagRule, tagRule, attributeRule])
   })
 });
 
