@@ -207,27 +207,49 @@ export class HTMLParser extends Parser {
         let quote = null;
         let attributeEnd = attributeToken.end;
 
-        if (tokens[j + 1]?.type === 'attribute-equals') {
-          const valueToken = tokens[j + 2];
+        let equalsIndex = j + 1;
+        while (equalsIndex < (bracket ? cursor : tokens.length) &&
+          tokens[equalsIndex].type === 'text' &&
+          /^\\s*$/.test(source.slice(tokens[equalsIndex].start, tokens[equalsIndex].end))) {
+          equalsIndex++;
+        }
+
+        if (tokens[equalsIndex]?.type === 'attribute-equals') {
+          let valueIndex = equalsIndex + 1;
+          while (valueIndex < (bracket ? cursor : tokens.length) &&
+            tokens[valueIndex].type === 'text' &&
+            /^\\s*$/.test(source.slice(tokens[valueIndex].start, tokens[valueIndex].end))) {
+            valueIndex++;
+          }
+          const valueToken = tokens[valueIndex];
           if (valueToken &&
               ['string', 'unquoted-attribute', 'entity'].includes(valueToken.type)) {
-            const rawValue = source.slice(valueToken.start, valueToken.end);
-            quote = valueToken.type === 'string' ? rawValue[0] : null;
-            value = valueToken.type === 'string'
-              ? rawValue.slice(1, rawValue.endsWith(quote) ? -1 : undefined)
-              : rawValue;
             valueStart = valueToken.start;
-            valueEnd = valueToken.end;
-            attributeEnd = valueToken.end;
-            j += 3;
+            let valueLast = valueIndex;
+            if (valueToken.type === 'string') {
+              const rawValue = source.slice(valueToken.start, valueToken.end);
+              quote = rawValue[0];
+              value = rawValue.slice(1, rawValue.endsWith(quote) ? -1 : undefined);
+            } else {
+              while (valueLast + 1 < (bracket ? cursor : tokens.length)) {
+                const next = tokens[valueLast + 1];
+                if (!['unquoted-attribute', 'entity'].includes(next.type) ||
+                    next.start !== tokens[valueLast].end) break;
+                valueLast++;
+              }
+              value = source.slice(valueToken.start, tokens[valueLast].end);
+            }
+            valueEnd = tokens[valueLast].end;
+            attributeEnd = valueEnd;
+            j = valueLast + 1;
           } else {
             report(
               `属性 "${name}" に値がありません。`,
-              attributeToken.start, tokens[j + 1].end,
+              attributeToken.start, tokens[equalsIndex].end,
               'html-missing-attribute-value'
             );
-            attributeEnd = tokens[j + 1].end;
-            j += 2;
+            attributeEnd = tokens[equalsIndex].end;
+            j = equalsIndex + 1;
           }
         } else {
           j++;
