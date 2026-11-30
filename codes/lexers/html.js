@@ -9,9 +9,7 @@ import { Lexer } from './lexer.js';
  */
 export class HTMLLexer extends Lexer {
 
-);
 
-);
 
   static tokenize(source) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
