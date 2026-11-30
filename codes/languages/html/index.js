@@ -3,6 +3,18 @@ import { HTMLParser } from '../../parsers/html.js';
 
 export const HTMLLanguage = Object.freeze({
   id: 'html',
+  extends: 'markup',
+  embeddedLanguages: Object.freeze({
+    script: Object.freeze({
+      default: 'javascript',
+      types: Object.freeze({
+        'application/json': 'json',
+        'application/ld+json': 'json',
+        'importmap': 'json'
+      })
+    }),
+    style: Object.freeze({ default: 'css' })
+  }),
   aliases: Object.freeze(['htm', 'xhtml']),
   lexer: HTMLLexer,
   parser: HTMLParser,
