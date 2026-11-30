@@ -17,7 +17,6 @@ import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
 import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
-import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
@@ -540,10 +539,10 @@ class Editor extends HTMLElement {
     }
 
     const context = {
-      tokenizeStyle: source => lexerRegistry.get('css')?.tokenize(source),
-      tokenizeScript: source => lexerRegistry.get('javascript')?.tokenize(source),
-      tokenizeJSON: source => lexerRegistry.get('json')?.tokenize(source),
-      tokenizeMarkup: source => lexerRegistry.get('markup')?.tokenize(source)
+      getLanguageServices: language => ({
+        lexer: lexerRegistry.get(language),
+        parser: languageRegistry.get(language)?.parser
+      })
     };
 
     try {
@@ -623,7 +622,18 @@ class Editor extends HTMLElement {
     }
     const Parser = this.#parser;
     if (!Parser?.parse) return null;
-    const context = { language: this.#lang, editor: this };
+    const context = {
+      language: this.#lang,
+      editor: this,
+      getLanguageServices: language => ({
+        lexer: lexerRegistry.get(language),
+        parser: languageRegistry.get(language)?.parser
+      }),
+      getEmbeddedLanguageAt: (text, position) =>
+        typeof this.#lexer?.getEmbeddedLanguageAt === 'function'
+          ? this.#lexer.getEmbeddedLanguageAt(text, position)
+          : null
+    };
     const previousSource = this.#parseSourceText;
     const previousTokens = this.#parseTokens;
     const previousResult = this.#parseCache;
@@ -632,7 +642,7 @@ class Editor extends HTMLElement {
     const parsedResult = incremental
       ? Parser.parseIncremental(tokens, source, previousSource, previousTokens, previousResult, context)
       : Parser.parse(tokens, source, context);
-    const result = this.#appendEmbeddedDiagnostics(parsedResult, source);
+    const result = Parser.parseEmbedded(parsedResult, source, context);
     this.#recordPerformance('parser', performance.now() - parserStartedAt, {
       cacheHit: false, mode: result?.incremental?.mode ?? (incremental ? 'incremental' : 'full'),
       ...(result?.incremental ?? {}),
@@ -649,68 +659,6 @@ class Editor extends HTMLElement {
     return result;
   }
 
-
-  #appendEmbeddedDiagnostics(parsed, source) {
-    const Lexer = this.#lexer;
-    if (!parsed?.ast || typeof Lexer?.getEmbeddedLanguageAt !== 'function') return parsed;
-
-    const diagnostics = [...(parsed.diagnostics ?? [])];
-    const visit = node => {
-      if (!node || typeof node !== 'object') return;
-      if (node.type === 'Element') {
-        const tagName = String(node.normalizedName ?? node.tagName ?? '').toLowerCase();
-        if (tagName === 'script' || tagName === 'style') {
-          const bodyStart = Number.isFinite(node.openEnd) ? node.openEnd : node.start;
-          const bodyEnd = Number.isFinite(node.endTagStart)
-            ? node.endTagStart
-            : (Number.isFinite(node.end) ? node.end : bodyStart);
-          if (bodyEnd >= bodyStart) {
-            const languageId = Lexer.getEmbeddedLanguageAt(source, bodyStart);
-            const EmbeddedLexer = languageId ? lexerRegistry.get(languageId) : null;
-            const EmbeddedParser = languageId ? parserRegistry.get(languageId) : null;
-            if (EmbeddedLexer?.tokenize && EmbeddedParser?.parse) {
-              try {
-                const embeddedSource = source.slice(bodyStart, bodyEnd);
-                const embeddedTokens = EmbeddedLexer.tokenize(embeddedSource);
-                const embeddedResult = EmbeddedParser.parse(embeddedTokens, embeddedSource, {
-                  language: languageId,
-                  embedded: true,
-                  parentLanguage: this.#lang,
-                  editor: this
-                });
-                for (const diagnostic of embeddedResult?.diagnostics ?? []) {
-                  const start = diagnostic?.start;
-                  const end = diagnostic?.end;
-
-                  // Embedded parsers only own the embedded source. Reject invalid
-                  // or out-of-range spans instead of allowing them to underline
-                  // the surrounding HTML (for example, the closing </script>).
-                  if (!Number.isInteger(start) || !Number.isInteger(end) ||
-                      start < 0 || end < start ||
-                      start > embeddedSource.length || end > embeddedSource.length) {
-                    continue;
-                  }
-
-                  diagnostics.push(Object.freeze({
-                    ...diagnostic,
-                    start: bodyStart + start,
-                    end: bodyStart + end
-                  }));
-                }
-              } catch (error) {
-                debug.warn('Editor', 'embedded-parse:failed (' + languageId + ')', error);
-              }
-            }
-          }
-        }
-      }
-      for (const child of node.children ?? []) visit(child);
-    };
-    visit(parsed.ast);
-
-    if (diagnostics.length === (parsed.diagnostics ?? []).length) return parsed;
-    return Object.freeze({ ...parsed, diagnostics: Object.freeze(diagnostics) });
-  }
 
   #getTokens(source) {
     const Lexer = this.#lexer;
