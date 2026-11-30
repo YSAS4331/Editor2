@@ -109,18 +109,15 @@ export class SnippetSession {
     const active = this.#stops[this.#active];
 
     for (const stop of this.#stops) {
-      if (oldEnd <= stop.start) {
+      if (stop === active && prefix >= stop.start && oldEnd <= stop.end) {
+        stop.end += delta;
+      } else if (oldEnd <= stop.start) {
         stop.start += delta;
         stop.end += delta;
       } else if (prefix >= stop.start && oldEnd <= stop.end) {
         stop.end += delta;
-      } else if (prefix === oldEnd && prefix === stop.start) {
-        stop.start += delta;
-        stop.end += delta;
       } else if (prefix < stop.end && oldEnd > stop.start) {
-        if (stop === active) return false;
-        if (oldEnd <= stop.end) stop.end += delta;
-        else return false;
+        return false;
       }
     }
     return true;
