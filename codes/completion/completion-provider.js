@@ -54,7 +54,7 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
 };
 
 export class CompletionProvider {
-  static complete({ lexer = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
+  static complete({ lexer = null, language = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
     const before = source.slice(0, position);
     const tokens = lexer?.tokenize?.(source) ?? [];
     // Derive the partial identifier from lexer tokens, not source-text regex.
@@ -86,7 +86,7 @@ export class CompletionProvider {
       token.type !== 'plain' && token.type !== 'comment' && token.end <= position
     );
     const previous = significant.at(-1) ?? null;
-    const completionContext = lexer?.getCompletionContext?.(significant) ?? Object.freeze({
+    const completionContext = language?.completion?.getContext?.(significant) ?? lexer?.getCompletionContext?.(significant) ?? Object.freeze({
       insideClass: false,
       insideFunction: false,
       insideConstructor: false
@@ -178,7 +178,7 @@ export class CompletionProvider {
     }
     let contextMatched = false;
     let showWithoutPrefix = false;
-    for (const rule of lexer?.completionRules ?? []) {
+    for (const rule of language?.completion?.rules ?? lexer?.completionRules ?? []) {
       // Member access is a distinct syntactic context. Only meta-property
       // rules may contribute keyword-like candidates after a dot.
       if (dot && !['import-meta-property', 'new-target-property'].includes(rule.id)) continue;
@@ -199,7 +199,7 @@ export class CompletionProvider {
     }
 
     if ((prefix || force) && !dot && !classDirectBody && context.previousWord !== 'extends') {
-      for (const keyword of lexer?.keywords ?? []) {
+      for (const keyword of language?.completion?.keywords ?? lexer?.keywords ?? []) {
         if (keyword === 'super' && !completionContext.insideClass) continue;
         if (['const', 'let', 'var', 'return', 'break', 'continue'].includes(keyword) &&
             completionContext.insideClass && !completionContext.insideFunction) continue;
@@ -207,13 +207,13 @@ export class CompletionProvider {
           label: keyword, insertText: keyword, kind: 'keyword', detail: 'Keyword', _priority: 30
         });
       }
-      for (const keyword of lexer?.contextualKeywords ?? []) candidates.push({
+      for (const keyword of language?.completion?.contextualKeywords ?? lexer?.contextualKeywords ?? []) candidates.push({
         label: keyword, insertText: keyword, kind: 'keyword', detail: 'Contextual keyword', _priority: 35
       });
-      for (const literal of lexer?.literals ?? []) candidates.push({
+      for (const literal of language?.completion?.literals ?? lexer?.literals ?? []) candidates.push({
         label: literal, insertText: literal, kind: 'constant', detail: 'Literal', _priority: 20
       });
-      for (const name of lexer?.globals ?? []) candidates.push({
+      for (const name of language?.completion?.globals ?? lexer?.globals ?? []) candidates.push({
         label: name, insertText: name, kind: 'variable', detail: 'JavaScript global', _priority: 15
       });
       for (const symbol of visibleSymbols) {
