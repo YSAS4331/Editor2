@@ -106,8 +106,12 @@ class Viewer extends HTMLElement {
 
   async parse() {
     debug.log('Viewer', 'parse:start', { language: this.#lang, length: this.value.length });
-    await Editor.loadParsers();
-    const Parser = Editor.parsers.get(this.#lang);
+    const lang = this.#lang;
+    const language = await Editor.loadLanguage(lang);
+    if (lang !== this.#lang) return null;
+    this.#lexer = language?.lexer ?? null;
+    this.#parser = language?.parser ?? null;
+    const Parser = this.#parser;
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#lexer ? this.#lexer.tokenize(source) : [];
@@ -158,13 +162,10 @@ class Viewer extends HTMLElement {
     this.#parser = null;
 
     try {
-      await Promise.all([
-        Editor.loadLexers().catch(() => {}),
-        Editor.loadParsers().catch(() => {})
-      ]);
-      const Lexer = Editor.lexers.get(lang);
-      const Parser = Editor.parsers.get(lang);
-      if (lang !== 'plain' && !Lexer) {
+      const language = await Editor.loadLanguage(lang);
+      const Lexer = language?.lexer ?? null;
+      const Parser = language?.parser ?? null;
+      if (lang !== 'plain' && (!Lexer || typeof Lexer.tokenize !== 'function')) {
         throw new Error(`No Lexer registered for "${lang}"`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
