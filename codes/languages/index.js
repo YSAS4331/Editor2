@@ -24,7 +24,7 @@ const aliases = new Map([
   ['html', 'html'], ['htm', 'html'], ['xhtml', 'html']
 ]);
 
-const pending = new Map();
+const modulePromises = new Map();
 
 function canonicalize(id) {
   const requested = String(id ?? '').trim().toLowerCase();
@@ -58,6 +58,28 @@ function mergeDefinitions(parent, child) {
   };
 }
 
+async function loadDefinitionModule(canonical) {
+  if (!modulePromises.has(canonical)) {
+    const loader = loaders.get(canonical);
+    if (!loader) throw new Error(`No language loader registered for "${canonical}"`);
+    const promise = loader()
+      .then(module => {
+        const definition = module.default ?? Object.values(module)
+          .find(value => value && typeof value === 'object' && value.id === canonical);
+        if (!definition) {
+          throw new TypeError(`Language module "${canonical}" has no language definition`);
+        }
+        return definition;
+      })
+      .catch(error => {
+        modulePromises.delete(canonical);
+        throw error;
+      });
+    modulePromises.set(canonical, promise);
+  }
+  return modulePromises.get(canonical);
+}
+
 async function loadLanguageInternal(canonical, ancestry) {
   if (ancestry.includes(canonical)) {
     throw new Error(`Circular language inheritance: ${[...ancestry, canonical].join(' -> ')}`);
@@ -66,46 +88,31 @@ async function loadLanguageInternal(canonical, ancestry) {
   const registered = languageRegistry.get(canonical);
   if (registered) return registered;
 
-  const loader = loaders.get(canonical);
-  if (!loader) throw new Error(`No language loader registered for "${canonical}"`);
-
-  if (!pending.has(canonical)) {
-    const promise = (async () => {
-      const module = await loader();
-      const definition = module.default ?? Object.values(module)
-        .find(value => value && typeof value === 'object' && value.id === canonical);
-      if (!definition) {
-        throw new TypeError(`Language module "${canonical}" has no language definition`);
-      }
-
-      let resolved = definition;
-      if (definition.extends) {
-        const parentId = canonicalize(definition.extends);
-        if (!parentId) throw new TypeError(`Language "${canonical}" has an invalid extends value`);
-        const parent = await loadLanguageInternal(parentId, [...ancestry, canonical]);
-        resolved = mergeDefinitions(parent, definition);
-      }
-
-      languageRegistry.register(resolved);
-      if (resolved.lexer && !lexerRegistry.has(canonical)) {
-        lexerRegistry.register(resolved.lexer, [
-          canonical, ...(resolved.aliases ?? [])
-        ]);
-      }
-      if (resolved.parser && !parserRegistry.has(canonical)) {
-        parserRegistry.register(resolved.parser, [
-          canonical, ...(resolved.aliases ?? [])
-        ]);
-      }
-      return resolved;
-    })().catch(error => {
-      pending.delete(canonical);
-      throw error;
-    });
-    pending.set(canonical, promise);
+  const definition = await loadDefinitionModule(canonical);
+  let resolved = definition;
+  if (definition.extends) {
+    const parentId = canonicalize(definition.extends);
+    if (!parentId) throw new TypeError(`Language "${canonical}" has an invalid extends value`);
+    const parent = await loadLanguageInternal(parentId, [...ancestry, canonical]);
+    resolved = mergeDefinitions(parent, definition);
   }
 
-  return pending.get(canonical);
+  // Concurrent requests may resolve the same manifest independently.
+  const existing = languageRegistry.get(canonical);
+  if (existing) return existing;
+
+  languageRegistry.register(resolved);
+  if (resolved.lexer && !lexerRegistry.has(canonical)) {
+    lexerRegistry.register(resolved.lexer, [
+      canonical, ...(resolved.aliases ?? [])
+    ]);
+  }
+  if (resolved.parser && !parserRegistry.has(canonical)) {
+    parserRegistry.register(resolved.parser, [
+      canonical, ...(resolved.aliases ?? [])
+    ]);
+  }
+  return resolved;
 }
 
 export function hasLanguageLoader(id) {
