@@ -215,30 +215,36 @@ export const HTMLLanguage = Object.freeze({
     pairs: Object.freeze({
       enabled: true,
       rules: Object.freeze([
-        {
+        ...['{', '[', '('].map(open => ({
           type: 'function',
-          close: '}',
-          match: ({ source, start, event, tokens, token }) => {
-            if (event.key !== '{' || token?.language) return null;
-            const lineStart = source.lastIndexOf('\n', start - 1) + 1;
-            const line = source.slice(lineStart, start);
-            const match = line.match(/^([\t ]*)(\S+)$/);
-            if (!match) return null;
-            const abbreviationStart = lineStart + match[1].length;
-            const textToken = tokens.find(item =>
-              item.type === 'text' && item.start <= abbreviationStart && item.end >= start
-            );
-            if (!textToken) return null;
+          close: ({ '{': '}', '[': ']', '(': ')' })[open],
+          match: context => {
+            const close = ({ '{': '}', '[': ']', '(': ')' })[open];
+            if (context.event.key === 'Backspace') {
+              return context.source.slice(context.start - 1, context.start) === open &&
+                context.source[context.start] === close ? { open, close } : null;
+            }
+            if (context.event.key !== open || context.token?.language) return null;
+            const lineStart = context.source.lastIndexOf('\n', context.start - 1) + 1;
+            const before = context.source.slice(lineStart, context.start).trim();
+            if (open === '(' && !before) return { open, close, cursorOffset: 1 };
+            const abbreviation = before.replace(/[>+^]+$/, '');
+            if (!abbreviation) return null;
             try {
-              if (!parseEmmet(match[2], HTMLLanguage.emmet.options)) return null;
-              return { open: '{', close: '}', cursorOffset: 1 };
+              parseEmmet(abbreviation, HTMLLanguage.emmet.options);
+              return { open, close, cursorOffset: 1 };
             } catch { return null; }
           }
-        },
+        })),
         {
           type: 'function',
           close: '"',
-          match: ({ source, start, event, ast, token }) => {
+          match: context => {
+            const { source, start, event, ast, token } = context;
+            if (event.key === 'Backspace') {
+              return source[start - 1] === '"' && source[start] === '"'
+                ? { open: '"', close: '"' } : null;
+            }
             if (event.key !== '"' || token?.type === 'string' || token?.language || !ast) return null;
             const visit = node => {
               if (!node || typeof node !== 'object') return false;
@@ -247,7 +253,8 @@ export const HTMLLanguage = Object.freeze({
                 const prefix = '<' + node.tagName;
                 const rest = opening.slice(prefix.length);
                 if (opening.toLowerCase().startsWith(prefix.toLowerCase()) &&
-                    /^\s/.test(rest) && !/[<>]/.test(rest)) return true;
+                    /^\s/.test(rest) && !/[<>]/.test(rest) &&
+                    /[\w:-]\s*=\s*$/.test(rest)) return true;
               }
               return (node.children ?? []).some(visit);
             };
@@ -256,8 +263,8 @@ export const HTMLLanguage = Object.freeze({
         },
         {
           type: 'function',
-          match: ({ before, event }) => {
-            if (event.key !== '>') return null;
+          match: ({ before, event, token }) => {
+            if (event.key !== '>' || token?.type === 'string') return null;
             const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
             if (!match || /\/$/.test(before)) return null;
             const tagName = match[1];
