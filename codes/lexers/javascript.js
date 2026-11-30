@@ -604,15 +604,6 @@ export class JavaScriptLexer extends Lexer {
       previousSourceLength: previousSource.length,
       sourceLength: source.length
     });
-    const lineTokens = this.tokenizeByLineIncremental(source, previousSource, previousTokens, context);
-    if (lineTokens) {
-      this._lastIncrementalStats = Object.freeze({
-        path: 'line-incremental',
-        ...(this._lastLineTokenStats ?? {})
-      });
-      return lineTokens;
-    }
-
     // Complete single-line template literals are handled by the line cache.
     // Multi-line or unterminated templates still fall back to the safe scanner.
 
@@ -753,6 +744,15 @@ export class JavaScriptLexer extends Lexer {
         path: 'template-range-to-eof'
       });
       return [...prefixTokens, ...suffixTokens];
+    }
+
+    const lineTokens = this.tokenizeByLineIncremental(source, previousSource, previousTokens, context);
+    if (lineTokens) {
+      this._lastIncrementalStats = Object.freeze({
+        path: 'line-incremental',
+        ...(this._lastLineTokenStats ?? {})
+      });
+      return lineTokens;
     }
 
     // If a template is unterminated, its lexical state is not safely
