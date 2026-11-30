@@ -415,7 +415,6 @@ export class JavaScriptLexer extends Lexer {
       ]
     }
   ]);
-);
 
 
   static tokenizeByLineIncremental(source, previousSource, previousTokens, context = {}) {
@@ -753,7 +752,6 @@ export class JavaScriptLexer extends Lexer {
     return [...prefixTokens, ...suffixTokens];
   }
 
-);
 
   static tokenize(source, context = {}) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
