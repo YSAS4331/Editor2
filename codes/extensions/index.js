@@ -59,9 +59,21 @@ export class Extensions {
   }
   async #applyConfiguration(config) {
     const wanted = new Map(Object.entries(config).filter(([, value]) => value?.enabled === true));
-    for (const id of this.#active.keys()) if (!wanted.has(id)) await this.disable(id);
-    for (const [id, value] of wanted) await this.enable(id, value);
+    for (const id of [...this.#active.keys()]) {
+      if (wanted.has(id)) continue;
+      try { await this.disable(id); }
+      catch (error) { this.#reportError(id, error); }
+    }
+    for (const [id, value] of wanted) {
+      try { await this.enable(id, value); }
+      catch (error) { this.#reportError(id, error); }
+    }
     return this;
+  }
+  #reportError(id, error) {
+    this.#editor?.dispatchEvent?.(new CustomEvent('extensionerror', {
+      bubbles: true, composed: true, detail: { id, error }
+    }));
   }
   getCompletionRules(context) {
     return [...this.#active.values()].flatMap(({api}) => api.getCompletionRules?.({ ...context, extensions: this }) ?? []);
