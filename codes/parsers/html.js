@@ -172,9 +172,8 @@ export class HTMLParser extends Parser {
               token.start, tagEnd, 'html-misnested-tag'
             );
           }
-          while (stack.length - 1 >= matchIndex) {
+          while (stack.length > matchIndex) {
             const element = stack.pop();
-            if (element === stack[matchIndex - 1]) break;
             if (element.tagName.toLowerCase() === normalizedName) {
               element.endTagStart = token.start;
               element.endTagEnd = tagEnd;
