@@ -871,14 +871,13 @@ class Editor extends HTMLElement {
 
   #applyAutoClosing(event) {
     const textarea = this.#input;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    const source = textarea.value;
     const activeLanguage = this.#getEditingLanguage(source, start);
     const pairs = activeLanguage?.editor?.pairs;
     const rules = pairs?.rules;
     if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
-
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    const source = textarea.value;
     const tokens = this.#getTokens(source) ?? [];
     const token = tokens.find(item => item.start < start && start < item.end) ?? null;
     const contextToken = token?.language
