@@ -6,6 +6,9 @@ export const JSONLanguage = Object.freeze({
   aliases: Object.freeze([]),
   lexer: JSONLexer,
   parser: JSONParser,
+  extensions: Object.freeze({
+    BracketPairColorizer: Object.freeze({ enabled: true })
+  }),
   styles: Object.freeze({
     property: 'var(--one-ident)', string: 'var(--one-string)',
     number: 'var(--one-number)', boolean: 'var(--one-keyword)',
