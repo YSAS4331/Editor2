@@ -58,12 +58,25 @@ function completionItem(label, kind, detail = '') {
   return { label, insertText: label, kind, detail };
 }
 
+const VOID_ELEMENTS = new Set([
+  'area','base','br','col','embed','hr','img','input','link','meta',
+  'param','source','track','wbr'
+]);
+
 const tagRule = Object.freeze({
   id: 'html-tag-name',
   priority: -20,
   showWithoutPrefix: true,
   match: ({ before }) => /<\s*[A-Za-z]?[\w:-]*$/.test(before),
-  items: () => TAGS.map(tag => completionItem(tag, 'class', 'HTML element'))
+  items: () => TAGS.map(tag => {
+    const voidElement = VOID_ELEMENTS.has(tag);
+    const insertText = voidElement ? tag + '>' : tag + '></' + tag + '>';
+    return {
+      ...completionItem(tag, 'class', 'HTML element'),
+      insertText,
+      ...(!voidElement ? { cursorOffset: tag.length + 1 } : {})
+    };
+  })
 });
 
 const closingTagRule = Object.freeze({
@@ -146,8 +159,7 @@ export const HTMLLanguage = Object.freeze({
           const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
           if (!match || /\/$/.test(before)) return null;
           const tagName = match[1];
-          const voidElements = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
-          if (voidElements.has(tagName.toLowerCase())) return null;
+          if (VOID_ELEMENTS.has(tagName.toLowerCase())) return null;
           return { open: '>', close: `</${tagName}>`, cursorOffset: 1 };
         }
       }])
