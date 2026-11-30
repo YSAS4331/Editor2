@@ -223,7 +223,6 @@ function createLineTokenCache(source, tokens) {
 
 export class JavaScriptLexer extends Lexer {
   static _lastIncrementalStats = null;
-  static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static lineTokenCaches = new WeakMap();
   static keywords = Object.freeze([...KEYWORDS]);
   static contextualKeywords = Object.freeze([...CONTEXTUAL_KEYWORDS]);
@@ -416,49 +415,7 @@ export class JavaScriptLexer extends Lexer {
       ]
     }
   ]);
-  static editor = Object.freeze({
-    indent: Object.freeze({
-      enabled: true,
-      tabSize: 2,
-      insertSpaces: true,
-      rules: Object.freeze([
-        ...['{', '[', '('].map(open => Object.freeze({
-          type: 'string',
-          open,
-          close: ({ '{': '}', '[': ']', '(': ')' })[open],
-          indent: 1
-        }))
-      ])
-    }),
-    pairs: Object.freeze({
-      enabled: true,
-      rules: Object.freeze([
-        Object.freeze({
-          type: 'function',
-          match: context => context.event?.key === '{' &&
-            context.before.endsWith('$') && context.token?.type === 'template'
-              ? { open: '{', close: '}', cursorOffset: 1 }
-              : null
-        }),
-        ...['(', '[', '{'].map(open => Object.freeze({
-          type: 'string',
-          open,
-          close: ({ '(': ')', '[': ']', '{': '}' })[open],
-          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
-        })),
-        ...['"', "'", '`'].map(open => Object.freeze({
-          type: 'string',
-          open,
-          close: open,
-          skipIfNext: true,
-          notIn: Object.freeze(['string', 'template', 'comment', 'regex'])
-        }))
-      ])
-    }),
-    completion: Object.freeze({}),
-    comments: Object.freeze({}),
-    formatting: Object.freeze({})
-  });
+);
 
 
   static tokenizeByLineIncremental(source, previousSource, previousTokens, context = {}) {
@@ -796,27 +753,7 @@ export class JavaScriptLexer extends Lexer {
     return [...prefixTokens, ...suffixTokens];
   }
 
-  static styles = Object.freeze({
-    keyword: 'var(--one-keyword)',
-    contextualKeyword: 'var(--one-keyword)',
-    string: 'var(--one-string)',
-    template: 'var(--one-string)',
-    'template-expression-start': 'var(--one-punc)',
-    'template-expression-end': 'var(--one-punc)',
-    number: 'var(--one-number)',
-    comment: 'var(--one-comment)',
-    operator: 'var(--one-punc)',
-    punctuation: 'var(--one-punc)',
-    boolean: 'var(--one-keyword)',
-    null: 'var(--one-keyword)',
-    identifier: 'var(--one-fg)',
-    function: 'var(--one-function)',
-    property: 'var(--one-property)',
-    className: 'var(--one-class)',
-    constant: 'var(--one-constant)',
-    regex: 'var(--one-string)',
-    invalid: 'var(--one-error)'
-  });
+);
 
   static tokenize(source, context = {}) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
