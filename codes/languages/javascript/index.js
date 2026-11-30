@@ -22,7 +22,7 @@ export const JavaScriptLanguage = Object.freeze({
       tabSize: 2,
       insertSpaces: true,
       rules: Object.freeze(
-        ...['{', '[', '('].map(open => Object.freeze({
+        ['{', '[', '('].map(open => Object.freeze({
           type: 'string',
           open,
           close: ({ '{': '}', '[': ']', '(': ')' })[open],
@@ -36,19 +36,7 @@ export const JavaScriptLanguage = Object.freeze({
         Object.freeze({
           type: 'function',
           match: context => context.event?.key === '{' &&
-            context.before.endsWith('
-  completion: Object.freeze({
-    getContext: JavaScriptLexer.getCompletionContext,
-    rules: JavaScriptLexer.completionRules,
-    keywords: JavaScriptLexer.keywords,
-    contextualKeywords: JavaScriptLexer.contextualKeywords,
-    literals: JavaScriptLexer.literals,
-    globals: JavaScriptLexer.globals
-  })
-});
-
-export default JavaScriptLanguage;
-) && context.token?.type === 'template'
+            context.before.endsWith('$') && context.token?.type === 'template'
               ? { open: '{', close: '}', cursorOffset: 1 }
               : null
         }),
