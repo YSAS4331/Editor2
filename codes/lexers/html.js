@@ -38,8 +38,8 @@ export class HTMLLexer extends Lexer {
           match: ({ before, event }) => {
             if (event.key !== '>') return null;
 
-            const match = before.match(/<([A-Za-z][\\w:-]*)(?:\\s[^<>]*)?$/);
-            if (!match || /\\/$/.test(before)) return null;
+            const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
+            if (!match || /\/$/.test(before)) return null;
 
             const tagName = match[1];
             const voidElements = new Set([
