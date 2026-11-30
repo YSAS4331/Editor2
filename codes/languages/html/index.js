@@ -148,16 +148,33 @@ export const HTMLLanguage = Object.freeze({
         selfClosingSlash: false
       })
     }),
-    Snippets: Object.freeze({
+    Emmet: Object.freeze({
       enabled: true,
-      definitions: (() => {
-        const documentSnippet = Object.freeze({
-          text: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title>${1:}</title>\n  </head>\n  <body>\n    ${2:}\n  </body>\n</html>$0',
-          cursorOffset: '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    '.length
+      options: (() => {
+        const documentText = '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    \\n  </body>\\n</html>';
+        const titleStart = documentText.indexOf('<title>') + '<title>'.length;
+        const bodyMarker = '    \\n  </body>';
+        const bodyContentStart = documentText.indexOf(bodyMarker) + 4;
+        const documentTemplate = Object.freeze({
+          text: documentText,
+          cursorOffset: titleStart,
+          selections: Object.freeze([
+            Object.freeze({ start: titleStart, end: titleStart }),
+            Object.freeze({ start: bodyContentStart, end: bodyContentStart }),
+            Object.freeze({ start: documentText.length, end: documentText.length })
+          ])
         });
-        return Object.freeze({ doc: documentSnippet, '!': documentSnippet, document: documentSnippet });
+        return Object.freeze({
+          tags: Object.freeze({ void: HTML_VOID_TAGS, known: HTML_TAGS }),
+          requireOperator: false,
+          aliases: Object.freeze([]),
+          templates: Object.freeze({ doc: documentTemplate, '!': documentTemplate, document: documentTemplate }),
+          classAttrName: 'class',
+          selfClosingSlash: false
+        });
       })()
-    })
+    }),
+    TabStops: Object.freeze({ enabled: true })
   }),
   styles: Object.freeze({
     tag: 'var(--one-class)', 'tag-bracket': 'var(--one-punc)',
