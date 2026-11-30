@@ -9,7 +9,7 @@
 - **Incremental Processing** — 編集内容に応じた Lexer / Parser の差分処理とキャッシュ
 - **Diagnostics** — Parser・Analyzer が生成した診断情報と、変更差分の管理
 - **Code Completion** — AST・スコープ情報を利用した入力補完
-- **Extensions** — Editor Core に依存しない追加機能。Emmet / Snippets などを必要に応じて読み込み
+- **Extensions** — Editor Core に依存しない追加機能。Emmet / TabStops などを必要に応じて読み込み
 - **Auto-closing** — 括弧や引用符、HTML タグなどの自動補完ルール
 - **Smart Indentation** — 言語定義に基づく Enter / Tab のインデント制御
 - **Canvas / DOM Rendering** — 描画方式を切り替え可能
@@ -101,7 +101,7 @@ Editor2/
     ├── parsers/          # Parser 実装と ParserRegistry
     ├── analyzers/        # AST / Scope 解析
     ├── completion/       # 入力補完
-    ├── extensions/       # 任意機能の管理と Emmet / Snippets などの拡張機能
+    ├── extensions/       # 任意機能の管理と Emmet / TabStops などの拡張機能
     ├── diagnostics/      # 診断情報の管理
     ├── highlighting/     # AST に基づくハイライト処理
     └── renderers/        # Canvas / DOM Renderer
