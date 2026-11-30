@@ -45,6 +45,7 @@ export const BracketPairColorizer = Object.freeze({
           pending = false;
           const source = context.document.getText();
           const language = await loadLanguage(context.editor.language);
+          if (disposed) break;
           const lexer = language.lexer;
           if (!lexer || typeof lexer.tokenize !== 'function') {
             context.decorations.clear();
@@ -86,14 +87,13 @@ export const BracketPairColorizer = Object.freeze({
       }
     };
 
-    const unsubscribe = context.on('change', () => { void update(); });
+    context.on('change', () => { void update(); });
     await update();
 
     return {
       refresh: update,
       dispose() {
         disposed = true;
-        unsubscribe?.();
         context.decorations.clear();
       }
     };
