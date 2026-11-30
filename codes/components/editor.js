@@ -366,7 +366,7 @@ class Editor extends HTMLElement {
     let cursorOffset = item.cursorOffset;
 
     if (item.kind === 'Emmet') {
-      const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab });
+      const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab, options: this.#language?.emmet?.options ?? {} });
       if (!expanded?.text) return false;
       const lineStart = source.lastIndexOf('\n', from - 1) + 1;
       const baseIndent = source.slice(lineStart, from);
@@ -533,7 +533,7 @@ class Editor extends HTMLElement {
       const Lexer = language.lexer;
       const Parser = language.parser;
       let emmet = null;
-      if (language.editor?.emmet === true || language.editor?.emmet?.enabled === true) {
+      if (language.emmet?.apply === true) {
         try { emmet = await import('../emmet/index.js'); }
         catch (error) { debug.warn('Emmet', 'module:load-failed', error); }
       }
