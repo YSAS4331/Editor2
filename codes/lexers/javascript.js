@@ -152,7 +152,10 @@ function hasUnterminatedTemplate(tokens) {
     if (token.type !== 'template') continue;
     const starts = token.value.startsWith('`');
     const ends = token.value.endsWith('`');
-    if (starts && ends) continue;
+    if (starts && ends) {
+      if (stack.length) stack.pop();
+      continue;
+    }
     if (starts) stack.push(token.start);
     else if (ends && stack.length) stack.pop();
   }
@@ -628,7 +631,12 @@ export class JavaScriptLexer extends Lexer {
       const starts = token.value.startsWith('\`');
       const ends = token.value.endsWith('\`');
       if (starts && ends) {
-        templateRanges.push({ start: token.start, end: token.end });
+        if (templateStack.length) {
+          const opened = templateStack.pop();
+          templateRanges.push({ start: opened.start, end: token.end });
+        } else {
+          templateRanges.push({ start: token.start, end: token.end });
+        }
       } else if (starts) {
         templateStack.push({ start: token.start });
       } else if (ends && templateStack.length) {
