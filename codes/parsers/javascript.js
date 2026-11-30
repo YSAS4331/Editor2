@@ -83,7 +83,22 @@ export class JavaScriptParser extends Parser {
     if (typeof previousSource !== 'string' || !Array.isArray(previousTokens) ||
         !Array.isArray(previousBody) || !previousBody.length ||
         typeof source !== 'string' || source === previousSource) {
-      return this.parse(tokens, source, context);
+      const result = this.parse(tokens, source, context);
+      return Object.freeze({
+        ...result,
+        incremental: Object.freeze({
+          mode: 'full-fallback',
+          fallbackReason: source === previousSource
+            ? 'unchanged-source'
+            : !Array.isArray(previousBody) || !previousBody.length
+              ? 'missing-previous-ast'
+              : !Array.isArray(previousTokens)
+                ? 'missing-previous-tokens'
+                : typeof previousSource !== 'string'
+                  ? 'missing-previous-source'
+                  : 'invalid-source'
+        })
+      });
     }
 
     let prefix = 0;
@@ -123,7 +138,21 @@ export class JavaScriptParser extends Parser {
     const changedText = previousSource.slice(prefix, oldEnd) + source.slice(prefix, newEnd);
     // Structural edits can change statement ownership beyond the edited node.
     // Keep those on the conservative full-parse path until boundary tracking exists.
-    if (['{', '}', '(', ')', '[', ']', ';', '`', '\n', '\r'].some(char => changedText.includes(char))) return this.parse(tokens, source, context);
+    const structuralCharacters = ['{', '}', '(', ')', '[', ']', ';', '`', '\\n', '\\r']
+      .filter(char => changedText.includes(char));
+    if (structuralCharacters.length) {
+      const result = this.parse(tokens, source, context);
+      return Object.freeze({
+        ...result,
+        incremental: Object.freeze({
+          mode: 'full-fallback',
+          fallbackReason: 'structural-edit',
+          structuralCharacters,
+          changedRange: Object.freeze({ oldStart: prefix, oldEnd, newEnd }),
+          changedText
+        })
+      });
+    }
     const strictMode = regionStart > 0 && (context.strictMode ?? (
       previousBody[0]?.start === 0 &&
       previousSource.slice(0, previousBody[0].end).trimStart().startsWith('"use strict"')
