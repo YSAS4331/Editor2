@@ -2,7 +2,6 @@ import { Lexer } from './lexer.js';
 
 export class JSONLexer extends Lexer {
 );
-);
 
   static tokenize(source) {
     const tokens = [];
