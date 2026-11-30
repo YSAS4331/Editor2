@@ -12,6 +12,7 @@ const loaders = new Map([
   ['plain', () => import('./plain/index.js')],
   ['javascript', () => import('./javascript/index.js')],
   ['json', () => import('./json/index.js')],
+  ['jsonc', () => import('./jsonc/index.js')],
   ['markup', () => import('./markup/index.js')],
   ['html', () => import('./html/index.js')]
 ]);
@@ -19,7 +20,7 @@ const loaders = new Map([
 const aliases = new Map([
   ['plain', 'plain'], ['text', 'plain'], ['txt', 'plain'],
   ['javascript', 'javascript'], ['js', 'javascript'], ['mjs', 'javascript'], ['cjs', 'javascript'],
-  ['json', 'json'], ['jsonc', 'json'],
+  ['json', 'json'], ['jsonc', 'jsonc'],
   ['markup', 'markup'],
   ['html', 'html'], ['htm', 'html'], ['xhtml', 'html']
 ]);
