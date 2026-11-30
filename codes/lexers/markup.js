@@ -11,6 +11,10 @@ export class MarkupLexer extends Lexer {
   static langMap = ['markup'];
   static rawTextElements = new Set();
 
+  static getEmbeddedLanguage() {
+    return null;
+  }
+
   static tokenize(source, context = {}) {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
 
@@ -119,29 +123,15 @@ export class MarkupLexer extends Lexer {
           const closeMatch = closePattern.exec(source);
           const bodyEnd = closeMatch ? closeMatch.index : source.length;
           const body = source.slice(i, bodyEnd);
-          let tokenizer = null;
-          let embeddedLanguage = null;
-
-          if (tagName === 'script') {
-            const typeMatch = opening.match(/\btype\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
-            const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '').split(';', 1)[0].trim().toLowerCase();
-            if (['application/json', 'application/ld+json', 'importmap', 'speculationrules'].includes(type)) {
-              tokenizer = context.tokenizeJSON;
-              embeddedLanguage = 'json';
-            } else if (!type || type === 'module' ||
-                /^(text|application)\/(javascript|ecmascript)$/.test(type)) {
-              tokenizer = context.tokenizeScript;
-              embeddedLanguage = 'javascript';
-            }
-          } else if (tagName === 'style') {
-            tokenizer = context.tokenizeStyle;
-            embeddedLanguage = 'css';
-          }
+          const embeddedLanguage = this.getEmbeddedLanguage(tagName, opening);
+          const EmbeddedLexer = embeddedLanguage
+            ? context.getLanguageServices?.(embeddedLanguage)?.lexer
+            : null;
 
           if (body.length) {
             let nested = null;
-            if (typeof tokenizer === 'function') {
-              try { nested = tokenizer(body); } catch { nested = null; }
+            if (typeof EmbeddedLexer?.tokenize === 'function') {
+              try { nested = EmbeddedLexer.tokenize(body, context); } catch { nested = null; }
             }
             if (Array.isArray(nested)) {
               let expectedStart = 0;
