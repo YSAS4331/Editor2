@@ -64,7 +64,7 @@ export const TabStopsExtension = Object.freeze({
         if (!session.update(previousValue, value)) session = null;
         previousValue = String(value ?? '');
       },
-      handleKeydown({ event, editor, syncSelection }) {
+      handleKeydown({ event, editor }) {
         if (!session || event.key !== 'Tab' || event.ctrlKey || event.altKey || event.metaKey) return false;
         const selection = session.move(event.shiftKey ? -1 : 1);
         if (!selection) {
@@ -73,7 +73,6 @@ export const TabStopsExtension = Object.freeze({
         }
         event.preventDefault();
         editor.setSelectionRange(selection.start, selection.end);
-        syncSelection?.();
         editor.focus();
         return true;
       }
