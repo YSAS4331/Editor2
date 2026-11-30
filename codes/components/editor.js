@@ -356,12 +356,31 @@ class Editor extends HTMLElement {
   #selectCompletion(index = this.#completionIndex) {
     const item = this.#completionItems[index];
     if (!item) return false;
-    const insertText = item.kind === 'function' && !item.insertText.includes('(')
+
+    const source = this.#input.value;
+    const from = Number.isInteger(item.replaceFrom) ? item.replaceFrom : this.#completionFrom;
+    const to = Number.isInteger(item.replaceTo) ? item.replaceTo : this.#completionTo;
+    let insertText = item.kind === 'function' && !item.insertText.includes('(')
       ? item.insertText + '()'
       : item.insertText;
-    this.#input.setRangeText(insertText, this.#completionFrom, this.#completionTo, 'end');
-    if (Number.isInteger(item.cursorOffset)) {
-      const cursor = this.#completionFrom + Math.max(0, Math.min(insertText.length, item.cursorOffset));
+    let cursorOffset = item.cursorOffset;
+
+    if (item.kind === 'Emmet') {
+      const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab });
+      if (!expanded?.text) return false;
+      const lineStart = source.lastIndexOf('\\n', from - 1) + 1;
+      const baseIndent = source.slice(lineStart, from);
+      const lines = expanded.text.split('\\n');
+      insertText = lines.map((line, lineIndex) =>
+        lineIndex === 0 ? line : baseIndent + line
+      ).join('\\n');
+      const precedingLines = expanded.text.slice(0, expanded.cursorOffset).split('\\n').length - 1;
+      cursorOffset = expanded.cursorOffset + baseIndent.length * precedingLines;
+    }
+
+    this.#input.setRangeText(insertText, from, to, 'end');
+    if (Number.isInteger(cursorOffset)) {
+      const cursor = from + Math.max(0, Math.min(insertText.length, cursorOffset));
       this.#input.setSelectionRange(cursor, cursor);
     }
     this.#view.syncFromTextarea();
@@ -1011,45 +1030,6 @@ class Editor extends HTMLElement {
     return false;
   }
 
-  #applyEmmet(event) {
-    if (event.key !== 'Tab' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return false;
-    if (!this.#emmet?.expandEmmet || this.#input.readOnly || this.#input.disabled) return false;
-
-    const textarea = this.#input;
-    const start = textarea.selectionStart;
-    const end = textarea.selectionEnd;
-    if (start !== end) return false;
-
-    const source = textarea.value;
-    if (this.#language?.lexer?.getEmbeddedLanguageAt?.(source, start)) return false;
-    const lineStart = source.lastIndexOf('\n', start - 1) + 1;
-    const before = source.slice(lineStart, start);
-    const match = before.match(/^([	 ]*)([^\s]+)$/);
-    if (!match) return false;
-
-    const baseIndent = match[1];
-    const abbreviation = match[2];
-    const abbreviationStart = lineStart + baseIndent.length;
-    const tokens = this.#getTokens(source) ?? [];
-    const token = tokens.find(item => item.start <= abbreviationStart && abbreviationStart < item.end);
-    if (token?.type === 'comment') return false;
-
-    const expanded = this.#emmet.expandEmmet(abbreviation, { indent: this.#tab });
-    if (!expanded?.text) return false;
-
-    const lines = expanded.text.split('\n');
-    const insertText = lines.map((line, index) => index === 0 ? line : baseIndent + line).join('\n');
-    event.preventDefault();
-    textarea.setRangeText(insertText, abbreviationStart, start, 'end');
-    const cursor = abbreviationStart + Math.min(insertText.length, expanded.cursorOffset);
-    textarea.setSelectionRange(cursor, cursor);
-    this.#view.syncFromTextarea();
-    this.#render();
-    this.#emitInput('insertText');
-    this.#hideCompletions();
-    return true;
-  }
-
   #applyIndentation(event) {
     const textarea = this.#input;
     const source = textarea.value;
@@ -1235,7 +1215,6 @@ class Editor extends HTMLElement {
       }
     }
 
-    if (!this.#input.readOnly && !this.#input.disabled && this.#applyEmmet(event)) return;
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyIndentation(event)) return;
 
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
