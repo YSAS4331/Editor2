@@ -43,8 +43,8 @@ export class SnippetSession {
 }
 function rule(){
  return Object.freeze({id:'extension-snippets',priority:-45,showWithoutPrefix:true,
-  match:({source,position,tokens,language})=>{
-   const cfg=language?.extensions?.Snippets;if(cfg?.enabled!==true)return false;
+  match:({source,position,tokens,language,extensions})=>{
+   const cfg=language?.extensions?.Snippets;if(!extensions?.has('Snippets'))return false;
    const startLine=source.lastIndexOf('\n',position-1)+1,line=source.slice(startLine,position);
    const m=line.match(/^([\t ]*)(\S+)$/);if(!m||typeof cfg.definitions?.[m[2]]?.text!=='string')return false;
    const at=startLine+m[1].length;return tokens.some(t=>t.type==='text'&&t.start<=at&&at<t.end);
