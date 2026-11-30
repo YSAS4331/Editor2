@@ -180,6 +180,7 @@ export const HTMLLanguage = Object.freeze({
           type: 'function',
           close: ({ '{': '}', '[': ']', '(': ')' })[open],
           match: context => {
+            if (!context.extensions?.has('Emmet')) return null;
             const close = ({ '{': '}', '[': ']', '(': ')' })[open];
             if (context.event.key === 'Backspace') {
               return context.source.slice(context.start - 1, context.start) === open &&
