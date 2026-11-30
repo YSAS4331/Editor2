@@ -187,8 +187,10 @@ export class JavaScriptParser extends Parser {
           ...result,
           incremental: Object.freeze({
             mode: 'ast-guided-node',
-            targetNode: target.type,
-            targetRange: Object.freeze({ start: target.start, end: target.end }),
+            targetNode: targetNode?.type ?? null,
+            targetRange: targetNode
+              ? Object.freeze({ start: targetNode.start, end: targetNode.end })
+              : null,
             reparseNode: target.type,
             reparseRange: Object.freeze({ start: target.start, end: targetEnd }),
             reusedBefore: 0,
