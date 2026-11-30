@@ -632,7 +632,9 @@ class Editor extends HTMLElement {
       getEmbeddedLanguageAt: (text, position) =>
         typeof this.#lexer?.getEmbeddedLanguageAt === 'function'
           ? this.#lexer.getEmbeddedLanguageAt(text, position)
-          : null
+          : null,
+      onEmbeddedError: (language, error) =>
+        debug.warn('Parser', 'embedded-parse:failed (' + language + ')', error)
     };
     const previousSource = this.#parseSourceText;
     const previousTokens = this.#parseTokens;
