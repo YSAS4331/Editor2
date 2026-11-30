@@ -143,20 +143,25 @@ export class MarkupLexer extends Lexer {
             if (typeof tokenizer === 'function') {
               try { nested = tokenizer(body); } catch { nested = null; }
             }
-            if (Array.isArray(nested) && nested.length) {
+            if (Array.isArray(nested)) {
+              let expectedStart = 0;
               for (const token of nested) {
                 if (!Number.isInteger(token.start) || !Number.isInteger(token.end) ||
-                    token.start < 0 || token.end <= token.start || token.end > body.length ||
+                    token.start !== expectedStart || token.end <= token.start ||
+                    token.end > body.length || typeof token.type !== 'string' ||
                     body.slice(token.start, token.end) !== token.value) {
                   nested = null;
                   break;
                 }
+                expectedStart = token.end;
               }
+              if (nested && expectedStart !== body.length) nested = null;
             }
-            if (Array.isArray(nested) && (nested.length || !body.length)) {
+            if (Array.isArray(nested)) {
               for (const token of nested) {
                 tokens.push(this.createToken(
-                  source, token.type, i + token.start, i + token.end,
+                  source, `${embeddedLanguage}-${token.type}`,
+                  i + token.start, i + token.end,
                   { language: embeddedLanguage }
                 ));
               }
