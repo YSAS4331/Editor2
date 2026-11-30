@@ -3,6 +3,7 @@
  * Add a Lexer class here to make its aliases available to Editor and Viewer.
  */
 import { lexerRegistry } from './registry.js';
+import { languages } from '../languages/index.js';
 import { PlainLexer } from './plain.js';
 import { JavaScriptLexer } from './javascript.js';
 import { JSONLexer } from './json.js';
@@ -17,8 +18,10 @@ export { HTMLLexer } from './html.js';
 
 export const lexers = [PlainLexer, JavaScriptLexer, JSONLexer, HTMLLexer];
 
-for (const LexerClass of lexers) {
-  if (!lexerRegistry.has(LexerClass.langMap[0])) lexerRegistry.register(LexerClass);
+for (const language of languages) {
+  if (language.lexer && !lexerRegistry.has(language.id)) {
+    lexerRegistry.register(language.lexer, [language.id, ...(language.aliases ?? [])]);
+  }
 }
 
 export default lexers;
