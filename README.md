@@ -55,11 +55,11 @@ Editor2 は、エディタ共通機能と言語固有の処理を分離してい
 - `styles` — トークンの表示スタイル
 - `editor` — インデント、自動補完などの編集ルール
 
-`codes/languages/index.js` が組み込み言語の定義を集約し、`LanguageRegistry` に登録します。現在はこの一覧から各言語定義を静的 import する構成です。
+`codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義だけを `import()` し、`LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
 ### Processing pipeline
 
-言語の切り替え時、Editor は Lexer / Parser の登録処理を読み込んだ後、`LanguageRegistry` から対象言語の定義を取得します。定義に含まれる Lexer・Parser・スタイル・編集ルールを使って、その言語の編集体験を構成します。
+言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は Promise と ES Modules のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。定義に含まれる Lexer・Parser・スタイル・編集ルールを使って、その言語の編集体験を構成します。
 
 - **Lexer** — ソースコードをトークン列に変換
 - **Parser** — トークン列を AST などの構文情報に変換
