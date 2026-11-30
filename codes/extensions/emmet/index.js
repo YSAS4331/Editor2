@@ -3,9 +3,9 @@ import { generateHTML } from './generator.js';
 function completionRule() {
   return Object.freeze({
     id:'extension-emmet', priority:-40, showWithoutPrefix:true,
-    match:({source,position,tokens,language})=>{
+    match:({source,position,tokens,language,extensions})=>{
       const config=language?.extensions?.Emmet;
-      if(config?.enabled!==true) return false;
+      if(!extensions?.has('Emmet')) return false;
       const lineStart=source.lastIndexOf('\n',position-1)+1;
       const line=source.slice(lineStart,position), match=line.match(/^([\t ]*)(\S+)$/);
       if(!match) return false;
