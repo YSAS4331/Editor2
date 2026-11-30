@@ -587,6 +587,22 @@ export class JavaScriptLexer extends Lexer {
       return lineTokens;
     }
 
+    // Template continuation tokens can be a lone backtick when an
+    // interpolation is followed immediately by the closing delimiter.
+    // Token-local start/end checks cannot distinguish that from an empty
+    // template literal, so use the authoritative scanner whenever the old
+    // document already contains template tokens.
+    if (previousTokens.some(token => token.type === 'template')) {
+      const result = this.tokenize(source, context);
+      this._lastIncrementalStats = Object.freeze({
+        path: 'full-rescan-previous-template',
+        reason: 'template-state-requires-full-scan',
+        previousSourceLength: previousSource.length,
+        sourceLength: source.length
+      });
+      return result;
+    }
+
     let commonPrefix = 0;
     const sharedLength = Math.min(source.length, previousSource.length);
     while (commonPrefix < sharedLength &&
