@@ -83,6 +83,9 @@ const emmetRule = Object.freeze({
     );
     if (!token) return false;
 
+    if (typeof language.emmet.options?.snippets?.[match[2]]?.text === 'string') {
+      return true;
+    }
     try {
       parseEmmet(match[2], language.emmet.options);
       return true;
@@ -195,6 +198,12 @@ export const HTMLLanguage = Object.freeze({
         // { name: 'btn', type: 'class', value: 'button' },
         // { name: 'app', type: 'id', value: 'app' }
       ]),
+      snippets: Object.freeze({
+        doc: Object.freeze({
+          text: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    \\n  </body>\\n</html>',
+          cursorOffset: '<!DOCTYPE html>\\n<html lang="en">\\n  <head>\\n    <meta charset="UTF-8">\\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\\n    <title></title>\\n  </head>\\n  <body>\\n    '.length
+        })
+      }),
       classAttrName: 'class',
       selfClosingSlash: false
     })
