@@ -368,13 +368,13 @@ class Editor extends HTMLElement {
     if (item.kind === 'Emmet') {
       const expanded = this.#emmet?.expandEmmet?.(item.insertText, { indent: this.#tab });
       if (!expanded?.text) return false;
-      const lineStart = source.lastIndexOf('\\n', from - 1) + 1;
+      const lineStart = source.lastIndexOf('\n', from - 1) + 1;
       const baseIndent = source.slice(lineStart, from);
-      const lines = expanded.text.split('\\n');
+      const lines = expanded.text.split('\n');
       insertText = lines.map((line, lineIndex) =>
         lineIndex === 0 ? line : baseIndent + line
-      ).join('\\n');
-      const precedingLines = expanded.text.slice(0, expanded.cursorOffset).split('\\n').length - 1;
+      ).join('\n');
+      const precedingLines = expanded.text.slice(0, expanded.cursorOffset).split('\n').length - 1;
       cursorOffset = expanded.cursorOffset + baseIndent.length * precedingLines;
     }
 
