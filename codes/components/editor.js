@@ -357,7 +357,7 @@ class Editor extends HTMLElement {
     this.#completionItems = [];
   }
 
-  #selectCompletion(index = this.#completionIndex) {
+  async #selectCompletion(index = this.#completionIndex) {
     const item = this.#completionItems[index];
     if (!item) return false;
 
