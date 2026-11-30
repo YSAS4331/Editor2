@@ -67,6 +67,7 @@ export class CanvasRenderer extends Renderer {
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
       styles: model.styles ?? {},
       diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
+      decorations: Array.isArray(model.decorations) ? model.decorations : [],
       diagnosticDiff: model.diagnosticDiff ?? null,
       plain: Boolean(model.plain),
       selection: model.selection ?? this.#selection
@@ -220,6 +221,32 @@ export class CanvasRenderer extends Renderer {
       if (segmentStart < text.length) position += context.measureText(text.slice(segmentStart)).width;
       return position;
     };
+
+    // Paint extension-owned decorations using UTF-16 source offsets.
+    for (const decoration of this.#model.decorations) {
+      const from = Math.max(0, Math.min(source.length, Number(decoration.from) || 0));
+      const to = Math.max(from, Math.min(source.length, Number(decoration.to) || from));
+      const options = decoration.options ?? {};
+      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
+        const lineStart = lineStarts[lineIndex];
+        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
+        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
+        const start = Math.max(from, lineStart), end = Math.min(to, lineEnd);
+        if (end <= start && !(from === to && from >= lineStart && from <= lineEnd)) continue;
+        const line = source.slice(lineStart, lineEnd);
+        const x1 = measureX(line, start - lineStart);
+        const x2 = measureX(line, Math.max(start, end) - lineStart);
+        const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
+        const rectWidth = Math.max(2, x2 - x1);
+        if (options.background) { context.fillStyle = options.background; context.fillRect(x1, top, rectWidth, lineHeight); }
+        if (options.borderColor) { context.strokeStyle = options.borderColor; context.strokeRect(x1, top + 1, rectWidth, Math.max(1, lineHeight - 2)); }
+        if (options.underlineColor) {
+          context.strokeStyle = options.underlineColor; context.lineWidth = Number(options.underlineWidth) || 1;
+          context.beginPath(); context.moveTo(x1, top + lineHeight - 1);
+          context.lineTo(x1 + rectWidth, top + lineHeight - 1); context.stroke();
+        }
+      }
+    }
 
     if (selection.start !== selection.end) {
       context.fillStyle = 'rgba(75,145,220,.28)';
