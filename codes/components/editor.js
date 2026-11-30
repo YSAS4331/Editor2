@@ -519,6 +519,8 @@ class Editor extends HTMLElement {
 
     if (this.#tokenSource === source && this.#tokenLanguage === this.#lang &&
         Array.isArray(this.#tokenCache)) {
+      // Keep the last real lexer execution visible. A later cache read must
+      // not overwrite the incremental/full execution stats used for debugging.
       this.#recordPerformance('lexer', 0, {
         cacheHit: true, mode: 'cached', sourceLength: source.length,
         tokenCount: this.#tokenCache.length
@@ -551,7 +553,8 @@ class Editor extends HTMLElement {
       }
 
       const lineStats = incremental ? Lexer._lastLineTokenStats : null;
-      this.#recordPerformance('lexer', lexerDuration, {
+      const lexerExecutionStats = Object.freeze({
+        durationMs: Number(lexerDuration.toFixed(3)),
         cacheHit: false,
         mode: lineStats?.mode ?? (incremental ? 'incremental-api' : 'full'),
         sourceLength: source.length,
@@ -561,6 +564,21 @@ class Editor extends HTMLElement {
           relexedLineCount: lineStats.relexedLineCount,
           reusedLineCount: lineStats.reusedLineCount
         } : {})
+      });
+      this.#recordPerformance('lexer', lexerDuration, {
+        cacheHit: false,
+        mode: lexerExecutionStats.mode,
+        sourceLength: source.length,
+        tokenCount: tokens.length,
+        ...(lineStats ? {
+          lineCount: lineStats.lineCount,
+          relexedLineCount: lineStats.relexedLineCount,
+          reusedLineCount: lineStats.reusedLineCount
+        } : {})
+      });
+      this.#performanceStats = Object.freeze({
+        ...this.#performanceStats,
+        lexerLastExecution: lexerExecutionStats
       });
       this.#tokenCache = tokens;
       this.#tokenSource = source;
