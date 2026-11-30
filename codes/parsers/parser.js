@@ -10,6 +10,12 @@ export class Parser {
     throw new TypeError(`${this.name} must implement static parse(tokens, source, context)`);
   }
 
+  // Optional language-owned hook for parsing embedded language regions.
+  // The editor invokes this contract without knowing the parent language.
+  static parseEmbedded(parsed) {
+    return parsed;
+  }
+
   static createNode(type, start, end, properties = {}) {
     return Object.freeze({
       type: String(type),
