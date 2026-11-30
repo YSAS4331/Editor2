@@ -604,8 +604,8 @@ export class JavaScriptLexer extends Lexer {
       previousSourceLength: previousSource.length,
       sourceLength: source.length
     });
-    // Complete single-line template literals are handled by the line cache.
-    // Multi-line or unterminated templates still fall back to the safe scanner.
+    // Resolve edits inside a known template before trying the line cache,
+    // so the complete containing template is always re-tokenized as one unit.
 
     let commonPrefix = 0;
     const sharedLength = Math.min(source.length, previousSource.length);
