@@ -15,8 +15,8 @@ export const MarkupLanguage = Object.freeze({
   }),
   editor: Object.freeze({
     indent: Object.freeze({
-      increase: /^\\s*<(?!\\/|!|\\?)[\\w:-]+\\b[^>]*>\\s*$/,
-      decrease: /^\\s*<\\/[\\w:-]+\\s*>/
+      increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
+      decrease: /^\s*<\/[\w:-]+\s*>/
     }),
     pairs: Object.freeze({
       enabled: true,
@@ -24,8 +24,8 @@ export const MarkupLanguage = Object.freeze({
         type: 'function',
         match: ({ before, event }) => {
           if (event.key !== '>') return null;
-          const match = before.match(/<([A-Za-z][\\w:-]*)(?:\\s[^<>]*)?$/);
-          if (!match || /\\/$/.test(before)) return null;
+          const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
+          if (!match || /\/$/.test(before)) return null;
           return { open: '>', close: `</${match[1]}>`, cursorOffset: 1 };
         }
       }])
