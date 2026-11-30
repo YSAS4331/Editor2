@@ -15,8 +15,8 @@ export const HTMLLanguage = Object.freeze({
   }),
   editor: Object.freeze({
     indent: Object.freeze({
-      increase: /^\\s*<(?!\\/|!|\\?)[\\w:-]+\\b[^>]*>\\s*$/,
-      decrease: /^\\s*<\\/[\\w:-]+\\s*>/
+      increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
+      decrease: /^\s*<\/[\w:-]+\s*>/
     }),
     pairs: Object.freeze({
       enabled: true,
@@ -24,8 +24,8 @@ export const HTMLLanguage = Object.freeze({
         type: 'function',
         match: ({ before, event }) => {
           if (event.key !== '>') return null;
-          const match = before.match(/<([A-Za-z][\\w:-]*)(?:\\s[^<>]*)?$/);
-          if (!match || /\\/$/.test(before)) return null;
+          const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
+          if (!match || /\/$/.test(before)) return null;
           const tagName = match[1];
           const voidElements = new Set(['area','base','br','col','embed','hr','img','input','link','meta','param','source','track','wbr']);
           if (voidElements.has(tagName.toLowerCase())) return null;
