@@ -1,9 +1,16 @@
 /** Optional editor extension lifecycle and integration host. */
-const loaders = Object.freeze({
-  Emmet: () => import('./emmet/index.js'),
-  Snippets: () => import('./snippets/index.js')
-});
+const loaders = new Map([
+  ['Emmet', () => import('./emmet/index.js')],
+  ['Snippets', () => import('./snippets/index.js')]
+]);
 export class Extensions {
+  static register(id, loader) {
+    if (!id || typeof loader !== 'function') throw new TypeError('An extension id and loader are required');
+    if (loaders.has(String(id))) throw new Error(`Extension "${id}" is already registered`);
+    loaders.set(String(id), loader);
+  }
+  static unregister(id) { return loaders.delete(String(id)); }
+
   #editor; #active = new Map(); #loading = new Map();
   constructor(editor) { this.#editor = editor; }
   get EnabledExtensions() {
@@ -26,7 +33,7 @@ export class Extensions {
       return entry.api;
     }
     if (this.#loading.has(name)) return this.#loading.get(name);
-    const loader = loaders[name];
+    const loader = loaders.get(name);
     if (!loader) throw new Error(`Unknown extension: ${name}`);
     const task = (async () => {
       const module = await loader(), definition = module.default ?? module;
@@ -60,6 +67,14 @@ export class Extensions {
     let value=result;
     for (const {api} of this.#active.values()) value=await api.processInsertion?.(value,context) ?? value;
     return value;
+  }
+  beginInsertion(context) {
+    let selection = null;
+    for (const {api} of this.#active.values()) {
+      const result = api.beginInsertion?.(context);
+      if (result) selection = result;
+    }
+    return selection;
   }
   handleInput(context) { for (const {api} of this.#active.values()) api.handleInput?.(context); }
   handleKeydown(context) {
