@@ -7,7 +7,6 @@ import { Parser } from './parser.js';
  * comments are accepted for JSONC input, but trailing commas are rejected.
  */
 export class JSONParser extends Parser {
-  static langMap = ['json', 'jsonc'];
 
   static parse(tokens, source, context = {}) {
     const diagnostics = [];
