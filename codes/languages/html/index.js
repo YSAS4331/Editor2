@@ -214,17 +214,56 @@ export const HTMLLanguage = Object.freeze({
     }),
     pairs: Object.freeze({
       enabled: true,
-      rules: Object.freeze([{
-        type: 'function',
-        match: ({ before, event }) => {
-          if (event.key !== '>') return null;
-          const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
-          if (!match || /\/$/.test(before)) return null;
-          const tagName = match[1];
-          if (HTML_VOID_TAGS.includes(tagName.toLowerCase())) return null;
-          return { open: '>', close: `</${tagName}>`, cursorOffset: 1 };
+      rules: Object.freeze([
+        {
+          type: 'function',
+          match: ({ source, start, event, tokens, token }) => {
+            if (event.key !== '{' || token?.language) return null;
+            const lineStart = source.lastIndexOf('\\n', start - 1) + 1;
+            const line = source.slice(lineStart, start);
+            const match = line.match(/^([\\t ]*)(\\S+)$/);
+            if (!match) return null;
+            const abbreviationStart = lineStart + match[1].length;
+            const textToken = tokens.find(item =>
+              item.type === 'text' && item.start <= abbreviationStart && item.end >= start
+            );
+            if (!textToken) return null;
+            try {
+              parseEmmet(match[2], HTMLLanguage.emmet.options);
+              return { open: '{', close: '}', cursorOffset: 1 };
+            } catch { return null; }
+          }
+        },
+        {
+          type: 'function',
+          match: ({ source, start, event, ast, token }) => {
+            if (event.key !== '"' || token?.type === 'string' || token?.language || !ast) return null;
+            const visit = node => {
+              if (!node || typeof node !== 'object') return false;
+              if (node.type === 'Element' && node.start < start) {
+                const opening = source.slice(node.start, start);
+                const prefix = '<' + node.tagName;
+                const rest = opening.slice(prefix.length);
+                if (opening.toLowerCase().startsWith(prefix.toLowerCase()) &&
+                    /^\\s/.test(rest) && !/[<>]/.test(rest)) return true;
+              }
+              return (node.children ?? []).some(visit);
+            };
+            return visit(ast) ? { open: '"', close: '"', cursorOffset: 1 } : null;
+          }
+        },
+        {
+          type: 'function',
+          match: ({ before, event }) => {
+            if (event.key !== '>') return null;
+            const match = before.match(/<([A-Za-z][\\w:-]*)(?:\\s[^<>]*)?$/);
+            if (!match || /\\/$/.test(before)) return null;
+            const tagName = match[1];
+            if (HTML_VOID_TAGS.includes(tagName.toLowerCase())) return null;
+            return { open: '>', close: '</' + tagName + '>', cursorOffset: 1 };
+          }
         }
-      }])
+      ])
     }),
     comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
     completion: Object.freeze({}), formatting: Object.freeze({})
