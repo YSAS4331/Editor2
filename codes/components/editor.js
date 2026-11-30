@@ -372,13 +372,13 @@ class Editor extends HTMLElement {
     };
     if (!insertion || typeof insertion.text !== 'string') return false;
     if (item.extension === 'Emmet') {
-      const lineStart = source.lastIndexOf('\\n', from - 1) + 1;
+      const lineStart = source.lastIndexOf('\n', from - 1) + 1;
       const baseIndent = source.slice(lineStart, from);
-      const lines = insertion.text.split('\\n');
-      const cursorLine = insertion.text.slice(0, insertion.cursorOffset ?? insertion.text.length).split('\\n').length - 1;
+      const lines = insertion.text.split('\n');
+      const cursorLine = insertion.text.slice(0, insertion.cursorOffset ?? insertion.text.length).split('\n').length - 1;
       insertion = {
         ...insertion,
-        text: lines.map((line, i) => i === 0 ? line : baseIndent + line).join('\\n'),
+        text: lines.map((line, i) => i === 0 ? line : baseIndent + line).join('\n'),
         cursorOffset: (insertion.cursorOffset ?? insertion.text.length) + baseIndent.length * cursorLine
       };
     }
