@@ -58,6 +58,7 @@ export class Extensions {
     if (this.#active.has(name)) {
       const entry = this.#active.get(name);
       entry.options = options;
+      entry.setOptions(options);
       await entry.api?.configure?.(options, entry.context);
       return entry.api;
     }
@@ -69,18 +70,19 @@ export class Extensions {
 
     const task = (async () => {
       const subscriptions = new DisposableStore();
-      const context = this.#createContext(name, options, subscriptions);
+      const contextState = this.#createContext(name, options, subscriptions);
 
       try {
         const module = await loader();
         const definition = module.default ?? module;
-        const api = await definition.activate?.(context, options) ?? definition;
+        const api = await definition.activate?.(contextState.context, options) ?? definition;
 
         this.#active.set(name, {
           definition,
           api,
           options,
-          context,
+          context: contextState.context,
+          setOptions: contextState.setOptions,
           subscriptions
         });
         return api;
@@ -221,7 +223,7 @@ export class Extensions {
 
     const context = {
       name,
-      options,
+      get options() { return contextState.options; },
       editor,
       core,
       commands,
@@ -273,7 +275,10 @@ export class Extensions {
     };
 
     let contextDecorationSequence = 0;
-    return Object.freeze(context);
+    return {
+      context: Object.freeze(context),
+      setOptions: value => { contextState.options = value; }
+    };
   }
 }
 
