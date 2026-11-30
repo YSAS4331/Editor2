@@ -837,9 +837,42 @@ class Editor extends HTMLElement {
   }
 
 
+  #getEditingLanguage(source = this.#input.value, position = this.#input.selectionStart) {
+    const base = this.#language;
+    if (!base) return null;
+
+    const embeddedId = base.lexer?.getEmbeddedLanguageAt?.(source, position);
+    if (!embeddedId) return base;
+
+    const embedded = languageRegistry.get(embeddedId);
+    if (!embedded) return base;
+
+    const mergeRules = (parent = {}, child = {}) => ({
+      ...parent,
+      ...child,
+      rules: [...(parent.rules ?? []), ...(child.rules ?? [])]
+    });
+
+    return {
+      ...base,
+      editor: {
+        ...base.editor,
+        ...embedded.editor,
+        indent: mergeRules(base.editor?.indent, embedded.editor?.indent),
+        pairs: mergeRules(base.editor?.pairs, embedded.editor?.pairs),
+        comments: { ...base.editor?.comments, ...embedded.editor?.comments },
+        completion: { ...base.editor?.completion, ...embedded.editor?.completion },
+        formatting: { ...base.editor?.formatting, ...embedded.editor?.formatting }
+      },
+      completion: embedded.completion ?? base.completion,
+      lexer: embedded.lexer ?? base.lexer
+    };
+  }
+
   #applyAutoClosing(event) {
     const textarea = this.#input;
-    const pairs = this.#language?.editor?.pairs;
+    const activeLanguage = this.#getEditingLanguage(source, start);
+    const pairs = activeLanguage?.editor?.pairs;
     const rules = pairs?.rules;
     if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
 
@@ -848,6 +881,9 @@ class Editor extends HTMLElement {
     const source = textarea.value;
     const tokens = this.#getTokens(source) ?? [];
     const token = tokens.find(item => item.start < start && start < item.end) ?? null;
+    const contextToken = token?.language
+      ? { ...token, type: token.type.replace(new RegExp('^' + token.language + '-'), '') }
+      : token;
     const context = {
       before: source.slice(0, start),
       after: source.slice(end),
@@ -858,8 +894,8 @@ class Editor extends HTMLElement {
       source,
       event,
       tokens,
-      token,
-      lexer: this.#lexer
+      token: contextToken,
+      lexer: activeLanguage?.lexer ?? this.#lexer
     };
 
     if (event.key === 'Backspace' && start === end && start > 0) {
@@ -948,12 +984,12 @@ class Editor extends HTMLElement {
   }
 
   #applyIndentation(event) {
-    const config = this.#language?.editor?.indent;
-    if (!config || config.enabled === false) return false;
-
     const textarea = this.#input;
     const source = textarea.value;
     const start = textarea.selectionStart;
+    const activeLanguage = this.#getEditingLanguage(source, start);
+    const config = activeLanguage?.editor?.indent;
+    if (!config || config.enabled === false) return false;
     const end = textarea.selectionEnd;
     const unit = config.insertSpaces === false
       ? '\t'
@@ -979,11 +1015,13 @@ class Editor extends HTMLElement {
       indent: leading,
       event,
       tokens: this.#getTokens(source) ?? [],
-      lexer: this.#lexer
+      lexer: activeLanguage?.lexer ?? this.#lexer
     };
 
     const getAdjustment = (side, text) => {
       let amount = 0;
+      const pattern = config[side];
+      if (pattern instanceof RegExp && pattern.test(text)) amount++;
       for (const rule of rules) {
         let result = null;
         if (rule.type === 'string') {
