@@ -210,15 +210,21 @@ export class Extensions {
       add: marker => {
         if (!markers) throw new Error('Markers are unavailable');
         const key = `${name}:${marker?.key ?? ++markerSequence}`;
-        markers.add({ ...marker, key });
-        const dispose = () => markers.remove(key);
+        markers.add({
+          ...marker,
+          metadata: { ...(marker?.metadata ?? {}), extension: name, extensionKey: key }
+        });
+        const dispose = () => {
+          const next = markers.value.filter(item => item.metadata.extensionKey !== key);
+          if (next.length !== markers.size) markers.set(next, 'remove');
+        };
         subscriptions.add(dispose);
         return Object.freeze({ key, dispose });
       },
       remove: target => {
         if (!markers) return false;
         if (typeof target !== 'string') return markers.remove(target);
-        const next = markers.value.filter(marker => marker.key !== target);
+        const next = markers.value.filter(marker => marker.metadata.extensionKey !== target);
         if (next.length === markers.size) return false;
         markers.set(next, 'remove');
         return true;
