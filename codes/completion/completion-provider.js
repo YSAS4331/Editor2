@@ -101,7 +101,7 @@ export class CompletionProvider {
     const before = source.slice(0, position);
     const tokens = lexer?.tokenize?.(source) ?? [];
     // Derive the partial identifier from lexer tokens, not source-text regex.
-    const identifierTokenTypes = new Set(['identifier', 'className', 'property', 'function', 'contextualKeyword', 'keyword', 'constant']);
+    const identifierTokenTypes = new Set(['identifier', 'className', 'property', 'function', 'contextualKeyword', 'keyword', 'constant', 'tag', 'attribute']);
     const prefixToken = tokens.find(token =>
       identifierTokenTypes.has(token.type) && token.start <= position && position <= token.end
     );
@@ -139,7 +139,7 @@ export class CompletionProvider {
     );
     const classDirectBody = completionContext.insideClass && !completionContext.insideFunction;
     const context = Object.freeze({
-      source, before, position, prefix, tokens, significant, previous,
+      source, before, position, prefix, tokens, significant, previous, ast,
       previousWord: previous?.value ?? '',
       linePrefix: before.slice(before.lastIndexOf('\n') + 1),
       completionContext,
