@@ -6,6 +6,34 @@ import { MarkupLexer } from './markup.js';
 export class HTMLLexer extends MarkupLexer {
   static langMap = ['html', 'htm', 'xhtml'];
   static rawTextElements = new Set(['script', 'style']);
+
+  static getEmbeddedLanguageAt(source, position) {
+    if (typeof source !== 'string' || !Number.isInteger(position)) return null;
+
+    const pattern = /<(script|style)\\b([^>]*)>([\\s\\S]*?)(<\\/\\s*\\1\\s*>|$)/gi;
+    let match;
+    while ((match = pattern.exec(source))) {
+      const bodyStart = match.index + match[0].indexOf('>') + 1;
+      const bodyEnd = bodyStart + match[3].length;
+      if (position < bodyStart || position > bodyEnd) continue;
+
+      const tagName = match[1].toLowerCase();
+      if (tagName === 'style') return 'css';
+
+      const typeMatch = match[2].match(/\\btype\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s>]+))/i);
+      const type = (typeMatch?.[1] ?? typeMatch?.[2] ?? typeMatch?.[3] ?? '')
+        .split(';', 1)[0].trim().toLowerCase();
+      if (['application/json', 'application/ld+json', 'importmap', 'speculationrules'].includes(type)) {
+        return 'json';
+      }
+      if (!type || type === 'module' ||
+          /^(text|application)\\/(javascript|ecmascript)$/.test(type)) {
+        return 'javascript';
+      }
+      return null;
+    }
+    return null;
+  }
 }
 
 export default HTMLLexer;
