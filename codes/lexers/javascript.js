@@ -146,6 +146,19 @@ function tokenContextSignature(tokens) {
     ]);
 }
 
+function hasUnterminatedTemplate(tokens) {
+  const stack = [];
+  for (const token of tokens) {
+    if (token.type !== 'template') continue;
+    const starts = token.value.startsWith('`');
+    const ends = token.value.endsWith('`');
+    if (starts && ends) continue;
+    if (starts) stack.push(token.start);
+    else if (ends && stack.length) stack.pop();
+  }
+  return stack.length > 0;
+}
+
 function createLineTokenCache(source, tokens) {
   const lines = splitSourceLines(source);
   const rows = [];
@@ -482,9 +495,7 @@ export class JavaScriptLexer extends Lexer {
     if (previousTokens.some(token =>
       token.type !== 'plain' && /[\r\n\u2028\u2029]/.test(token.value)
     )) return null;
-    if (previousTokens.some(token =>
-      token.type === 'template' && token.value.startsWith('`') && !token.value.endsWith('`')
-    )) return null;
+    if (hasUnterminatedTemplate(previousTokens)) return null;
 
     let prefix = 0;
     while (prefix < oldLines.length && prefix < newLines.length &&
@@ -521,8 +532,8 @@ export class JavaScriptLexer extends Lexer {
         initialPreviousBefore: carried.at(-2) ?? null,
         prefixTokens: carried
       });
-      if (rowTokens.some(token => token.type === 'invalid' ||
-          (token.type === 'template' && token.value.startsWith('`') && !token.value.endsWith('`')))) return null;
+      if (rowTokens.some(token => token.type === 'invalid') ||
+          hasUnterminatedTemplate(rowTokens)) return null;
 
       rows.push({ text: line, tokens: rowTokens, startContext: tokenContextSignature(carried) });
       carried = [...carried, ...rowTokens.filter(t => t.type !== 'plain' && t.type !== 'comment')].slice(-2);
@@ -587,21 +598,8 @@ export class JavaScriptLexer extends Lexer {
       return lineTokens;
     }
 
-    // Template continuation tokens can be a lone backtick when an
-    // interpolation is followed immediately by the closing delimiter.
-    // Token-local start/end checks cannot distinguish that from an empty
-    // template literal, so use the authoritative scanner whenever the old
-    // document already contains template tokens.
-    if (previousTokens.some(token => token.type === 'template')) {
-      const result = this.tokenize(source, context);
-      this._lastIncrementalStats = Object.freeze({
-        path: 'full-rescan-previous-template',
-        reason: 'template-state-requires-full-scan',
-        previousSourceLength: previousSource.length,
-        sourceLength: source.length
-      });
-      return result;
-    }
+    // Complete single-line template literals are handled by the line cache.
+    // Multi-line or unterminated templates still fall back to the safe scanner.
 
     let commonPrefix = 0;
     const sharedLength = Math.min(source.length, previousSource.length);
