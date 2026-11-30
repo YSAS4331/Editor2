@@ -46,7 +46,7 @@ function rule(){
   match:({source,position,tokens,language,extensions})=>{
    const cfg=language?.extensions?.Snippets;if(!extensions?.has('Snippets'))return false;
    const startLine=source.lastIndexOf('\n',position-1)+1,line=source.slice(startLine,position);
-   const m=line.match(/^([\t ]*)(\S+)$/);if(!m||typeof cfg.definitions?.[m[2]]?.text!=='string')return false;
+   const m=line.match(/^([\t ]*)(\S+)$/);if(!m||typeof cfg?.definitions?.[m[2]]?.text!=='string')return false;
    const at=startLine+m[1].length;return tokens.some(t=>t.type==='text'&&t.start<=at&&at<t.end);
   },
   items:({source,position,language})=>{
@@ -67,7 +67,7 @@ export const SnippetsExtension=Object.freeze({
     const def=language?.extensions?.Snippets?.definitions?.[item.insertText];
     return def&&typeof def.text==='string'?{text:def.text,cursorOffset:def.cursorOffset}:null;
    },
-   processInsertion(result,context){if(!['Emmet','Snippets'].includes(context?.item?.extension))return result;const parsed=parseSnippet(result.text);return {...result,text:parsed.text,tabstops:parsed.tabstops};}},
+   processInsertion(result,context){if(!['Emmet','Snippets'].includes(context?.item?.extension))return result;const parsed=parseSnippet(result.text);return {...result,text:parsed.text,tabstops:parsed.tabstops};},
    beginInsertion({result,offset,value}){session=result.tabstops?.length?new SnippetSession(result.tabstops,offset):null;previous=String(value??'');return session?.current()??null;},
    handleInput({value}){if(!session)return;if(!session.update(previous,value))session=null;previous=value;},
    handleKeydown({event,input,syncSelection}){
