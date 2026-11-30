@@ -48,8 +48,9 @@ export class Extensions {
   async disable(id) {
     const name = String(id), entry = this.#active.get(name);
     if (!entry) return false;
-    await entry.definition.deactivate?.(this.#context(name, entry.options), entry.api);
-    this.#active.delete(name); return true;
+    try { await entry.definition.deactivate?.(this.#context(name, entry.options), entry.api); }
+    finally { this.#active.delete(name); }
+    return true;
   }
   configure(config = {}) {
     const apply = () => this.#applyConfiguration(config);
