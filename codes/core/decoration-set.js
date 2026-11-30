@@ -112,9 +112,15 @@ export class DecorationSet {
 
     const mapped = [];
     for (const decoration of this.#decorations) {
+      // A collapsed range must stay collapsed on later edits. Mapping its
+      // start and end with opposite associations would absorb text inserted
+      // at that position and unexpectedly grow it into a non-empty range.
+      const association = decoration.isEmpty ? 1 : null;
       const range = positionMap.mapRange(
         [decoration.from, decoration.to],
-        { start: -1, end: 1 }
+        association == null
+          ? { start: -1, end: 1 }
+          : { start: association, end: association }
       );
 
       if (removeOnDelete && decoration.length > 0 &&
