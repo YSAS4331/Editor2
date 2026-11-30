@@ -491,7 +491,20 @@ export class JavaScriptLexer extends Lexer {
       }
       offset += row.text.length;
     }
-    const result = this.validateTokens(source, classifyJavaScriptTokens(tokens));
+    const mergedTokens = [];
+    for (const token of tokens) {
+      const previous = mergedTokens.at(-1);
+      if (token.type === 'plain' && previous?.type === 'plain' && previous.end === token.start) {
+        mergedTokens[mergedTokens.length - 1] = Object.freeze({
+          ...previous,
+          value: source.slice(previous.start, token.end),
+          end: token.end
+        });
+      } else {
+        mergedTokens.push(token);
+      }
+    }
+    const result = this.validateTokens(source, classifyJavaScriptTokens(mergedTokens));
     this.lineTokenCaches.set(result, rows);
     this._lastLineTokenStats = Object.freeze({
       lineCount: newLines.length, relexedLineCount, reusedLineCount,
