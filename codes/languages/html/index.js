@@ -43,14 +43,14 @@ const TAG_ATTRIBUTES = Object.freeze({
   th: ['colspan','headers','rowspan','scope','abbr']
 });
 
-function getOpenElements(node, position, result = []) {
+function getOpenElements(node, position, closingStart, result = []) {
   if (!node || typeof node !== 'object') return result;
   if (node.type === 'Element' && node.start < position &&
       !node.selfClosing && !node.void &&
-      (node.endTagStart == null || node.endTagStart >= position)) {
+      (node.endTagStart == null || node.endTagStart >= position || node.endTagStart >= closingStart)) {
     result.push(node);
   }
-  for (const child of node.children ?? []) getOpenElements(child, position, result);
+  for (const child of node.children ?? []) getOpenElements(child, position, closingStart, result);
   return result;
 }
 
@@ -72,7 +72,8 @@ const closingTagRule = Object.freeze({
   showWithoutPrefix: true,
   match: ({ before }) => /<\/\s*[A-Za-z]?[\w:-]*$/.test(before),
   items: ({ ast, position }) => {
-    const open = getOpenElements(ast, position)
+    const closingStart = before.lastIndexOf('</');
+    const open = getOpenElements(ast, position, closingStart)
       .sort((a, b) => b.start - a.start);
     const seen = new Set();
     return open.filter(node => {
