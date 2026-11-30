@@ -146,6 +146,53 @@ function tokenContextSignature(tokens) {
     ]);
 }
 
+function createLineTokenCache(source, tokens) {
+  const lines = splitSourceLines(source);
+  const rows = [];
+  let offset = 0;
+  let carried = [];
+
+  for (const line of lines) {
+    const start = offset;
+    const end = start + line.length;
+    const rowTokens = [];
+
+    for (const token of tokens) {
+      if (token.start >= end || token.end <= start) continue;
+      const tokenStart = Math.max(token.start, start);
+      const tokenEnd = Math.min(token.end, end);
+      if (tokenEnd <= tokenStart) continue;
+      // A token spanning physical lines needs a stateful line scanner.
+      // Do not seed the incremental cache with a lossy split.
+      if (token.type !== 'plain' && (token.start < start || token.end > end)) return null;
+
+      const contextualType = ['property','function','className','constant'].includes(token.type)
+        ? 'identifier'
+        : token.type;
+      rowTokens.push(Object.freeze({
+        ...token,
+        type: contextualType,
+        value: source.slice(tokenStart, tokenEnd),
+        start: tokenStart - start,
+        end: tokenEnd - start
+      }));
+    }
+
+    rows.push({
+      text: line,
+      tokens: rowTokens,
+      startContext: tokenContextSignature(carried)
+    });
+    carried = [
+      ...carried,
+      ...rowTokens.filter(token => token.type !== 'plain' && token.type !== 'comment')
+    ].slice(-2);
+    offset = end;
+  }
+
+  return rows;
+}
+
 export class JavaScriptLexer extends Lexer {
   static langMap = ['js', 'javascript', 'mjs', 'cjs'];
   static lineTokenCaches = new WeakMap();
@@ -949,7 +996,15 @@ export class JavaScriptLexer extends Lexer {
 
     scanCode(0);
     if (!context.deferClassification) classifyJavaScriptTokens(tokens, context.prefixTokens ?? []);
-    return this.validateTokens(source, tokens);
+    const result = this.validateTokens(source, tokens);
+    // Seed the per-line cache during the initial full pass. The first edit
+    // can then reuse row data directly instead of rebuilding it by scanning
+    // every token against every source line.
+    if (!context.deferClassification) {
+      const rows = createLineTokenCache(source, result);
+      if (rows) this.lineTokenCaches.set(result, rows);
+    }
+    return result;
   }
 }
 
