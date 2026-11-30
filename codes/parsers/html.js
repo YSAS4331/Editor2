@@ -1,0 +1,301 @@
+import { Parser } from './parser.js';
+
+const VOID_ELEMENTS = new Set([
+  'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link',
+  'meta', 'param', 'source', 'track', 'wbr'
+]);
+
+// These elements may be implicitly closed when another element of the
+// same group begins. This is intentionally a small HTML tree-builder subset.
+const OPTIONAL_CLOSE = new Map([
+  ['li', new Set(['li'])],
+  ['dt', new Set(['dt', 'dd'])],
+  ['dd', new Set(['dt', 'dd'])],
+  ['rt', new Set(['rt', 'rp'])],
+  ['rp', new Set(['rt', 'rp'])],
+  ['option', new Set(['option', 'optgroup'])],
+  ['optgroup', new Set(['optgroup'])],
+  ['tr', new Set(['tr'])],
+  ['td', new Set(['td', 'th'])],
+  ['th', new Set(['td', 'th'])],
+  ['thead', new Set(['tbody', 'tfoot'])],
+  ['tbody', new Set(['tbody', 'tfoot'])],
+  ['tfoot', new Set(['tbody'])],
+  ['p', new Set([
+    'address', 'article', 'aside', 'blockquote', 'div', 'dl', 'fieldset',
+    'footer', 'form', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'header',
+    'hr', 'main', 'menu', 'nav', 'ol', 'p', 'pre', 'section', 'table', 'ul'
+  ])]
+]);
+
+function freezeTree(node) {
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) freezeTree(child);
+    Object.freeze(node.children);
+  }
+  if (Array.isArray(node.attributes)) {
+    for (const attribute of node.attributes) Object.freeze(attribute);
+    Object.freeze(node.attributes);
+  }
+  return Object.freeze(node);
+}
+
+export class HTMLParser extends Parser {
+  static langMap = ['html', 'htm', 'xhtml'];
+
+  static parse(tokens = [], source = '') {
+    if (typeof source !== 'string') throw new TypeError('source must be a string');
+    if (!Array.isArray(tokens)) throw new TypeError('tokens must be an array');
+
+    const diagnostics = [];
+    const root = {
+      type: 'Document',
+      start: 0,
+      end: source.length,
+      children: []
+    };
+    const stack = [root];
+
+    const report = (message, start, end, code, severity = 'error') => {
+      diagnostics.push(this.createDiagnostic(message, start, end, { code, severity }));
+    };
+    const current = () => stack[stack.length - 1];
+    const append = node => current().children.push(node);
+    const closeElement = (element, end, closeStart = end) => {
+      if (element.endTagStart == null) {
+        element.end = end;
+        element.closeStart = closeStart;
+      }
+    };
+    const implicitlyCloseFor = (tagName, position) => {
+      const top = current();
+      const closes = OPTIONAL_CLOSE.get(top.tagName);
+      if (closes?.has(tagName)) {
+        closeElement(top, position, position);
+        stack.pop();
+      }
+    };
+
+    let i = 0;
+    while (i < tokens.length) {
+      const token = tokens[i];
+
+      if (token.type === 'comment') {
+        append({
+          type: 'Comment', start: token.start, end: token.end,
+          value: source.slice(token.start, token.end)
+        });
+        i++;
+        continue;
+      }
+      if (token.type === 'doctype') {
+        append({
+          type: 'Doctype', start: token.start, end: token.end,
+          value: source.slice(token.start, token.end)
+        });
+        i++;
+        continue;
+      }
+      if (token.type === 'declaration') {
+        append({
+          type: 'Declaration', start: token.start, end: token.end,
+          value: source.slice(token.start, token.end)
+        });
+        i++;
+        continue;
+      }
+      if (token.type === 'text' || token.type === 'entity') {
+        const type = token.type === 'entity' ? 'Entity' : 'Text';
+        append({
+          type, start: token.start, end: token.end,
+          value: source.slice(token.start, token.end)
+        });
+        i++;
+        continue;
+      }
+
+      if (token.type !== 'tag-bracket' ||
+          (token.value !== '<' && token.value !== '</')) {
+        append({
+          type: token.type === 'invalid' ? 'Invalid' : 'Text',
+          start: token.start, end: token.end,
+          value: source.slice(token.start, token.end)
+        });
+        i++;
+        continue;
+      }
+
+      const isClosing = token.value === '</';
+      const tagToken = tokens[i + 1];
+      if (!tagToken || tagToken.type !== 'tag') {
+        report('タグ名が必要です。', token.start, token.end, 'html-missing-tag-name');
+        i++;
+        continue;
+      }
+
+      const tagName = tagToken.value;
+      const normalizedName = tagName.toLowerCase();
+      let cursor = i + 2;
+      let bracket = null;
+      while (cursor < tokens.length) {
+        const candidate = tokens[cursor];
+        if (candidate.type === 'tag-bracket' &&
+            (candidate.value === '>' || candidate.value === '/>')) {
+          bracket = candidate;
+          break;
+        }
+        cursor++;
+      }
+
+      const tagEnd = bracket?.end ?? tagToken.end;
+      const selfClosing = bracket?.value === '/>';
+      if (!bracket) {
+        report(
+          `<${tagName}> の開始タグが閉じられていません。`,
+          token.start, tagEnd, 'html-unclosed-start-tag'
+        );
+      }
+
+      if (isClosing) {
+        const matchIndex = stack.findIndex((element, index) =>
+          index > 0 && element.tagName.toLowerCase() === normalizedName
+        );
+        if (matchIndex < 0) {
+          report(
+            `対応する開始タグのない </${tagName}> です。`,
+            token.start, tagEnd, 'html-unexpected-end-tag'
+          );
+        } else {
+          if (matchIndex !== stack.length - 1) {
+            report(
+              `</${tagName}> の前に、内側の要素が閉じられていません。`,
+              token.start, tagEnd, 'html-misnested-tag'
+            );
+          }
+          while (stack.length - 1 >= matchIndex) {
+            const element = stack.pop();
+            if (element === stack[matchIndex - 1]) break;
+            if (element.tagName.toLowerCase() === normalizedName) {
+              element.endTagStart = token.start;
+              element.endTagEnd = tagEnd;
+              element.end = tagEnd;
+              break;
+            }
+            closeElement(element, token.start, token.start);
+          }
+        }
+        i = bracket ? cursor + 1 : cursor;
+        continue;
+      }
+
+      implicitlyCloseFor(normalizedName, token.start);
+
+      const attributes = [];
+      const seenAttributes = new Set();
+      let j = i + 2;
+      while (j < (bracket ? cursor : tokens.length)) {
+        const attributeToken = tokens[j];
+        if (attributeToken.type !== 'attribute') {
+          j++;
+          continue;
+        }
+
+        const name = attributeToken.value;
+        const normalizedAttribute = name.toLowerCase();
+        let value = null;
+        let valueStart = null;
+        let valueEnd = null;
+        let quote = null;
+        let attributeEnd = attributeToken.end;
+
+        if (tokens[j + 1]?.type === 'attribute-equals') {
+          const valueToken = tokens[j + 2];
+          if (valueToken &&
+              ['string', 'unquoted-attribute', 'entity'].includes(valueToken.type)) {
+            const rawValue = source.slice(valueToken.start, valueToken.end);
+            quote = valueToken.type === 'string' ? rawValue[0] : null;
+            value = valueToken.type === 'string'
+              ? rawValue.slice(1, rawValue.endsWith(quote) ? -1 : undefined)
+              : rawValue;
+            valueStart = valueToken.start;
+            valueEnd = valueToken.end;
+            attributeEnd = valueToken.end;
+            j += 3;
+          } else {
+            report(
+              `属性 "${name}" に値がありません。`,
+              attributeToken.start, tokens[j + 1].end,
+              'html-missing-attribute-value'
+            );
+            attributeEnd = tokens[j + 1].end;
+            j += 2;
+          }
+        } else {
+          j++;
+        }
+
+        if (seenAttributes.has(normalizedAttribute)) {
+          report(
+            `属性 "${name}" が重複しています。`,
+            attributeToken.start, attributeEnd,
+            'html-duplicate-attribute', 'warning'
+          );
+        }
+        seenAttributes.add(normalizedAttribute);
+        attributes.push({
+          type: 'Attribute',
+          name,
+          value,
+          quote,
+          start: attributeToken.start,
+          end: attributeEnd,
+          valueStart,
+          valueEnd
+        });
+      }
+
+      const isVoid = VOID_ELEMENTS.has(normalizedName);
+      const element = {
+        type: 'Element',
+        tagName,
+        normalizedName,
+        start: token.start,
+        openStart: token.start,
+        openEnd: tagEnd,
+        end: tagEnd,
+        closeStart: null,
+        endTagStart: null,
+        endTagEnd: null,
+        selfClosing,
+        void: isVoid,
+        attributes,
+        children: []
+      };
+      append(element);
+
+      if (selfClosing && !isVoid) {
+        element.selfClosing = true;
+      } else if (!isVoid) {
+        stack.push(element);
+      }
+      i = bracket ? cursor + 1 : cursor;
+    }
+
+    while (stack.length > 1) {
+      const element = stack.pop();
+      closeElement(element, source.length, source.length);
+      const optional = OPTIONAL_CLOSE.has(element.normalizedName);
+      if (!optional) {
+        report(
+          `<${element.tagName}> に対応する終了タグがありません。`,
+          element.openStart, element.openEnd,
+          'html-missing-end-tag', 'warning'
+        );
+      }
+    }
+
+    return this.createResult(freezeTree(root), diagnostics);
+  }
+}
+
+export default HTMLParser;
