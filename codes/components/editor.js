@@ -942,6 +942,7 @@ class Editor extends HTMLElement {
       event,
       tokens,
       token: contextToken,
+      ast: this.#parser?.parse ? this.#getParsedSource(tokens, source)?.ast ?? null : null,
       lexer: activeLanguage?.lexer ?? this.#lexer
     };
 
