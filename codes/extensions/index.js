@@ -3,7 +3,8 @@ import { DisposableStore } from '../core/disposable-store.js';
 
 const loaders = new Map([
   ['Emmet', () => import('./emmet/index.js')],
-  ['TabStops', () => import('./tab-stops/index.js')]
+  ['TabStops', () => import('./tab-stops/index.js')],
+  ['BracketPairColorizer', () => import('./bracket-pair-colorizer/index.js')]
 ]);
 
 export class Extensions {
