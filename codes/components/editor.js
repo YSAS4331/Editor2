@@ -182,8 +182,13 @@ class Editor extends HTMLElement {
   async parse() {
     const parseStartedAt = performance.now();
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
-    const language = await Editor.loadLanguage(this.#lang);
-    const Parser = language?.parser ?? null;
+    const lang = this.#lang;
+    const language = await Editor.loadLanguage(lang);
+    if (lang !== this.#lang) return null;
+    this.#language = language;
+    this.#lexer = language?.lexer ?? null;
+    this.#parser = language?.parser ?? null;
+    const Parser = this.#parser;
     if (!Parser) return null;
     const source = this.value;
     const tokens = this.#tokenizeSource(source);
