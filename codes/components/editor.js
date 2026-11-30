@@ -15,7 +15,7 @@
 import { EditorCore } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { lexerRegistry } from '../lexers/registry.js';
-import { parserRegistry } from '../parsers/registry.js';
+import { languageRegistry } from '../languages/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
 import { debug } from '../debug.js';
@@ -94,6 +94,7 @@ class Editor extends HTMLElement {
   #lang = 'plain';
   #placeholder = '';
   #tab = '  ';
+  #language = null;
   #lexer = null;
   #parser = null;
   #tokenCache = null;
@@ -321,7 +322,7 @@ class Editor extends HTMLElement {
       return true;
     });
     return CompletionProvider.complete({
-      lexer: this.#lexer, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      lexer: this.#lexer, language: this.#language, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
       ast: analysis?.ast ?? null, source, position, limit, force
     });
   }
@@ -481,6 +482,7 @@ class Editor extends HTMLElement {
   async #loadLexer() {
     const lang = this.#lang;
     const requestId = ++this.#loadId;
+    this.#language = null;
     this.#lexer = null;
     this.#parser = null;
     this.#tokenCache = null;
@@ -496,16 +498,16 @@ class Editor extends HTMLElement {
     this.#diagnosticSource = null;
 
     try {
-      await Promise.all([Editor.loadLexers(), Editor.loadParsers()]);
-      const Lexer = Editor.lexers.get(lang);
-      const Parser = Editor.parsers.get(lang);
-      if (lang !== 'plain' && !Lexer) {
-        throw new Error(`No Lexer registered for "${lang}"`);
-      }
-      if (Lexer && typeof Lexer.tokenize !== 'function') {
-        throw new TypeError(`Lexer "${lang}" must implement static tokenize()`);
+      await import('../languages/index.js');
+      const language = languageRegistry.get(lang);
+      if (!language) throw new Error(`No language registered for "${lang}"`);
+      const Lexer = language.lexer;
+      const Parser = language.parser;
+      if (lang !== 'plain' && (!Lexer || typeof Lexer.tokenize !== 'function')) {
+        throw new TypeError(`Language "${lang}" must provide a Lexer with static tokenize()`);
       }
       if (requestId !== this.#loadId || !this.#connected) return;
+      this.#language = language;
       this.#lexer = Lexer;
       this.#parser = Parser;
       debug.log('Editor', 'language:loaded', { language: lang, lexer: Lexer?.name ?? null, parser: Parser?.name ?? null });
@@ -675,7 +677,7 @@ class Editor extends HTMLElement {
     const tokens = this.#getTokens(source);
     this.#renderedHighlight = Object.freeze({ source, tokens });
     const renderStartedAt = performance.now();
-    this.#view.renderHighlight(source, tokens, this.#lexer?.styles ?? {},
+    this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
       this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
       this.#diagnosticManager.getDiff());
     this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
@@ -701,7 +703,7 @@ class Editor extends HTMLElement {
       source,
       language: this.#lang,
       tokens,
-      styles: this.#lexer?.styles ?? {},
+      styles: this.#language?.styles ?? {},
       diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
       diagnosticDiff: this.#diagnosticManager.getDiff()
     });
@@ -832,7 +834,7 @@ class Editor extends HTMLElement {
 
   #applyAutoClosing(event) {
     const textarea = this.#input;
-    const pairs = this.#lexer?.editor?.pairs;
+    const pairs = this.#language?.editor?.pairs;
     const rules = pairs?.rules;
     if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
 
@@ -941,7 +943,7 @@ class Editor extends HTMLElement {
   }
 
   #applyIndentation(event) {
-    const config = this.#lexer?.editor?.indent;
+    const config = this.#language?.editor?.indent;
     if (!config || config.enabled === false) return false;
 
     const textarea = this.#input;
