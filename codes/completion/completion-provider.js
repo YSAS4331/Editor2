@@ -4,6 +4,8 @@
  * the editor UI to a particular programming language.
  */
 import { MemberResolver } from './member-resolver.js';
+import { ScopeAnalyzer } from '../analyzers/index.js';
+import { languageRegistry } from '../languages/registry.js';
 
 const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
   if (!symbol || visited.has(symbol)) return null;
@@ -55,6 +57,47 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
 
 export class CompletionProvider {
   static complete({ lexer = null, language = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false } = {}) {
+    // Delegate embedded-language completion through the active Lexer's
+    // region contract. The provider and Editor do not know host-language syntax.
+    const embeddedRegion = lexer?.getEmbeddedRegionAt?.(source, position);
+    if (embeddedRegion &&
+        Number.isInteger(embeddedRegion.start) &&
+        Number.isInteger(embeddedRegion.end) &&
+        embeddedRegion.start >= 0 &&
+        embeddedRegion.end >= embeddedRegion.start &&
+        embeddedRegion.end <= source.length &&
+        position >= embeddedRegion.start &&
+        position <= embeddedRegion.end) {
+      const embeddedLanguage = languageRegistry.get(embeddedRegion.language);
+      const embeddedLexer = embeddedLanguage?.lexer;
+      const embeddedParser = embeddedLanguage?.parser;
+      if (embeddedLanguage && embeddedLexer) {
+        const embeddedSource = source.slice(embeddedRegion.start, embeddedRegion.end);
+        const embeddedPosition = position - embeddedRegion.start;
+        const tokens = embeddedLexer.tokenize(embeddedSource);
+        const parsed = embeddedParser?.parse?.(tokens, embeddedSource) ?? null;
+        const analysis = parsed?.ast
+          ? ScopeAnalyzer.analyze(parsed.ast, embeddedSource)
+          : null;
+        const result = this.complete({
+          lexer: embeddedLexer,
+          language: embeddedLanguage,
+          symbols: analysis?.symbols ?? [],
+          memberIndex: analysis?.memberIndex ?? null,
+          ast: parsed?.ast ?? null,
+          source: embeddedSource,
+          position: embeddedPosition,
+          limit,
+          force
+        });
+        return Object.freeze({
+          ...result,
+          from: result.from + embeddedRegion.start,
+          to: result.to + embeddedRegion.start
+        });
+      }
+    }
+
     const before = source.slice(0, position);
     const tokens = lexer?.tokenize?.(source) ?? [];
     // Derive the partial identifier from lexer tokens, not source-text regex.
