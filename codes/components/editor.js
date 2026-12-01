@@ -26,6 +26,7 @@ import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 import { Extensions } from '../extensions/index.js';
 
 class Editor extends HTMLElement {
+  static formAssociated = true;
   static languages = languageRegistry.languages;
   static lexers = lexerRegistry.languages;
   static parsers = parserRegistry.languages;
@@ -48,10 +49,11 @@ class Editor extends HTMLElement {
   }
 
   static get observedAttributes() {
-    return ['lang', 'type', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
+    return ['lang', 'type', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer', 'aria-label', 'aria-labelledby'];
   }
 
   #root;
+  #internals;
   #core;
   #view;
   #input;
@@ -89,6 +91,9 @@ class Editor extends HTMLElement {
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open' });
+    this.#internals = this.attachInternals();
+    this.#internals.role = 'textbox';
+    this.#internals.ariaMultiline = 'true';
 
     this.#core = new EditorCore();
     this.#extensions = new Extensions(this);
@@ -119,6 +124,8 @@ class Editor extends HTMLElement {
     this.#connected = true;
     this.#view.connect();
     this.#syncAttributes();
+    this.#syncAccessibleName();
+    this.#syncFormValue();
     this.#loadLexer();
     this.#view.syncFromTextarea();
     this.#core.history.clear();
@@ -153,6 +160,8 @@ class Editor extends HTMLElement {
       this.#setTab(newValue);
     } else if (name === 'readonly' || name === 'disabled') {
       this.#syncReadOnly();
+    } else if (name === 'aria-label' || name === 'aria-labelledby') {
+      this.#syncAccessibleName();
     }
   }
 
@@ -193,7 +202,45 @@ class Editor extends HTMLElement {
       this.#core.document.replace([0, this.#core.document.length], next);
     }
     this.#view.input.setValue(next);
+    this.#syncFormValue();
     this.#render();
+  }
+
+  formResetCallback() {
+    this.value = this.getAttribute('value') ?? '';
+  }
+
+  formDisabledCallback(disabled) {
+    this.#view?.setReadOnly(this.hasAttribute('readonly'), Boolean(disabled) || this.hasAttribute('disabled'));
+  }
+
+  formStateRestoreCallback(state) {
+    if (typeof state === 'string') this.value = state;
+  }
+
+  #syncFormValue() {
+    const value = this.value;
+    this.#internals?.setFormValue(value, value);
+  }
+
+  #syncAccessibleName() {
+    const labelledBy = this.getAttribute('aria-labelledby');
+    const explicitLabel = this.getAttribute('aria-label');
+    const associatedLabels = [...(this.#internals?.labels ?? [])]
+      .map(label => label.textContent?.trim())
+      .filter(Boolean)
+      .join(' ');
+    const label = explicitLabel || associatedLabels || '';
+    const input = this.#view?.textarea;
+    if (label) {
+      this.#internals.ariaLabel = explicitLabel || associatedLabels;
+      if (input && !labelledBy) input.setAttribute('aria-label', label);
+    }
+    if (labelledBy) {
+      this.#internals.ariaLabelledByElements = [...document.querySelectorAll(
+        labelledBy.split(/\\s+/).map(id => `#${CSS.escape(id)}`).join(',')
+      )];
+    }
   }
 
   get core() { return this.#core; }
@@ -503,6 +550,7 @@ class Editor extends HTMLElement {
       this.#view.input.setValue(this.getAttribute('value') || '');
     }
     this.#view.setPlaceholder(this.#placeholder);
+    this.#syncFormValue();
     this.#view.setRenderer(this.getAttribute('renderer') || 'canvas');
     this.#syncReadOnly();
     this.#view.setLanguage(this.#lang);
@@ -842,6 +890,7 @@ class Editor extends HTMLElement {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
       this.#extensions.handleInput({ value: this.#input.value, event });
       this.#view.syncFromTextarea();
+      this.#syncFormValue();
       this.#renderGutter();
       this.#scheduleHighlight();
       this.#updateCompletions();
