@@ -940,7 +940,7 @@ class Editor extends HTMLElement {
     this.#input.addEventListener('click', () => {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      this.#updateCompletions();
+      this.#hideCompletions();
     });
     this.#input.addEventListener('keyup', event => {
       debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
@@ -953,9 +953,8 @@ class Editor extends HTMLElement {
       // ArrowUp/Down navigate the visible completion list. Refreshing it on
       // keyup rebuilds the popup and resets the active item to the first entry.
       // When the popup is hidden, those keys move the textarea caret normally.
-      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key) ||
-          (['ArrowUp', 'ArrowDown'].includes(event.key) && this.#completionPopup.hidden)) {
-        this.#updateCompletions();
+      if (['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+        this.#hideCompletions();
       }
     });
     this.#input.addEventListener('select', () => {
@@ -965,7 +964,7 @@ class Editor extends HTMLElement {
       if (this.#input.isComposing || this.#input.imeNavigationKey) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
-      this.#updateCompletions();
+      this.#hideCompletions();
     });
 
     this.#input.addEventListener('compositionstart', () => {
