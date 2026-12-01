@@ -61,22 +61,21 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 ```js
 const editor = document.querySelector('com-editor');
 
-// Register a custom theme (all colors are CSS custom properties).
-editor.Themes.register('my-theme', {
-  '--one-bg': '#171923',
-  '--one-fg': '#e6e6e6',
-  '--one-keyword': '#c792ea',
-  '--one-string': '#c3e88d'
-});
+const editor = document.querySelector('com-editor');
+
+// External code injects colors through CSS custom properties.
+editor.style.setProperty('--one-bg', '#171923');
+editor.style.setProperty('--one-fg', '#e6e6e6');
+editor.style.setProperty('--one-keyword', '#c792ea');
+editor.style.setProperty('--one-string', '#c3e88d');
 
 editor.editorSettings = {
   indent: { tabSize: 4, insertSpaces: true },
-  showSyntaxError: true,
-  theme: 'my-theme'
+  showSyntaxError: true
 };
 ```
 
-組み込みテーマは `light` / `dark` / `dracula` / `nord` です。`editor.Themes.register(id, palette)` で独自テーマを登録でき、`editor.Themes.unregister(id)` / `get(id)` / `list()` で管理できます。パレットは `--one-*` CSS カスタムプロパティで定義します。省略時はライトテーマです。
+Editor2 自体はテーマを管理しません。既定配色は CSS 変数で定義され、利用側が `editor.style.setProperty('--one-bg', color)` のように `--one-*` を注入して変更します。
 
 ## Architecture
 
