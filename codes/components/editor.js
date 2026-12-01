@@ -1007,11 +1007,14 @@ class Editor extends HTMLElement {
     const embeddedId = base.lexer?.getEmbeddedLanguageAt?.(source, position);
     const embedded = embeddedId ? languageRegistry.get(embeddedId) : null;
 
-    const mergeRules = (parent = {}, child = {}) => ({
-      ...parent,
-      ...child,
-      rules: [...(parent.rules ?? []), ...(child.rules ?? [])]
-    });
+    const mergeRules = (parent, child) => {
+      if (!parent && !child) return undefined;
+      return {
+        ...parent,
+        ...child,
+        rules: [...(parent?.rules ?? []), ...(child?.rules ?? [])]
+      };
+    };
 
     const editor = {
       ...base.editor,
