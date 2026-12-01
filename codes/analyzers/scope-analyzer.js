@@ -104,6 +104,7 @@ export class ScopeAnalyzer {
     };
     const diagnostics = [];
     const references = [];
+    let activePatternDefaultNames = null;
     const report = (message, node, code) => diagnostics.push(Object.freeze({
       message,
       start: node?.start ?? 0,
@@ -120,9 +121,10 @@ export class ScopeAnalyzer {
     const root = createScope('global', null, ast);
     let activeFragment = null;
     const addReference = (node, scope, write = false, writeDetail = null) => {
-      const item = { node, scope, write, writeDetail };
+      const tdzSelfBinding = !!(node?.type === 'Identifier' && activePatternDefaultNames?.has(node.name));
+      const item = { node, scope, write, writeDetail, tdzSelfBinding };
       references.push(item);
-      activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail });
+      activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail, tdzSelfBinding });
     };
 
     const patternNames = (pattern, callback, path = []) => {
@@ -145,7 +147,12 @@ export class ScopeAnalyzer {
     const visitPatternDefaults = (pattern, scope) => {
       if (!pattern) return;
       if (pattern.type === 'AssignmentPattern') {
+        const names = new Set();
+        patternNames(pattern.left, name => names.add(name));
+        const previousNames = activePatternDefaultNames;
+        activePatternDefaultNames = names;
         visit(pattern.right, scope, pattern, 'right');
+        activePatternDefaultNames = previousNames;
         visitPatternDefaults(pattern.left, scope);
       } else if (pattern.type === 'ArrayPattern') {
         pattern.elements?.forEach(item => visitPatternDefaults(item, scope));
@@ -164,7 +171,7 @@ export class ScopeAnalyzer {
       while (current?.parent && !['function','global','static-block'].includes(current.type)) current = current.parent;
       return current ?? scope;
     };
-    const bindPattern = (pattern, scope, kind, initialized = false, initializer = null, lexicalScope = scope) => {
+    const bindPattern = (pattern, scope, kind, initialized = false, initializer = null, lexicalScope = scope, visitDefaults = true) => {
       patternNames(pattern, (name, node, bindingPath) => declare(scope, name, kind, node, {
         initialized,
         initializer,
@@ -172,7 +179,7 @@ export class ScopeAnalyzer {
         bindingPath,
         mutable: !['const','using','await using','import','function-name'].includes(kind)
       }));
-      visitPatternDefaults(pattern, lexicalScope);
+      if (visitDefaults) visitPatternDefaults(pattern, lexicalScope);
     };
     const reference = (node, scope, write = false, writeDetail = null) => {
       if (node?.type === 'Identifier') addReference(node, scope, write, writeDetail);
@@ -263,7 +270,8 @@ export class ScopeAnalyzer {
             end: node.body?.start ?? node.end
           };
           const parameterScope = createScope('function-params', parameterParent, parameterNode);
-          node.params?.forEach(param => bindPattern(param, parameterScope, 'param', true));
+          node.params?.forEach(param => bindPattern(param, parameterScope, 'param', true, null, parameterScope, false));
+          node.params?.forEach(param => visitPatternDefaults(param, parameterScope));
 
           // The body has its own function var-scope under the parameter scope.
           const bodyScope = createScope('function', parameterScope, node.body ?? node);
@@ -394,7 +402,8 @@ export class ScopeAnalyzer {
               node: event.node,
               scope: scopes.get(event.scopeId) ?? scope,
               write: event.write,
-              writeDetail: event.writeDetail
+              writeDetail: event.writeDetail,
+              tdzSelfBinding: event.tdzSelfBinding === true
             });
           }
         }
@@ -561,12 +570,15 @@ export class ScopeAnalyzer {
       } else access.read = true;
       const record = getSymbolRecord(symbol);
       const declarationStart = record.declaration?.start;
-      const lexicalBindings = new Set(['let', 'const', 'class', 'using', 'await using', 'import', 'catch']);
+      const lexicalBindings = new Set(['let', 'const', 'class', 'using', 'await using']);
+      const initialization = record.initialization;
+      const insideInitializer = Number.isSafeInteger(initialization?.start) &&
+        Number.isSafeInteger(initialization?.end) &&
+        item.node.start >= initialization.start && item.node.end <= initialization.end;
       if (
         lexicalBindings.has(record.metadata.kind) &&
-        Number.isSafeInteger(declarationStart) &&
-        Number.isSafeInteger(item.node?.start) &&
-        item.node.start < declarationStart
+        ((Number.isSafeInteger(declarationStart) && item.node.start < declarationStart) ||
+          insideInitializer || item.tdzSelfBinding)
       ) {
         report(`「${record.name}」は初期化前にアクセスされています。`, item.node, 'temporal-dead-zone');
       }
