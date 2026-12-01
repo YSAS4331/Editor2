@@ -47,7 +47,9 @@ export class ScopeEngine {
       if (!parent) throw new TypeError('Parent scope does not belong to this engine');
     }
 
-    const sourceRange = range ?? node;
+    const sourceRange = range !== null
+      ? range
+      : node && ('start' in node || 'end' in node) ? node : null;
     const normalizedRange = this.#normalizeOptionalRange(sourceRange, 'Scope');
     const { start, end } = normalizedRange ?? { start: null, end: null };
 
@@ -58,7 +60,6 @@ export class ScopeEngine {
 
     const id = `scope:${this.#instanceId}:${this.#nextId++}`;
     const children = this.#children;
-    const thisEngine = this;
     const scope = Object.freeze({
       id,
       type,
@@ -292,7 +293,12 @@ export class ScopeEngine {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) throw new TypeError('Metadata accessors are not supported');
-      clone[key] = this.#cloneMetadataValue(descriptor.value, seen);
+      Object.defineProperty(clone, key, {
+        value: this.#cloneMetadataValue(descriptor.value, seen),
+        enumerable: true,
+        configurable: false,
+        writable: false
+      });
     }
     return Object.freeze(clone);
   }
