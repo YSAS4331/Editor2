@@ -66,10 +66,12 @@ export class ScopeAnalyzer {
   static analyze(ast, source = '') {
     const scopeEngine = new ScopeEngine();
     const variableManager = new VariableManager();
-    const scopeObjects = new Map();
-    const variableSymbols = new Map();
     const symbolsByVariableId = new Map();
     let nextScopeId = 1;
+    const getScopeSymbols = scope => variableManager
+      .getSymbolsInScope(scope.engineScope.id)
+      .map(record => symbolsByVariableId.get(record.id))
+      .filter(Boolean);
 
     // This is a JavaScript-facing view over the language-agnostic managers.
     // Scope/declaration identity and name lookup live in the managers; AST-only
@@ -91,12 +93,10 @@ export class ScopeAnalyzer {
           parent,
           node,
           engineScope,
-          symbols: new Map(),
           children: []
         };
         parent?.children.push(scope);
         this._scopes.push(scope);
-        scopeObjects.set(scope, engineScope);
         return scope;
       },
       declare(scope, name, kind, node, options = {}) {
@@ -146,8 +146,6 @@ export class ScopeAnalyzer {
           mutable: options.mutable ?? !['const', 'import', 'function-name'].includes(kind),
           variableId: registered.id
         };
-        scope.symbols.set(name, symbol);
-        variableSymbols.set(symbol, registered);
         symbolsByVariableId.set(registered.id, symbol);
         return { symbol, duplicate: false };
       },
@@ -160,13 +158,17 @@ export class ScopeAnalyzer {
         return null;
       },
       get scopes() { return [...this._scopes]; },
-      get symbols() { return this._scopes.flatMap(scope => [...scope.symbols.values()]); },
+      get symbols() {
+        return variableManager.getSymbols()
+          .map(record => symbolsByVariableId.get(record.id))
+          .filter(Boolean);
+      },
       toJSON() {
         return this._scopes.map(scope => ({
           id: scope.id,
           type: scope.type,
           parent: scope.parent?.id ?? null,
-          symbols: [...scope.symbols.values()].map(symbol => ({
+          symbols: getScopeSymbols(scope).map(symbol => ({
             name: symbol.name,
             kind: symbol.kind,
             declaration: symbol.declaration,
@@ -586,7 +588,7 @@ export class ScopeAnalyzer {
     for (const scope of table.scopes) {
       const key = scope.type === 'global' ? globalEnvironmentKey : scope.node;
       const parentToken = scope.parent ? environmentTokens.get(scope.parent) : null;
-      const localEntries = [...scope.symbols.values()].map(symbol => ({
+      const localEntries = getScopeSymbols(scope).map(symbol => ({
         name: symbol.name,
         kind: symbol.kind,
         declaration: symbol.declaration
@@ -628,12 +630,7 @@ export class ScopeAnalyzer {
         const cachedDeclaration = cachedBinding.declaration
           ? declarationSymbols.get(cachedBinding.declaration) ?? null
           : null;
-        const cachedVariable = cachedDeclaration
-          ? variableSymbols.get(cachedDeclaration) ?? null
-          : null;
-        symbol = cachedVariable
-          ? symbolsByVariableId.get(cachedVariable.id) ?? null
-          : null;
+        symbol = cachedDeclaration;
         resolvedReferencesReused++;
       } else {
         symbol = resolveInSemanticScopes(item.scope, item.node.name);
@@ -843,7 +840,7 @@ export class ScopeAnalyzer {
       objects: Object.freeze(Object.fromEntries(objects))
     });
     const scopeIndex = Object.freeze(table.scopes.map(scope => {
-      const declared = [...scope.symbols.values()];
+      const declared = getScopeSymbols(scope);
       const dependedBy = [...(scopeDependencies.get(scope) ?? [])].map(item => item.id);
       return Object.freeze({
         id: scope.id,
@@ -888,7 +885,9 @@ export class ScopeAnalyzer {
 
     // Register resolved and unresolved occurrences after JavaScript's
     // analyzer-specific resolution policy has selected their declarations.
-    for (const [symbol, registered] of variableSymbols) {
+    for (const registered of variableManager.getSymbols()) {
+      const symbol = symbolsByVariableId.get(registered.id);
+      if (!symbol) continue;
       for (const access of symbol.accesses) {
         const node = access.node;
         if (!Number.isSafeInteger(node?.start) || !Number.isSafeInteger(node?.end) ||
@@ -897,7 +896,7 @@ export class ScopeAnalyzer {
           start: node.start,
           end: node.end,
           access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
-          scopeId: scopeObjects.get(accessScopes.get(access) ?? symbol.scope).id,
+          scopeId: (accessScopes.get(access) ?? symbol.scope).engineScope.id,
           metadata: {
             operator: access.operator,
             type: access.type,
@@ -929,7 +928,7 @@ export class ScopeAnalyzer {
         start: item.node.start,
         end: item.node.end,
         access: item.read && item.write ? 'readwrite' : item.write ? 'write' : 'read',
-        scopeId: scopeObjects.get(item.scope)?.id ?? null,
+        scopeId: item.scope?.engineScope.id ?? null,
         metadata: item.writeDetail
       });
     }
@@ -938,8 +937,6 @@ export class ScopeAnalyzer {
       symbols: Object.freeze(symbols),
       scopeEngine,
       variableManager,
-      scopeObjects,
-      variableSymbols,
       scopes: Object.freeze(table.toJSON()),
       scopeIndex,
       diagnostics: Object.freeze(diagnostics),
