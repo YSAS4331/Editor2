@@ -10,144 +10,8 @@ import { rendererRegistry } from '../renderers/index.js';
 
 let nextEditorInputId = 0;
 
-const THEMES = Object.freeze({
-  "light": {
-    "--one-bg": "#fafafa",
-    "--one-fg": "#383a42",
-    "--one-comment": "#a0a1a7",
-    "--one-keyword": "#a626a4",
-    "--one-ident": "#4078f2",
-    "--one-function": "#4078f2",
-    "--one-property": "#986801",
-    "--one-class": "#c18401",
-    "--one-constant": "#986801",
-    "--one-string": "#50a14f",
-    "--one-number": "#986801",
-    "--one-punc": "#383a42",
-    "--one-template": "#50a14f",
-    "--one-template-expr": "#986801",
-    "--one-regex": "#c18401",
-    "--one-error-fg": "#e45649",
-    "--one-error-bg": "rgba(228,86,73,.08)",
-    "--one-border": "#c0c7d1",
-    "--one-panel": "#f3f4f6",
-    "--one-panel-border": "#d7dbe1",
-    "--one-gutter": "#a0a1a7",
-    "--one-gutter-bg": "rgba(127,127,127,.035)",
-    "--one-selection": "rgba(75,145,220,.28)",
-    "--one-muted": "#858991",
-    "--one-placeholder": "#999da5"
-  },
-  "dark": {
-    "--one-bg": "#1e1e1e",
-    "--one-fg": "#d4d4d4",
-    "--one-comment": "#6a9955",
-    "--one-keyword": "#c586c0",
-    "--one-ident": "#9cdcfe",
-    "--one-function": "#dcdcaa",
-    "--one-property": "#9cdcfe",
-    "--one-class": "#4ec9b0",
-    "--one-constant": "#4fc1ff",
-    "--one-string": "#ce9178",
-    "--one-number": "#b5cea8",
-    "--one-punc": "#d4d4d4",
-    "--one-template": "#ce9178",
-    "--one-template-expr": "#dcdcaa",
-    "--one-regex": "#d16969",
-    "--one-error-fg": "#f48771",
-    "--one-error-bg": "rgba(244,135,113,.14)",
-    "--one-border": "#3c3c3c",
-    "--one-panel": "#252526",
-    "--one-panel-border": "#3c3c3c",
-    "--one-gutter": "#858585",
-    "--one-gutter-bg": "rgba(255,255,255,.035)",
-    "--one-selection": "rgba(38,79,120,.65)",
-    "--one-muted": "#858585",
-    "--one-placeholder": "#777777"
-  },
-  "dracula": {
-    "--one-bg": "#282a36",
-    "--one-fg": "#f8f8f2",
-    "--one-comment": "#6272a4",
-    "--one-keyword": "#ff79c6",
-    "--one-ident": "#8be9fd",
-    "--one-function": "#50fa7b",
-    "--one-property": "#8be9fd",
-    "--one-class": "#8be9fd",
-    "--one-constant": "#bd93f9",
-    "--one-string": "#f1fa8c",
-    "--one-number": "#bd93f9",
-    "--one-punc": "#f8f8f2",
-    "--one-template": "#f1fa8c",
-    "--one-template-expr": "#50fa7b",
-    "--one-regex": "#ffb86c",
-    "--one-error-fg": "#ff5555",
-    "--one-error-bg": "rgba(255,85,85,.14)",
-    "--one-border": "#44475a",
-    "--one-panel": "#21222c",
-    "--one-panel-border": "#44475a",
-    "--one-gutter": "#6272a4",
-    "--one-gutter-bg": "rgba(255,255,255,.035)",
-    "--one-selection": "rgba(68,71,90,.8)",
-    "--one-muted": "#a0a0ad",
-    "--one-placeholder": "#858595"
-  },
-  "nord": {
-    "--one-bg": "#2e3440",
-    "--one-fg": "#d8dee9",
-    "--one-comment": "#616e88",
-    "--one-keyword": "#81a1c1",
-    "--one-ident": "#88c0d0",
-    "--one-function": "#88c0d0",
-    "--one-property": "#8fbcbb",
-    "--one-class": "#8fbcbb",
-    "--one-constant": "#b48ead",
-    "--one-string": "#a3be8c",
-    "--one-number": "#b48ead",
-    "--one-punc": "#d8dee9",
-    "--one-template": "#a3be8c",
-    "--one-template-expr": "#88c0d0",
-    "--one-regex": "#ebcb8b",
-    "--one-error-fg": "#bf616a",
-    "--one-error-bg": "rgba(191,97,106,.16)",
-    "--one-border": "#434c5e",
-    "--one-panel": "#3b4252",
-    "--one-panel-border": "#434c5e",
-    "--one-gutter": "#616e88",
-    "--one-gutter-bg": "rgba(255,255,255,.035)",
-    "--one-selection": "rgba(76,86,106,.8)",
-    "--one-muted": "#7b88a1",
-    "--one-placeholder": "#7b88a1"
-  }
-});
-
 const STYLE = `
     :host {
-      --one-bg: #fafafa;
-      --one-fg: #383a42;
-      --one-comment: #a0a1a7;
-      --one-keyword: #a626a4;
-      --one-ident: #4078f2;
-      --one-function: #4078f2;
-      --one-property: #986801;
-      --one-class: #c18401;
-      --one-constant: #986801;
-      --one-string: #50a14f;
-      --one-number: #986801;
-      --one-punc: #383a42;
-      --one-template: #50a14f;
-      --one-template-expr: #986801;
-      --one-regex: #c18401;
-      --one-error-fg: #e45649;
-      --one-error-bg: rgba(228,86,73,.08);
-      --one-border: #c0c7d1;
-      --one-panel: #f3f4f6;
-      --one-panel-border: #d7dbe1;
-      --one-gutter: #a0a1a7;
-      --one-gutter-bg: rgba(127,127,127,.035);
-      --one-selection: rgba(75,145,220,.28);
-      --one-muted: #858991;
-      --one-placeholder: #999da5;
       display: block;
       width: 100%;
       height: 100%;
@@ -419,7 +283,6 @@ export class EditorView {
     this.#onRender = onRender;
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
-    this.setTheme('light');
     this.#textarea = root.querySelector('textarea');
     if (!this.#textarea.id) this.#textarea.id = `com-editor-input-${++nextEditorInputId}`;
     if (!this.#textarea.name) this.#textarea.name = this.#textarea.id;
@@ -447,15 +310,15 @@ export class EditorView {
   get actions() { return this.#actions; }
   get rendererId() { return this.#rendererId; }
 
-  setTheme(theme = 'light') {
-    const name = String(theme || 'light').trim().toLowerCase();
-    const palette = THEMES[name];
-    if (!palette) throw new Error(`Unknown editor theme: ${name}`);
+  setTheme(theme, name = 'custom') {
+    if (!theme || typeof theme !== 'object' || Array.isArray(theme)) {
+      throw new TypeError('setTheme requires a registered theme object');
+    }
     const host = this.#root.host;
-    for (const [property, value] of Object.entries(palette)) {
+    for (const [property, value] of Object.entries(theme)) {
       host.style.setProperty(property, value);
     }
-    host.dataset.theme = name;
+    host.dataset.theme = String(name);
     return this;
   }
 
