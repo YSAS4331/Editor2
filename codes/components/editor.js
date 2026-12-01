@@ -293,7 +293,12 @@ class Editor extends HTMLElement {
     const parseStartedAt = performance.now();
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
     const lang = this.#lang;
+    const languageStartedAt = performance.now();
     const language = await this.#prepareLanguage(lang);
+    this.#recordPerformance('languagePreparation', performance.now() - languageStartedAt, {
+      language: lang,
+      cacheHit: this.#preparedLanguages.has(this.#normalizeLang(lang))
+    });
     if (lang !== this.#lang) return null;
     this.#language = language;
     this.#lexer = language?.lexer ?? null;
@@ -301,8 +306,17 @@ class Editor extends HTMLElement {
     const Parser = this.#parser;
     if (!Parser) return null;
     const source = this.value;
+    const tokenizeStartedAt = performance.now();
     const tokens = this.#tokenizeSource(source);
+    this.#recordPerformance('tokenizeSource', performance.now() - tokenizeStartedAt, {
+      sourceLength: source.length, tokenCount: tokens.length
+    });
+    const parserStartedAt = performance.now();
     const result = this.#getParsedSource(tokens, source);
+    this.#recordPerformance('parseExecution', performance.now() - parserStartedAt, {
+      cacheHit: this.#parseSourceText === source && this.#parseCache === result,
+      diagnosticCount: result?.diagnostics?.length ?? 0
+    });
     this.#recordPerformance('parsePipeline', performance.now() - parseStartedAt, {
       sourceLength: source.length, tokenCount: tokens.length,
       diagnosticCount: result?.diagnostics?.length ?? 0
