@@ -1,4 +1,6 @@
 import { SymbolTable } from './symbol-table.js';
+import { ScopeEngine } from '../core/scope-engine.js';
+import { VariableManager } from '../core/variable-manager.js';
 
 // Reuses member-index results for unchanged top-level AST nodes.
 const memberIndexCache = new WeakMap();
@@ -453,6 +455,7 @@ export class ScopeAnalyzer {
     const unresolvedReferences = new Map();
     const referencesByScope = new Map();
     const resolvedReferenceScopes = new Map();
+    const unresolvedReferenceItems = [];
     const declarationSymbols = new Map();
     for (const symbol of table.symbols) {
       if (symbol.declaration && !declarationSymbols.has(symbol.declaration)) {
@@ -518,6 +521,7 @@ export class ScopeAnalyzer {
       }
       resolvedReferenceScopes.set(item, symbol?.scope.id ?? null);
       if (!symbol) {
+        unresolvedReferenceItems.push(item);
         let unresolved = unresolvedReferences.get(item.scope);
         if (!unresolved) unresolvedReferences.set(item.scope, unresolved = new Set());
         unresolved.add(item.node.name);
@@ -755,8 +759,95 @@ export class ScopeAnalyzer {
       initializer: symbol.initializer,
       bindingPath: Object.freeze([...(symbol.bindingPath ?? [])])
     }));
+
+    // Materialize the language-agnostic semantic model from the analyzer's
+    // language-specific traversal. The SymbolTable remains the compatibility
+    // layer for existing JavaScript consumers during this migration.
+    const scopeEngine = new ScopeEngine();
+    const scopeObjects = new Map();
+    for (const scope of table.scopes) {
+      const engineScope = scopeEngine.createScope({
+        type: scope.type,
+        parent: scope.parent ? scopeObjects.get(scope.parent) : null,
+        node: scope.node ?? null,
+        range: scope.node && Number.isSafeInteger(scope.node.start) &&
+          Number.isSafeInteger(scope.node.end)
+          ? { start: scope.node.start, end: scope.node.end }
+          : null
+      });
+      scopeObjects.set(scope, engineScope);
+    }
+
+    const variableManager = new VariableManager();
+    const variableSymbols = new Map();
+    for (const symbol of table.symbols) {
+      const declaration = symbol.declaration &&
+        Number.isSafeInteger(symbol.declaration.start) &&
+        Number.isSafeInteger(symbol.declaration.end)
+        ? { start: symbol.declaration.start, end: symbol.declaration.end }
+        : null;
+      const initialization = symbol.initializer &&
+        Number.isSafeInteger(symbol.initializer.start) &&
+        Number.isSafeInteger(symbol.initializer.end) &&
+        symbol.initializer.end > symbol.initializer.start
+        ? { start: symbol.initializer.start, end: symbol.initializer.end }
+        : null;
+      const registered = variableManager.registerSymbol({
+        name: symbol.name,
+        scopeId: scopeObjects.get(symbol.scope).id,
+        declaration,
+        initialization,
+        metadata: {
+          kind: symbol.kind,
+          initialized: symbol.initialized,
+          mutable: symbol.mutable,
+          initialValue: symbol.initialValue,
+          bindingPath: symbol.bindingPath ?? []
+        }
+      });
+      variableSymbols.set(symbol, registered);
+    }
+
+    for (const [symbol, registered] of variableSymbols) {
+      for (const access of symbol.accesses) {
+        const node = access.node;
+        if (!Number.isSafeInteger(node?.start) || !Number.isSafeInteger(node?.end) ||
+            node.end <= node.start) continue;
+        variableManager.addReference(registered.id, {
+          start: node.start,
+          end: node.end,
+          access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
+          scopeId: scopeObjects.get(references.find(item =>
+            item.node === node && table.resolve(item.scope, symbol.name) === symbol
+          )?.scope ?? symbol.scope).id,
+          metadata: {
+            operator: access.operator,
+            type: access.type,
+            prefix: access.prefix
+          }
+        });
+      }
+    }
+
+    for (const item of unresolvedReferenceItems) {
+      if (!Number.isSafeInteger(item.node?.start) || !Number.isSafeInteger(item.node?.end) ||
+          item.node.end <= item.node.start) continue;
+      variableManager.addUnresolvedReference({
+        name: item.node.name,
+        start: item.node.start,
+        end: item.node.end,
+        access: item.write ? 'write' : 'read',
+        scopeId: scopeObjects.get(item.scope)?.id ?? null,
+        metadata: item.writeDetail
+      });
+    }
+
     return Object.freeze({
       symbols: Object.freeze(symbols),
+      scopeEngine,
+      variableManager,
+      scopeObjects,
+      variableSymbols,
       scopes: Object.freeze(table.toJSON()),
       scopeIndex,
       diagnostics: Object.freeze(diagnostics),
