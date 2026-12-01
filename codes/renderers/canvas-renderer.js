@@ -249,7 +249,7 @@ export class CanvasRenderer extends Renderer {
     }
 
     if (selection.start !== selection.end) {
-      context.fillStyle = 'rgba(75,145,220,.28)';
+      context.fillStyle = hostStyle.getPropertyValue('--one-selection').trim() || 'rgba(75,145,220,.28)';
       for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
         const lineStart = lineStarts[lineIndex];
         const nextStart = lineStarts[lineIndex + 1] ?? source.length;
@@ -452,7 +452,7 @@ export class CanvasRenderer extends Renderer {
         const underlineY = paddingTop + lineIndex * lineHeight + Math.min(lineHeight - 2, 15) - this.#scrollTop;
         if (underlineY < -lineHeight || underlineY > height + lineHeight) continue;
         const severity = String(diagnostic.severity ?? 'error').toLowerCase();
-        context.strokeStyle = severity === 'warning' ? '#d19a24' : severity === 'info' || severity === 'hint' ? '#3987c9' : '#e45649';
+        context.strokeStyle = severity === 'warning' ? '#d19a24' : severity === 'info' || severity === 'hint' ? '#3987c9' : (hostStyle.getPropertyValue('--one-error-fg').trim() || '#e45649');
         context.lineWidth = 1.35;
         context.lineCap = 'round';
         context.beginPath();
