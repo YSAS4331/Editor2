@@ -230,16 +230,19 @@ class Editor extends HTMLElement {
       .map(label => label.textContent?.trim())
       .filter(Boolean)
       .join(' ');
-    const label = explicitLabel || associatedLabels || '';
+    const referencedLabel = (labelledBy || '')
+      .split(/\s+/)
+      .map(id => document.getElementById(id)?.textContent?.trim())
+      .filter(Boolean)
+      .join(' ');
+    const label = explicitLabel || associatedLabels || referencedLabel;
     const input = this.#view?.textarea;
     if (label) {
-      this.#internals.ariaLabel = explicitLabel || associatedLabels;
-      if (input && !labelledBy) input.setAttribute('aria-label', label);
-    }
-    if (labelledBy) {
-      this.#internals.ariaLabelledByElements = [...document.querySelectorAll(
-        labelledBy.split(/\\s+/).map(id => `#${CSS.escape(id)}`).join(',')
-      )];
+      this.#internals.ariaLabel = label;
+      input?.setAttribute('aria-label', label);
+    } else {
+      this.#internals.ariaLabel = null;
+      input?.removeAttribute('aria-label');
     }
   }
 
