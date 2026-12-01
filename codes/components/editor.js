@@ -612,7 +612,7 @@ class Editor extends HTMLElement {
 
     const context = {
       type: this.#type,
-      ...(this.#lang === 'javascript' ? { sourceType: this.#type || 'script' } : {}),
+      ...((this.#language?.id ?? this.#lang) === 'javascript' ? { sourceType: this.#type || 'script' } : {}),
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
         parser: parserRegistry.get(language)
