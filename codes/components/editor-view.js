@@ -8,6 +8,8 @@ import { TextAreaInput } from '../input/textarea-input.js';
 import { debug } from '../debug.js';
 import { rendererRegistry } from '../renderers/index.js';
 
+let nextEditorInputId = 0;
+
 const STYLE = `
     :host {
       --one-bg: #fafafa;
@@ -299,6 +301,8 @@ export class EditorView {
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
+    if (!this.#textarea.id) this.#textarea.id = `com-editor-input-${++nextEditorInputId}`;
+    if (!this.#textarea.name) this.#textarea.name = this.#textarea.id;
     this.#input = new TextAreaInput({ element: this.#textarea, core: this.#core });
     this.#surface = root.querySelector('.surface');
     this.#gutter = root.querySelector('.gutter');
