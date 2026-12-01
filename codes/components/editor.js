@@ -233,7 +233,7 @@ class Editor extends HTMLElement {
       .map(id => document.getElementById(id)?.textContent?.trim())
       .filter(Boolean)
       .join(' ');
-    const label = explicitLabel || associatedLabels || referencedLabel;
+    const label = referencedLabel || explicitLabel || associatedLabels;
     const input = this.#view?.textarea;
     if (label) {
       input?.setAttribute('aria-label', label);
