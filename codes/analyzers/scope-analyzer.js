@@ -570,7 +570,7 @@ export class ScopeAnalyzer {
       } else access.read = true;
       const record = getSymbolRecord(symbol);
       const declarationStart = record.declaration?.start;
-      const lexicalBindings = new Set(['let', 'const', 'class', 'using', 'await using']);
+      const lexicalBindings = new Set(['let', 'const', 'class', 'using', 'await using', 'param']);
       const initialization = record.initialization;
       const insideInitializer = Number.isSafeInteger(initialization?.start) &&
         Number.isSafeInteger(initialization?.end) &&
