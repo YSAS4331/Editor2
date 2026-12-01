@@ -464,7 +464,7 @@ export class CanvasRenderer extends Renderer {
       const to = boundaries[index + 1];
       if (to <= from) continue;
       let color = baseColor;
-      for (let rangeIndex = ranges.length - 1; rangeIndex >= 0; rangeIndex--) {
+      for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex++) {
         const range = ranges[rangeIndex];
         if (range.from <= from && range.to >= to) {
           color = range.color;
