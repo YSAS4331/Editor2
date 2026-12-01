@@ -148,7 +148,8 @@ export class ScopeEngine {
 
   /**
    * Finds the narrowest scope containing an offset. Ties are resolved by
-   * greater depth, then by creation order (the earliest registered wins).
+   * At a shared boundary, a scope starting at the offset wins over one ending
+   * there. Other ties use greater depth, then creation order (earliest wins).
    *
    * @param {number} position UTF-16 code-unit offset.
    * @param {{includeEnd?:boolean}} [options]
@@ -163,6 +164,8 @@ export class ScopeEngine {
     let match = null;
     let matchWidth = Infinity;
     let matchDepth = -1;
+    let matchStartsHere = false;
+    let matchEndsHere = false;
 
     for (const scope of this.#scopes.values()) {
       if (scope.start == null) continue;
@@ -172,11 +175,18 @@ export class ScopeEngine {
 
       const width = scope.end - scope.start;
       const depth = this.#depths.get(scope.id) ?? 0;
+      const startsHere = position === scope.start;
+      const endsHere = position === scope.end;
+      const sharedBoundaryWins = startsHere && matchEndsHere && !matchStartsHere;
+      const losesSharedBoundary = endsHere && matchStartsHere && !startsHere;
 
-      if (width < matchWidth || (width === matchWidth && depth > matchDepth)) {
+      if (sharedBoundaryWins || (!losesSharedBoundary &&
+          (width < matchWidth || (width === matchWidth && depth > matchDepth)))) {
         match = scope;
         matchWidth = width;
         matchDepth = depth;
+        matchStartsHere = startsHere;
+        matchEndsHere = endsHere;
       }
     }
     return match;
