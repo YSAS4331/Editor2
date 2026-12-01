@@ -25,3 +25,4 @@ export { Configuration } from './configuration.js';
 export { Keybindings } from './keybindings.js';
 export { Scheduler } from './scheduler.js';
 export { EditorCore } from './editor-core.js';
+export { ScopeEngine } from './scope-engine.js';
