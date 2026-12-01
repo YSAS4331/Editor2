@@ -206,6 +206,17 @@ class Editor extends HTMLElement {
     return result;
   }
 
+  // Return the current source's lexer tokens without requiring a Parser.
+  async getTokens() {
+    const lang = this.#lang;
+    const language = await this.#prepareLanguage(lang);
+    if (lang !== this.#lang) return null;
+    this.#language = language;
+    this.#lexer = language?.lexer ?? null;
+    this.#parser = language?.parser ?? null;
+    return Object.freeze([...this.#tokenizeSource(this.value)]);
+  }
+
   #getAnalysis(parsed, source) {
     if (!parsed?.ast) return null;
     if (this.#analysisParsed === parsed && this.#analysisSourceText === source &&
