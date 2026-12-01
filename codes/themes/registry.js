@@ -20,7 +20,7 @@ function normalizeTheme(theme) {
   )) {
     throw new TypeError('Theme colors must be non-empty strings keyed by --one-* CSS variables');
   }
-  return Object.freeze(Object.fromEntries(entries));
+  return Object.freeze({ ...light, ...Object.fromEntries(entries) });
 }
 
 export class ThemeRegistry {
