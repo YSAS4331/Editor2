@@ -105,6 +105,12 @@ export class ScopeAnalyzer {
     const diagnostics = [];
     const references = [];
     let activePatternDefaultNames = null;
+    let deferredFunctionDepth = 0;
+    const visitDeferredFunction = callback => {
+      deferredFunctionDepth++;
+      try { callback(); }
+      finally { deferredFunctionDepth--; }
+    };
     const report = (message, node, code) => diagnostics.push(Object.freeze({
       message,
       start: node?.start ?? 0,
@@ -121,10 +127,11 @@ export class ScopeAnalyzer {
     const root = createScope('global', null, ast);
     let activeFragment = null;
     const addReference = (node, scope, write = false, writeDetail = null) => {
-      const tdzSelfBinding = !!(node?.type === 'Identifier' && activePatternDefaultNames?.has(node.name));
-      const item = { node, scope, write, writeDetail, tdzSelfBinding };
+      const deferred = deferredFunctionDepth > 0;
+      const tdzSelfBinding = !deferred && !!(node?.type === 'Identifier' && activePatternDefaultNames?.has(node.name));
+      const item = { node, scope, write, writeDetail, tdzSelfBinding, deferred };
       references.push(item);
-      activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail, tdzSelfBinding });
+      activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail, tdzSelfBinding, deferred });
     };
 
     const patternNames = (pattern, callback, path = []) => {
@@ -275,11 +282,13 @@ export class ScopeAnalyzer {
 
           // The body has its own function var-scope under the parameter scope.
           const bodyScope = createScope('function', parameterScope, node.body ?? node);
-          if (node.body?.type === 'BlockStatement') {
-            node.body.body?.forEach(child => visit(child, bodyScope, node.body, 'body'));
-          } else {
-            visit(node.body, bodyScope, node, 'body');
-          }
+          visitDeferredFunction(() => {
+            if (node.body?.type === 'BlockStatement') {
+              node.body.body?.forEach(child => visit(child, bodyScope, node.body, 'body'));
+            } else {
+              visit(node.body, bodyScope, node, 'body');
+            }
+          });
           return;
         }
         case 'ClassDeclaration':
@@ -323,7 +332,9 @@ export class ScopeAnalyzer {
           else {
             const methodScope = createScope('function', scope, node);
             node.params?.forEach(param => bindPattern(param, methodScope, 'param', true));
-            if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, methodScope, node.body, 'body'));
+            visitDeferredFunction(() => {
+              if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, methodScope, node.body, 'body'));
+            });
           }
           return;
         case 'ImportDeclaration':
@@ -403,7 +414,8 @@ export class ScopeAnalyzer {
               scope: scopes.get(event.scopeId) ?? scope,
               write: event.write,
               writeDetail: event.writeDetail,
-              tdzSelfBinding: event.tdzSelfBinding === true
+              tdzSelfBinding: event.tdzSelfBinding === true,
+              deferred: event.deferred === true
             });
           }
         }
@@ -578,7 +590,7 @@ export class ScopeAnalyzer {
       if (
         lexicalBindings.has(record.metadata.kind) &&
         ((Number.isSafeInteger(declarationStart) && item.node.start < declarationStart) ||
-          insideInitializer || item.tdzSelfBinding)
+          (insideInitializer && !item.deferred) || item.tdzSelfBinding)
       ) {
         report(`「${record.name}」は初期化前にアクセスされています。`, item.node, 'temporal-dead-zone');
       }
