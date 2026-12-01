@@ -79,6 +79,7 @@ export class CanvasRenderer extends Renderer {
     const previousSelection = this.#selection;
     const previousSource = previousModel.source;
     const previousCursor = previousSelection.cursor;
+    const previousLineStarts = this.#lineStarts;
     const previousLineSignatures = this.#getLineSignatures(
       previousSource, this.#lineStarts, this.#lineEnds, this.#lineSegments
     );
@@ -119,7 +120,9 @@ export class CanvasRenderer extends Renderer {
           dirtyLines.add(lineIndex);
         }
       }
-      this.#addSelectionLines(dirtyLines, previousSelection);
+      this.#addSelectionLines(
+        dirtyLines, previousSelection, previousLineStarts, previousSource.length
+      );
       this.#addSelectionLines(dirtyLines, this.#selection);
     }
 
