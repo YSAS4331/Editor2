@@ -3,7 +3,7 @@
  * Custom element: <com-editor>
  *
  * Public API:
- *   editor.value / editor.lang / editor.placeholder / editor.tab
+ *   editor.value / editor.lang / editor.sourceType / editor.placeholder / editor.tab
  *   editor.focus(), editor.select(), editor.refresh()
  *   editor.insertText(text), editor.setSelectionRange(start, end)
  *   editor.textarea
@@ -62,6 +62,7 @@ class Editor extends HTMLElement {
   #completionTo = 0;
   #completionRequestId = 0;
   #lang = 'plain';
+  #sourceType = 'script';
   #placeholder = '';
   #tab = '  ';
   #language = null;
@@ -154,6 +155,25 @@ class Editor extends HTMLElement {
   }
 
   get value() { return this.#core.document.getText(); }
+  get sourceType() { return this.#sourceType; }
+  set sourceType(value) {
+    const next = String(value ?? 'script').toLowerCase();
+    if (!['script', 'module'].includes(next)) {
+      throw new TypeError('sourceType must be "script" or "module"');
+    }
+    if (next === this.#sourceType) return;
+    this.#sourceType = next;
+    this.#tokenCache = null;
+    this.#tokenSource = null;
+    this.#tokenLanguage = null;
+    this.#parseCache = null;
+    this.#parseSourceText = null;
+    this.#parseTokens = null;
+    this.#analysisCache = null;
+    this.#analysisParsed = null;
+    this.#analysisSourceText = null;
+    this.#render();
+  }
   set value(value) {
     const next = String(value ?? '');
     if (this.#core.document.getText() !== next) {
@@ -577,6 +597,7 @@ class Editor extends HTMLElement {
     }
 
     const context = {
+      sourceType: this.#sourceType,
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
         parser: parserRegistry.get(language)
@@ -662,6 +683,7 @@ class Editor extends HTMLElement {
     if (!Parser?.parse) return null;
     const context = {
       language: this.#lang,
+      sourceType: this.#sourceType,
       editor: this,
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
