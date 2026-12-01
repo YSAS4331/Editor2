@@ -843,7 +843,7 @@ class Editor extends HTMLElement {
     this.#renderedHighlight = Object.freeze({ source, tokens });
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
-      this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
+      this.#getVisibleDiagnostics(source),
       this.#diagnosticManager.getDiff());
     this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
@@ -869,8 +869,18 @@ class Editor extends HTMLElement {
       language: this.#lang,
       tokens,
       styles: this.#language?.styles ?? {},
-      diagnostics: this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : [],
+      diagnostics: this.#getVisibleDiagnostics(source),
       diagnosticDiff: this.#diagnosticManager.getDiff()
+    });
+  }
+
+  #getVisibleDiagnostics(source) {
+    if (this.#diagnosticSource !== source) return [];
+    const diagnostics = this.#diagnosticManager.getDiagnostics();
+    if (this.#editorSettings.showSyntaxError !== false) return diagnostics;
+    return diagnostics.filter(item => {
+      const origin = String(item.source ?? '').toLowerCase();
+      return origin.includes('semantic') || origin.includes('analy');
     });
   }
 
