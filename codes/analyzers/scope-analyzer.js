@@ -77,13 +77,13 @@ export class ScopeAnalyzer {
     const table = {
       _scopes: [],
       createScope(type = 'block', parent = null, node = null) {
+        const hasRange = Number.isSafeInteger(node?.start) &&
+          Number.isSafeInteger(node?.end);
         const engineScope = scopeEngine.createScope({
           type,
           parent: parent?.engineScope ?? null,
-          node: node ?? null,
-          range: Number.isSafeInteger(node?.start) && Number.isSafeInteger(node?.end)
-            ? { start: node.start, end: node.end }
-            : null
+          node: hasRange ? node : null,
+          range: hasRange ? { start: node.start, end: node.end } : null
         });
         const scope = {
           id: nextScopeId++,
