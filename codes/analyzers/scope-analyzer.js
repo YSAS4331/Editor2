@@ -6,7 +6,7 @@ const memberIndexCache = new WeakMap();
 
 // Semantic visit events are cached per top-level AST statement. Incremental
 // parsing preserves unchanged statement identities, so only changed statements
-// need to be traversed again; cached events are replayed into the fresh symbol table.
+// need to be traversed again; cached events are replayed into fresh semantic managers.
 const scopeFragmentCache = new WeakMap();
 
 // Stable environment tokens allow unchanged references to reuse their previous
@@ -71,7 +71,6 @@ export class ScopeAnalyzer {
     const scopeNodes = new Map();
     const accessesBySymbolId = new Map();
     const getScopeNode = scope => scope.node ?? scopeNodes.get(scope.id) ?? null;
-    const getScopeSymbols = scope => variableManager.getSymbolsInScope(scope.id).map(record => symbolsByVariableId.get(record.id)).filter(Boolean);
     const getSymbolRecord = symbol => variableManager.getSymbol(symbolIds.get(symbol));
     let createScope = (type = 'block', parent = null, node = null) => {
       const hasRange = Number.isSafeInteger(node?.start) && Number.isSafeInteger(node?.end);
@@ -105,6 +104,14 @@ export class ScopeAnalyzer {
     };
     const diagnostics = [];
     const references = [];
+    const report = (message, node, code) => diagnostics.push(Object.freeze({
+      message,
+      start: node?.start ?? 0,
+      end: node?.end ?? node?.start ?? 0,
+      severity: 'error',
+      code,
+      source: 'ScopeAnalyzer'
+    }));
     let declare = (scope, name, kind, node, options) => {
       const result = registerDeclaration(scope, name, kind, node, options);
       if (result.duplicate) report(`「${name}」はこのスコープですでに宣言されています。`, node, 'duplicate-declaration');
@@ -118,14 +125,6 @@ export class ScopeAnalyzer {
       activeFragment?.events.push({ type: 'reference', node, scopeId: activeFragment.scopeIds.get(scope), write, writeDetail });
     };
 
-    const report = (message, node, code) => diagnostics.push(Object.freeze({
-      message,
-      start: node?.start ?? 0,
-      end: node?.end ?? node?.start ?? 0,
-      severity: 'error',
-      code,
-      source: 'ScopeAnalyzer'
-    }));
     const patternNames = (pattern, callback, path = []) => {
       if (!pattern) return;
       if (pattern.type === 'Identifier') callback(pattern.name, pattern, path);
@@ -721,7 +720,11 @@ export class ScopeAnalyzer {
           start: node.start, end: node.end,
           access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
           scopeId: access.scope.id,
-          metadata: { operator: access.writeDetail?.operator ?? null, type: access.writeDetail?.type ?? (access.write ? 'write' : 'read'), prefix: access.writeDetail?.prefix ?? null }
+          metadata: access.writeDetail ? {
+            operator: access.writeDetail.operator,
+            type: access.writeDetail.type,
+            prefix: access.writeDetail.prefix
+          } : null
         });
         referenceNodesById.set(reference.id, node);
       }
@@ -762,7 +765,8 @@ export class ScopeAnalyzer {
     }
     for (const items of referenceIndex.values()) items.sort((a,b) => a.start-b.start || a.end-b.end);
 
-    const symbols = variableManager.getSymbols().map(record => {
+    const managerSymbols = variableManager.getSymbols();
+    const symbols = managerSymbols.map(record => {
       const symbol = symbolsByVariableId.get(record.id);
       const metadata = record.metadata ?? {};
       const accesses = record.references.map(reference => Object.freeze({
@@ -786,7 +790,7 @@ export class ScopeAnalyzer {
         bindingPath: Object.freeze([...(metadata.bindingPath ?? [])])
       });
     });
-    const symbolViewsById = new Map(variableManager.getSymbols().map((record,index) => [record.id,symbols[index]]));
+    const symbolViewsById = new Map(managerSymbols.map((record,index) => [record.id,symbols[index]]));
     const scopes = Object.freeze(scopeEngine.scopes.map(scope => ({
       id: scope.id, type: scope.type, parent: scope.parent?.id ?? null,
       symbols: variableManager.getSymbolsInScope(scope.id).map(record => {
