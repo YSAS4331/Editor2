@@ -560,6 +560,16 @@ export class ScopeAnalyzer {
         access.writeDetail = item.writeDetail ?? access.writeDetail;
       } else access.read = true;
       const record = getSymbolRecord(symbol);
+      const declarationStart = record.declaration?.start;
+      const lexicalBindings = new Set(['let', 'const', 'class', 'using', 'await using', 'import', 'catch']);
+      if (
+        lexicalBindings.has(record.metadata.kind) &&
+        Number.isSafeInteger(declarationStart) &&
+        Number.isSafeInteger(item.node?.start) &&
+        item.node.start < declarationStart
+      ) {
+        report(`「${record.name}」は初期化前にアクセスされています。`, item.node, 'temporal-dead-zone');
+      }
       if (item.write && !record.metadata.mutable) report(`「${record.name}」は再代入できません（${record.metadata.kind}）。`, item.node, 'constant-assignment');
     }
 
