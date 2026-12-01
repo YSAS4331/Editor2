@@ -463,6 +463,65 @@ export class ScopeAnalyzer {
       }
     }
 
+    // The language-specific traversal has now produced the semantic scope
+    // hierarchy and declarations. From this point onward, the generic managers
+    // are the storage and lookup source; JavaScript decides only which parent
+    // scopes are visible and when references are valid (TDZ, hoisting, etc.).
+    const scopeEngine = new ScopeEngine();
+    const scopeObjects = new Map();
+    for (const scope of table.scopes) {
+      const hasRange = Number.isSafeInteger(scope.node?.start) &&
+        Number.isSafeInteger(scope.node?.end);
+      const engineScope = scopeEngine.createScope({
+        type: scope.type,
+        parent: scope.parent ? scopeObjects.get(scope.parent) : null,
+        range: hasRange
+          ? { start: scope.node.start, end: scope.node.end }
+          : null
+      });
+      scopeObjects.set(scope, engineScope);
+    }
+
+    const variableManager = new VariableManager();
+    const variableSymbols = new Map();
+    const symbolsByVariableId = new Map();
+    for (const symbol of table.symbols) {
+      const declaration = Number.isSafeInteger(symbol.declaration?.start) &&
+        Number.isSafeInteger(symbol.declaration?.end) &&
+        symbol.declaration.end > symbol.declaration.start
+        ? { start: symbol.declaration.start, end: symbol.declaration.end }
+        : null;
+      const initialization = Number.isSafeInteger(symbol.initializer?.start) &&
+        Number.isSafeInteger(symbol.initializer?.end) &&
+        symbol.initializer.end > symbol.initializer.start
+        ? { start: symbol.initializer.start, end: symbol.initializer.end }
+        : null;
+      const registered = variableManager.registerSymbol({
+        name: symbol.name,
+        scopeId: scopeObjects.get(symbol.scope).id,
+        declaration,
+        initialization,
+        metadata: {
+          kind: symbol.kind,
+          initialized: symbol.initialized,
+          mutable: symbol.mutable,
+          initialValue: symbol.initialValue,
+          bindingPath: symbol.bindingPath ?? []
+        }
+      });
+      variableSymbols.set(symbol, registered);
+      symbolsByVariableId.set(registered.id, symbol);
+    }
+
+    const resolveInSemanticScopes = (scope, name) => {
+      for (let current = scopeObjects.get(scope); current; current = current.parent) {
+        const match = variableManager.getSymbolsInScope(current.id)
+          .find(candidate => candidate.name === name);
+        if (match) return symbolsByVariableId.get(match.id) ?? null;
+      }
+      return null;
+    };
+
     const environmentTokens = new Map();
     for (const scope of table.scopes) {
       const key = scope.type === 'global' ? globalEnvironmentKey : scope.node;
@@ -511,7 +570,7 @@ export class ScopeAnalyzer {
           : null;
         resolvedReferencesReused++;
       } else {
-        symbol = table.resolve(item.scope, item.node.name);
+        symbol = resolveInSemanticScopes(item.scope, item.node.name);
         referenceResolutionCache.set(item.node, {
           name: item.node.name,
           environmentToken,
@@ -761,54 +820,8 @@ export class ScopeAnalyzer {
       bindingPath: Object.freeze([...(symbol.bindingPath ?? [])])
     }));
 
-    // Materialize the language-agnostic semantic model from the analyzer's
-    // language-specific traversal. The SymbolTable remains the compatibility
-    // layer for existing JavaScript consumers during this migration.
-    const scopeEngine = new ScopeEngine();
-    const scopeObjects = new Map();
-    for (const scope of table.scopes) {
-      const engineScope = scopeEngine.createScope({
-        type: scope.type,
-        parent: scope.parent ? scopeObjects.get(scope.parent) : null,
-        node: scope.node ?? null,
-        range: scope.node && Number.isSafeInteger(scope.node.start) &&
-          Number.isSafeInteger(scope.node.end)
-          ? { start: scope.node.start, end: scope.node.end }
-          : null
-      });
-      scopeObjects.set(scope, engineScope);
-    }
-
-    const variableManager = new VariableManager();
-    const variableSymbols = new Map();
-    for (const symbol of table.symbols) {
-      const declaration = symbol.declaration &&
-        Number.isSafeInteger(symbol.declaration.start) &&
-        Number.isSafeInteger(symbol.declaration.end)
-        ? { start: symbol.declaration.start, end: symbol.declaration.end }
-        : null;
-      const initialization = symbol.initializer &&
-        Number.isSafeInteger(symbol.initializer.start) &&
-        Number.isSafeInteger(symbol.initializer.end) &&
-        symbol.initializer.end > symbol.initializer.start
-        ? { start: symbol.initializer.start, end: symbol.initializer.end }
-        : null;
-      const registered = variableManager.registerSymbol({
-        name: symbol.name,
-        scopeId: scopeObjects.get(symbol.scope).id,
-        declaration,
-        initialization,
-        metadata: {
-          kind: symbol.kind,
-          initialized: symbol.initialized,
-          mutable: symbol.mutable,
-          initialValue: symbol.initialValue,
-          bindingPath: symbol.bindingPath ?? []
-        }
-      });
-      variableSymbols.set(symbol, registered);
-    }
-
+    // Register resolved and unresolved occurrences after JavaScript's
+    // analyzer-specific resolution policy has selected their declarations.
     for (const [symbol, registered] of variableSymbols) {
       for (const access of symbol.accesses) {
         const node = access.node;
