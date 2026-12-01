@@ -366,15 +366,22 @@ export class CanvasRenderer extends Renderer {
       }
 
       const segments = this.#lineSegments[lineIndex] ?? [];
+      let textX = layout.paddingLeft - this.#scrollLeft;
+      let textOffset = lineStart;
       for (const segment of segments) {
         const from = Math.max(lineStart, segment.from);
         const to = Math.min(lineEnd, segment.to);
         if (to <= from) continue;
-        const text = source.slice(from, to);
-        this.#drawStyledSegment(
-          context, text, this.#resolveColor(segment.type, layout),
-          from, lineIndex, baseline, layout
+        if (from > textOffset) {
+          textX = this.#advanceTextX(
+            context, source.slice(textOffset, from), textX, layout
+          );
+        }
+        textX = this.#drawStyledSegment(
+          context, source.slice(from, to), this.#resolveColor(segment.type, layout),
+          textX, from, baseline, layout
         );
+        textOffset = to;
       }
     }
   }
@@ -411,8 +418,26 @@ export class CanvasRenderer extends Renderer {
     }
   }
 
-  #drawStyledSegment(context, text, baseColor, sourceOffset, lineIndex, baseline, layout) {
-    if (!text) return;
+  #advanceTextX(context, text, x, layout) {
+    let start = 0;
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      if (index > start) {
+        x += this.#measure(context, text.slice(start, index), layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      start = index + 1;
+    }
+    if (start < text.length) {
+      x += this.#measure(context, text.slice(start), layout.font);
+    }
+    return x;
+  }
+
+  #drawStyledSegment(context, text, baseColor, initialX, sourceOffset, baseline, layout) {
+    if (!text) return initialX;
     const endOffset = sourceOffset + text.length;
     const ranges = [];
 
@@ -425,8 +450,7 @@ export class CanvasRenderer extends Renderer {
     }
 
     if (!ranges.length) {
-      this.#drawText(context, text, baseColor, lineIndex, sourceOffset, baseline, layout);
-      return;
+      return this.#drawText(context, text, baseColor, initialX, baseline, layout);
     }
 
     const boundaries = [...new Set([
@@ -434,6 +458,7 @@ export class CanvasRenderer extends Renderer {
       ...ranges.flatMap(range => [range.from, range.to])
     ])].sort((a, b) => a - b);
 
+    let x = initialX;
     for (let index = 0; index < boundaries.length - 1; index++) {
       const from = boundaries[index];
       const to = boundaries[index + 1];
@@ -446,17 +471,18 @@ export class CanvasRenderer extends Renderer {
           break;
         }
       }
-      this.#drawText(
+      x = this.#drawText(
         context, text.slice(from - sourceOffset, to - sourceOffset),
-        color, lineIndex, from, baseline, layout
+        color, x, baseline, layout
       );
     }
+    return x;
   }
 
-  #drawText(context, text, color, lineIndex, sourceOffset, baseline, layout) {
-    if (!text) return;
+  #drawText(context, text, color, initialX, baseline, layout) {
+    if (!text) return initialX;
     context.fillStyle = color;
-    let x = this.#xAt(context, lineIndex, sourceOffset, layout);
+    let x = initialX;
     let start = 0;
 
     for (let index = 0; index < text.length; index++) {
@@ -473,7 +499,11 @@ export class CanvasRenderer extends Renderer {
     }
 
     const tail = text.slice(start);
-    if (tail) context.fillText(tail, x, baseline);
+    if (tail) {
+      context.fillText(tail, x, baseline);
+      x += this.#measure(context, tail, layout.font);
+    }
+    return x;
   }
 
   #drawDiagnostics(layout) {
