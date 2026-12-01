@@ -262,10 +262,13 @@ export class VariableManager {
 
   #cloneMetadata(metadata) {
     if (metadata == null) return null;
-    return this.#cloneMetadataValue(metadata, new WeakMap());
+    if (typeof metadata !== 'object' || Array.isArray(metadata)) {
+      throw new TypeError('Metadata must be a plain object or null');
+    }
+    return this.#cloneMetadataValue(metadata, new WeakSet());
   }
 
-  #cloneMetadataValue(value, seen) {
+  #cloneMetadataValue(value, active) {
     if (value === null || ['string', 'number', 'boolean', 'undefined'].includes(typeof value)) {
       if (typeof value === 'number' && !Number.isFinite(value)) {
         throw new TypeError('Metadata numbers must be finite');
@@ -275,7 +278,7 @@ export class VariableManager {
     if (typeof value !== 'object') {
       throw new TypeError('Metadata must contain only plain data values');
     }
-    if (seen.has(value)) return seen.get(value);
+    if (active.has(value)) throw new TypeError('Metadata must not contain circular references');
 
     const isArray = Array.isArray(value);
     const prototype = Object.getPrototypeOf(value);
@@ -284,19 +287,20 @@ export class VariableManager {
     }
 
     const clone = isArray ? [] : Object.create(prototype);
-    seen.set(value, clone);
+    active.add(value);
     for (const key of Reflect.ownKeys(value)) {
       if (typeof key !== 'string') throw new TypeError('Metadata symbol keys are not supported');
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) throw new TypeError('Metadata accessors are not supported');
       Object.defineProperty(clone, key, {
-        value: this.#cloneMetadataValue(descriptor.value, seen),
+        value: this.#cloneMetadataValue(descriptor.value, active),
         enumerable: true,
         configurable: false,
         writable: false
       });
     }
+    active.delete(value);
     return Object.freeze(clone);
   }
 
