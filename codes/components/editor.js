@@ -259,10 +259,16 @@ class Editor extends HTMLElement {
     if (indent !== undefined && (!indent || typeof indent !== 'object' || Array.isArray(indent))) {
       throw new TypeError('editorSettings.indent must be an object');
     }
+    const theme = value.theme === undefined ? this.#editorSettings.theme : String(value.theme);
+    if (theme !== undefined && !['light', 'dark', 'dracula', 'nord'].includes(theme)) {
+      throw new TypeError('editorSettings.theme must be "light", "dark", "dracula", or "nord"');
+    }
     this.#editorSettings = Object.freeze({
       ...value,
-      ...(indent ? { indent: Object.freeze({ ...indent }) } : {})
+      ...(indent ? { indent: Object.freeze({ ...indent }) } : {}),
+      ...(theme ? { theme } : {})
     });
+    if (theme) this.#view.setTheme(theme);
     this.#render();
   }
 
