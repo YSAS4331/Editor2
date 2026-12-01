@@ -70,7 +70,7 @@ export class ScopeAnalyzer {
     const symbolIds = new WeakMap();
     const scopeNodes = new Map();
     const accessesBySymbolId = new Map();
-    const getScopeNode = scope => getScopeNode(scope) ?? scopeNodes.get(scope.id) ?? null;
+    const getScopeNode = scope => scope.node ?? scopeNodes.get(scope.id) ?? null;
     const getScopeSymbols = scope => variableManager.getSymbolsInScope(scope.id).map(record => symbolsByVariableId.get(record.id)).filter(Boolean);
     const getSymbolRecord = symbol => variableManager.getSymbol(symbolIds.get(symbol));
     let createScope = (type = 'block', parent = null, node = null) => {
@@ -820,101 +820,10 @@ export class ScopeAnalyzer {
     }));
 
     return Object.freeze({
-        id: scope.id,
-        type: scope.type,
-        parentId: scope.parent?.id ?? null,
-        start: getScopeNode(scope)?.start ?? 0,
-        end: getScopeNode(scope)?.end ?? getScopeNode(scope)?.start ?? 0,
-        declarations: Object.freeze(declared.map(symbol => symbol.name)),
-        declarationRanges: Object.freeze(declared.map(symbol => Object.freeze({
-          name: symbol.name,
-          start: symbol.declaration?.start ?? getScopeNode(scope)?.start ?? 0,
-          end: symbol.declaration?.end ?? symbol.declaration?.start ?? getScopeNode(scope)?.start ?? 0
-        }))),
-        references: Object.freeze((referencesByScope.get(scope) ?? [])
-          .map(item => Object.freeze({
-            name: item.node.name,
-            start: item.node.start,
-            end: item.node.end,
-            write: item.write,
-            resolvedScopeId: resolvedReferenceScopes.get(item)
-          }))),
-        unresolved: Object.freeze([...(unresolvedReferences.get(scope) ?? [])]),
-        dependsOn: Object.freeze([...(scopeDependsOn.get(scope) ?? [])].map(item => item.id)),
-        dependedBy: Object.freeze(dependedBy)
-      });
-    }));
-    const symbols = variableManager.getSymbols().map(record => symbolsByVariableId.get(record.id)).filter(Boolean).map(symbol => Object.freeze({
-      name: symbol.name,
-      kind: symbol.kind,
-      scope: symbol.scope.type,
-      scopeId: symbol.scope.id,
-      declaration: symbol.declaration,
-      references: Object.freeze([...symbol.references]),
-      writes: Object.freeze([...symbol.writes]),
-      writeDetails: Object.freeze([...symbol.writeDetails]),
-      accesses: Object.freeze(symbol.accesses.map(access => Object.freeze({ ...access }))),
-      mutable: symbol.mutable,
-      initialValue: symbol.initialValue,
-      initializer: symbol.initializer,
-      bindingPath: Object.freeze([...(symbol.bindingPath ?? [])])
-    }));
-
-    // Register resolved and unresolved occurrences after JavaScript's
-    // analyzer-specific resolution policy has selected their declarations.
-    for (const registered of variableManager.getSymbols()) {
-      const symbol = symbolsByVariableId.get(registered.id);
-      if (!symbol) continue;
-      for (const access of symbol.accesses) {
-        const node = access.node;
-        if (!Number.isSafeInteger(node?.start) || !Number.isSafeInteger(node?.end) ||
-            node.end <= node.start) continue;
-        variableManager.addReference(registered.id, {
-          start: node.start,
-          end: node.end,
-          access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
-          scopeId: (accessScopes.get(access) ?? symbol.scope).engineScope.id,
-          metadata: {
-            operator: access.operator,
-            type: access.type,
-            prefix: access.prefix
-          }
-        });
-      }
-    }
-
-    const unresolvedByNode = new Map();
-    for (const item of unresolvedReferenceItems) {
-      let access = unresolvedByNode.get(item.node);
-      if (!access) {
-        access = { ...item, read: false, write: false };
-        unresolvedByNode.set(item.node, access);
-      }
-      if (item.write) {
-        access.write = true;
-        access.writeDetail = item.writeDetail ?? access.writeDetail;
-      } else {
-        access.read = true;
-      }
-    }
-    for (const item of unresolvedByNode.values()) {
-      if (!Number.isSafeInteger(item.node?.start) || !Number.isSafeInteger(item.node?.end) ||
-          item.node.end <= item.node.start) continue;
-      variableManager.addUnresolvedReference({
-        name: item.node.name,
-        start: item.node.start,
-        end: item.node.end,
-        access: item.read && item.write ? 'readwrite' : item.write ? 'write' : 'read',
-        scopeId: item.scope?.engineScope.id ?? null,
-        metadata: item.writeDetail
-      });
-    }
-
-    return Object.freeze({
       symbols: Object.freeze(symbols),
       scopeEngine,
       variableManager,
-      scopes: Object.freeze(table.toJSON()),
+      scopes,
       scopeIndex,
       diagnostics: Object.freeze(diagnostics),
 
