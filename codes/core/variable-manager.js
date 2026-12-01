@@ -251,10 +251,10 @@ export class VariableManager {
       throw new TypeError(`${label} range must be an object`);
     }
     const { start, end } = range;
-    if (!Number.isInteger(start) || start < 0) {
+    if (!Number.isSafeInteger(start) || start < 0) {
       throw new RangeError(`${label} start must be a non-negative integer offset`);
     }
-    if (!Number.isInteger(end) || end <= start) {
+    if (!Number.isSafeInteger(end) || end <= start) {
       throw new RangeError(`${label} end must be an integer greater than start`);
     }
     return Object.freeze({ start, end });
