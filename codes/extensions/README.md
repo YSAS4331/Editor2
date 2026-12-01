@@ -134,9 +134,30 @@ Extensions are independent by default. Use `context.has` and `context.get` only 
 `context.editor` is a read-only facade for common editor operations:
 
 - Properties: `value`, `language`, `selectionStart`, `selectionEnd`, `lineCount`.
-- Methods: `getText(range?)`, `getLine(line)`, `getPositionAt(offset)`, `getOffsetAt(position)`, `focus(...args)`, `select()`, `setSelectionRange(start, end)`, `insertText(text)`, and `refresh()`.
+- Methods: `getText(range?)`, `getLine(line)`, `getPositionAt(offset)`, `getOffsetAt(position)`, `parse()`, `analyze()`, `getTokens()`, `focus(...args)`, `select()`, `setSelectionRange(start, end)`, `insertText(text)`, and `refresh()`.
 
 The `value` property can be read and assigned. Prefer the provided editor methods over reaching into editor internals.
+
+### Parsing and tokens
+
+The editor facade exposes the same language-analysis pipeline as the editor element:
+
+```js
+const parsed = await context.editor.parse();
+console.log(parsed?.ast, parsed?.diagnostics);
+
+const analysis = await context.editor.analyze();
+console.log(analysis?.ast, analysis?.symbols, analysis?.scopes);
+
+const tokens = await context.editor.getTokens();
+console.log(tokens);
+```
+
+- `parse()` returns the parser result, `{ ast, diagnostics }`, or `null` when the active language has no parser.
+- `analyze()` returns the parser result with semantic analysis data, including `symbols`, `scopes`, and `analysis`, or `null` when no AST is available.
+- `getTokens()` returns a frozen array of tokens for the current source, or `null` if the language changes while its services are loading. It does not require a Parser.
+
+These methods are asynchronous and use Editor2's existing language loading and caches. Call them when needed rather than on every animation frame or keystroke unless the extension specifically needs live analysis.
 
 ### Document
 
