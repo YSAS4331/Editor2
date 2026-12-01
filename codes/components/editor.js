@@ -86,6 +86,7 @@ class Editor extends HTMLElement {
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
+  #editorSettings = Object.freeze({});
   #performanceStats = Object.freeze({});
   #renderedHighlight = null;
   constructor() {
@@ -245,6 +246,26 @@ class Editor extends HTMLElement {
   get core() { return this.#core; }
   get Extensions() { return this.#extensions; }
   get EnabledExtensions() { return this.#extensions.EnabledExtensions; }
+  /**
+   * Runtime overrides for language-provided editor settings.
+   * Assign a partial object, e.g. editor.editorSettings = { indent: { tabSize: 4 } }.
+   */
+  get editorSettings() { return this.#editorSettings; }
+  set editorSettings(value) {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new TypeError('editorSettings must be an object');
+    }
+    const indent = value.indent;
+    if (indent !== undefined && (!indent || typeof indent !== 'object' || Array.isArray(indent))) {
+      throw new TypeError('editorSettings.indent must be an object');
+    }
+    this.#editorSettings = Object.freeze({
+      ...value,
+      ...(indent ? { indent: Object.freeze({ ...indent }) } : {})
+    });
+    this.#render();
+  }
+
   get renderer() { return this.#view.rendererId; }
   set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
@@ -995,17 +1016,33 @@ class Editor extends HTMLElement {
       rules: [...(parent.rules ?? []), ...(child.rules ?? [])]
     });
 
+    const editor = {
+      ...base.editor,
+      ...embedded.editor,
+      indent: mergeRules(base.editor?.indent, embedded.editor?.indent),
+      pairs: mergeRules(base.editor?.pairs, embedded.editor?.pairs),
+      comments: { ...base.editor?.comments, ...embedded.editor?.comments },
+      completion: { ...base.editor?.completion, ...embedded.editor?.completion },
+      formatting: { ...base.editor?.formatting, ...embedded.editor?.formatting }
+    };
+    const overrides = this.#editorSettings;
+    if (overrides.indent) {
+      editor.indent = {
+        ...editor.indent,
+        ...overrides.indent,
+        rules: overrides.indent.rules ?? editor.indent?.rules
+      };
+    }
+    for (const [key, value] of Object.entries(overrides)) {
+      if (key === 'indent') continue;
+      const current = editor[key];
+      editor[key] = current && value && typeof current === 'object' && typeof value === 'object'
+        ? { ...current, ...value }
+        : value;
+    }
     return {
       ...base,
-      editor: {
-        ...base.editor,
-        ...embedded.editor,
-        indent: mergeRules(base.editor?.indent, embedded.editor?.indent),
-        pairs: mergeRules(base.editor?.pairs, embedded.editor?.pairs),
-        comments: { ...base.editor?.comments, ...embedded.editor?.comments },
-        completion: { ...base.editor?.completion, ...embedded.editor?.completion },
-        formatting: { ...base.editor?.formatting, ...embedded.editor?.formatting }
-      },
+      editor,
       completion: embedded.completion ?? base.completion,
       lexer: embedded.lexer ?? base.lexer
     };
