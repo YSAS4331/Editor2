@@ -68,14 +68,24 @@ export class HTMLParser extends Parser {
           if (EmbeddedLexer?.tokenize && EmbeddedParser?.parse) {
             try {
               const embeddedSource = source.slice(bodyStart, bodyEnd);
+              const scriptType = node.normalizedName === 'script'
+                ? String(node.attributes?.find(attribute =>
+                    attribute.name?.toLowerCase() === 'type'
+                  )?.value ?? '').split(';', 1)[0].trim().toLowerCase()
+                : '';
+              const sourceType = languageId === 'javascript' && scriptType === 'module'
+                ? 'module'
+                : 'script';
               const embeddedTokens = EmbeddedLexer.tokenize(embeddedSource, {
                 ...context,
                 language: languageId,
+                sourceType,
                 embedded: true
               });
               const embeddedContext = {
                 ...context,
                 language: languageId,
+                sourceType,
                 embedded: true,
                 parentLanguage: context.language,
                 getEmbeddedLanguageAt: (text, position) =>
