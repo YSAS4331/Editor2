@@ -24,14 +24,12 @@ import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 import { Extensions } from '../extensions/index.js';
-import { themeRegistry } from '../themes/registry.js';
 
 class Editor extends HTMLElement {
   static formAssociated = true;
   static languages = languageRegistry.languages;
   static lexers = lexerRegistry.languages;
   static parsers = parserRegistry.languages;
-  static Themes = themeRegistry;
   static lexerLoadPromise = null;
   static parserLoadPromise = null;
 
@@ -111,7 +109,6 @@ class Editor extends HTMLElement {
       core: this.#core,
       onRender: () => this.#render()
     });
-    this.#view.setTheme(themeRegistry.get('light'), 'light');
     this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
     this.#completionPopup.setAttribute('role', 'listbox');
@@ -248,7 +245,6 @@ class Editor extends HTMLElement {
 
   get core() { return this.#core; }
   get Extensions() { return this.#extensions; }
-  get Themes() { return themeRegistry; }
   get EnabledExtensions() { return this.#extensions.EnabledExtensions; }
   /**
    * Runtime overrides for language-provided editor settings.
@@ -263,16 +259,11 @@ class Editor extends HTMLElement {
     if (indent !== undefined && (!indent || typeof indent !== 'object' || Array.isArray(indent))) {
       throw new TypeError('editorSettings.indent must be an object');
     }
-    const theme = value.theme === undefined ? this.#editorSettings.theme : String(value.theme);
-    if (theme !== undefined && !themeRegistry.get(theme)) {
-      throw new TypeError(`Unknown editor theme: ${theme}`);
-    }
+
     this.#editorSettings = Object.freeze({
       ...value,
-      ...(indent ? { indent: Object.freeze({ ...indent }) } : {}),
-      ...(theme ? { theme } : {})
+      ...(indent ? { indent: Object.freeze({ ...indent }) } : {})
     });
-    if (theme) this.#view.setTheme(themeRegistry.get(theme), theme);
     this.#render();
   }
 
