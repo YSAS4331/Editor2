@@ -33,7 +33,7 @@ const editor = document.querySelector('com-editor');
 editor.sourceType = 'module'; // 'script' | 'module'
 ```
 
-`module` では ES module の strict mode、`import` / `export` 宣言、top-level `await` などの解析ルールを適用します。既定値は `script` です。変更時は Lexer / Parser のキャッシュを破棄して再解析します。
+`module` では ES module の strict mode、`import` / `export` 宣言、top-level `await` などの解析ルールを適用します。既定値は `script` です。変更時は Lexer / Parser のキャッシュを破棄して再解析します。HTML 内の `<script type="module">` は自動的に `module` として解析し、通常の `<script>` は `script` として解析します。
 
 主な属性:
 
