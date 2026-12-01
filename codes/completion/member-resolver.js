@@ -30,7 +30,19 @@ export class MemberResolver {
         if (!best || node.end > best.end ||
             (node.end === best.end && node.start < best.start)) best = node;
       }
-      for (const child of childNodes(node)) visit(child);
+      // Non-computed member/property keys are names, not receiver
+      // expressions. Including them makes "obj.nested." resolve to the
+      // Identifier "obj" when the key "nested" ends at the dot offset.
+      let children = childNodes(node);
+      if (node.type === 'MemberExpression' && !node.computed) {
+        children = children.filter(child => child !== node.property);
+      } else if (
+        ['Property', 'ObjectProperty', 'MethodDefinition', 'PropertyDefinition'].includes(node.type) &&
+        !node.computed
+      ) {
+        children = children.filter(child => child !== node.key);
+      }
+      for (const child of children) visit(child);
     };
     visit(ast);
     return best;
