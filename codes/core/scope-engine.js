@@ -147,9 +147,9 @@ export class ScopeEngine {
   }
 
   /**
-   * Finds the narrowest scope containing an offset. Ties are resolved by
-   * At a shared boundary, a scope starting at the offset wins over one ending
-   * there. Other ties use greater depth, then creation order (earliest wins).
+   * Finds the narrowest scope containing an offset. If scopes meet at this
+   * offset, end-only candidates are excluded when any scope starts here.
+   * Remaining ties use greater depth, then creation order (earliest wins).
    *
    * @param {number} position UTF-16 code-unit offset.
    * @param {{includeEnd?:boolean}} [options]
@@ -161,11 +161,8 @@ export class ScopeEngine {
       throw new TypeError('includeEnd must be a boolean');
     }
 
-    let match = null;
-    let matchWidth = Infinity;
-    let matchDepth = -1;
-    let matchStartsHere = false;
-    let matchEndsHere = false;
+    const candidates = [];
+    let hasStartingScope = false;
 
     for (const scope of this.#scopes.values()) {
       if (scope.start == null) continue;
@@ -173,20 +170,31 @@ export class ScopeEngine {
         (includeEnd ? position <= scope.end : position < scope.end);
       if (!containsPosition) continue;
 
-      const width = scope.end - scope.start;
-      const depth = this.#depths.get(scope.id) ?? 0;
       const startsHere = position === scope.start;
-      const endsHere = position === scope.end;
-      const sharedBoundaryWins = startsHere && matchEndsHere && !matchStartsHere;
-      const losesSharedBoundary = endsHere && matchStartsHere && !startsHere;
+      if (startsHere) hasStartingScope = true;
+      candidates.push({
+        scope,
+        width: scope.end - scope.start,
+        depth: this.#depths.get(scope.id) ?? 0,
+        startsHere,
+        endsHere: position === scope.end
+      });
+    }
 
-      if (sharedBoundaryWins || (!losesSharedBoundary &&
-          (width < matchWidth || (width === matchWidth && depth > matchDepth)))) {
-        match = scope;
-        matchWidth = width;
-        matchDepth = depth;
-        matchStartsHere = startsHere;
-        matchEndsHere = endsHere;
+    let match = null;
+    let matchWidth = Infinity;
+    let matchDepth = -1;
+
+    for (const candidate of candidates) {
+      // A scope beginning at this shared boundary takes precedence over a
+      // scope that only ends here. Interior candidates still compete by width.
+      if (hasStartingScope && candidate.endsHere && !candidate.startsHere) continue;
+
+      if (candidate.width < matchWidth ||
+          (candidate.width === matchWidth && candidate.depth > matchDepth)) {
+        match = candidate.scope;
+        matchWidth = candidate.width;
+        matchDepth = candidate.depth;
       }
     }
     return match;
