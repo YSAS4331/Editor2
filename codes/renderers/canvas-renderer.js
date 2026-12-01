@@ -1,8 +1,8 @@
 import { Renderer } from './renderer.js';
 
 /**
- * CanvasRenderer — draws tokenized source to a canvas overlay.
- * A separate input adapter owns browser text input and IME state.
+ * CanvasRenderer — renders only the viewport plus a small vertical overscan.
+ * The textarea/input adapter remains responsible for text input and IME.
  */
 export class CanvasRenderer extends Renderer {
   static id = 'canvas';
@@ -10,10 +10,25 @@ export class CanvasRenderer extends Renderer {
   #element = null;
   #diagnosticElement = null;
   #cursorElement = null;
-  #model = { source: '', tokens: null, styles: {}, diagnostics: [], decorations: [], plain: false };
+  #model = {
+    source: '',
+    tokens: null,
+    styles: {},
+    diagnostics: [],
+    decorations: [],
+    plain: false
+  };
   #scrollTop = 0;
   #scrollLeft = 0;
   #selection = { start: 0, end: 0, cursor: 0, focused: false };
+
+  #lineStarts = [0];
+  #lineEnds = [0];
+  #lineSegments = [[]];
+  #indexedSource = null;
+  #indexedTokens = null;
+  #measureCache = new Map();
+  #measureCacheLimit = 2048;
 
   get element() { return this.#element; }
 
@@ -60,27 +75,32 @@ export class CanvasRenderer extends Renderer {
   render(model = {}) {
     this.mount();
     const previousSource = this.#model.source;
-    const previousDiagnostics = this.#model.diagnostics;
+    const previousTokens = this.#model.tokens;
     const previousCursor = this.#selection.cursor;
+
     this.#model = {
       source: String(model.source ?? ''),
       tokens: Array.isArray(model.tokens) ? model.tokens : null,
       styles: model.styles ?? {},
       diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
       decorations: Array.isArray(model.decorations) ? model.decorations : [],
-      diagnosticDiff: model.diagnosticDiff ?? null,
       plain: Boolean(model.plain),
       selection: model.selection ?? this.#selection
     };
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
-    this.#draw();
-    if (previousSource !== this.#model.source) {
-      this.#updateDiagnostics(this.#model.diagnosticDiff, previousSource);
-    } else if (previousDiagnostics !== this.#model.diagnostics) {
-      this.#updateDiagnostics(this.#model.diagnosticDiff);
+
+    if (previousSource !== this.#model.source ||
+        previousTokens !== this.#model.tokens ||
+        this.#indexedSource !== this.#model.source) {
+      this.#rebuildLineIndex();
     }
-    this.#drawCursor();
+
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
+
     if (previousSource !== this.#model.source ||
         previousCursor !== this.#selection.cursor) {
       this.#resetCursorBlink();
@@ -92,10 +112,9 @@ export class CanvasRenderer extends Renderer {
     const previous = this.#selection;
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
-    // The selection highlight is painted on the canvas, so it must be
-    // redrawn whenever the native textarea selection changes.
-    this.#draw();
-    this.#drawCursor();
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawCursor(layout);
     if (previous.cursor !== this.#selection.cursor ||
         previous.focused !== this.#selection.focused ||
         (previous.start !== this.#selection.start && this.#selection.start === this.#selection.end)) {
@@ -115,29 +134,37 @@ export class CanvasRenderer extends Renderer {
   }
 
   setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
-    this.#scrollTop = Number(scrollTop) || 0;
-    this.#scrollLeft = Number(scrollLeft) || 0;
-    this.#draw();
-    this.#drawDiagnostics();
-    this.#drawCursor();
+    this.#scrollTop = Math.max(0, Number(scrollTop) || 0);
+    this.#scrollLeft = Math.max(0, Number(scrollLeft) || 0);
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
     return this;
   }
 
   resize() {
     if (!this.#element) return this;
+    this.#resizeCanvas(this.#element);
+    this.#resizeCanvas(this.#diagnosticElement);
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
+    return this;
+  }
+
+  #resizeCanvas(canvas) {
+    if (!canvas) return;
+    const ratio = globalThis.devicePixelRatio || 1;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    const ratio = globalThis.devicePixelRatio || 1;
     const pixelWidth = Math.round(width * ratio);
     const pixelHeight = Math.round(height * ratio);
-    if (this.#element.width !== pixelWidth || this.#element.height !== pixelHeight) {
-      this.#element.width = pixelWidth;
-      this.#element.height = pixelHeight;
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
     }
-    this.#draw();
-    this.#drawDiagnostics();
-    this.#drawCursor();
-    return this;
   }
 
   clear() {
@@ -145,6 +172,7 @@ export class CanvasRenderer extends Renderer {
       const context = element?.getContext('2d');
       context?.clearRect(0, 0, element.width, element.height);
     }
+    this.#cursorElement?.style.setProperty('display', 'none');
     return this;
   }
 
@@ -156,319 +184,364 @@ export class CanvasRenderer extends Renderer {
     this.#element = null;
     this.#diagnosticElement = null;
     this.#cursorElement = null;
+    this.#measureCache.clear();
     super.dispose();
   }
 
-  #draw() {
-    if (!this.#element) return;
-    const canvas = this.#element;
-    const context = canvas.getContext('2d');
-    if (!context) return;
+  #rebuildLineIndex() {
+    const source = this.#model.source;
+    const starts = [0];
+    for (let index = 0; index < source.length; index++) {
+      if (source.charCodeAt(index) === 10) starts.push(index + 1);
+    }
+    const ends = new Array(starts.length);
+    for (let index = 0; index < starts.length; index++) {
+      const next = starts[index + 1] ?? source.length;
+      ends[index] = next > starts[index] && source.charCodeAt(next - 1) === 10
+        ? next - 1
+        : next;
+    }
 
-    const hostStyle = getComputedStyle(this.host);
+    const segments = Array.from({ length: starts.length }, () => []);
+    const tokens = this.#model.tokens ?? [{ type: 'plain', value: source }];
+    let offset = 0;
+    for (const token of tokens) {
+      const value = String(token?.value ?? '');
+      const tokenStart = offset;
+      const tokenEnd = tokenStart + value.length;
+      offset = tokenEnd;
+      if (tokenEnd <= tokenStart) continue;
+
+      let lineIndex = this.#findLineIndex(tokenStart, starts);
+      while (lineIndex < starts.length && starts[lineIndex] < tokenEnd) {
+        const from = Math.max(tokenStart, starts[lineIndex]);
+        const to = Math.min(tokenEnd, ends[lineIndex]);
+        if (to > from) {
+          segments[lineIndex].push({
+            from,
+            to,
+            type: token.type || 'plain'
+          });
+        }
+        lineIndex++;
+      }
+    }
+
+    this.#lineStarts = starts;
+    this.#lineEnds = ends;
+    this.#lineSegments = segments;
+    this.#indexedSource = source;
+    this.#indexedTokens = this.#model.tokens;
+    this.#measureCache.clear();
+  }
+
+  #findLineIndex(offset, starts = this.#lineStarts) {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (starts[middle] <= offset) low = middle + 1;
+      else high = middle;
+    }
+    return Math.max(0, low - 1);
+  }
+
+  #createLayout() {
+    const style = getComputedStyle(this.host);
     const ratio = globalThis.devicePixelRatio || 1;
     const width = Math.max(1, this.host.clientWidth);
     const height = Math.max(1, this.host.clientHeight);
-    if (canvas.width !== Math.round(width * ratio) ||
-        canvas.height !== Math.round(height * ratio)) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-    }
+    const context = this.#element?.getContext('2d');
+    const font = style.font || '14px ui-monospace, monospace';
+    if (context) context.font = font;
 
+    const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
+    const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
+    const paddingLeft = Number.parseFloat(style.getPropertyValue('--editor-padding-left')) || 12;
+    const tabSize = Math.max(1, Number.parseInt(style.getPropertyValue('--editor-tab-size'), 10) || 2);
+    const metrics = context?.measureText('Mg');
+    const ascent = metrics?.actualBoundingBoxAscent || 10;
+    const descent = metrics?.actualBoundingBoxDescent || 3;
+    const glyphHeight = ascent + descent;
+    const baselineOffset = (lineHeight - glyphHeight) / 2 + ascent;
+    const tabWidth = Math.max(1, context?.measureText(' '.repeat(tabSize)).width || 8);
+    const firstVisible = Math.max(0,
+      Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
+    const lastVisible = Math.min(this.#lineStarts.length - 1,
+      Math.ceil((this.#scrollTop + height - paddingTop) / lineHeight) + 2);
+
+    return {
+      context, style, ratio, width, height, font, lineHeight,
+      paddingTop, paddingLeft, tabSize, tabWidth, baselineOffset,
+      defaultColor: style.color || '#383a42',
+      firstVisible,
+      lastVisible,
+      selection: this.#model.selection ?? this.#selection
+    };
+  }
+
+  #measure(context, text, font) {
+    if (!text) return 0;
+    const key = font + '\u0000' + text;
+    const cached = this.#measureCache.get(key);
+    if (cached !== undefined) return cached;
+    const width = context.measureText(text).width;
+    this.#measureCache.set(key, width);
+    if (this.#measureCache.size > this.#measureCacheLimit) {
+      const oldest = this.#measureCache.keys().next().value;
+      this.#measureCache.delete(oldest);
+    }
+    return width;
+  }
+
+  #xAt(context, lineIndex, offset, layout) {
+    const start = this.#lineStarts[lineIndex] ?? 0;
+    const end = this.#lineEnds[lineIndex] ?? start;
+    const target = Math.max(start, Math.min(end, offset));
+    const text = this.#model.source.slice(start, target);
+    let x = layout.paddingLeft - this.#scrollLeft;
+    let segmentStart = 0;
+
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      if (index > segmentStart) {
+        x += this.#measure(context, text.slice(segmentStart, index), layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      segmentStart = index + 1;
+    }
+    if (segmentStart < text.length) {
+      x += this.#measure(context, text.slice(segmentStart), layout.font);
+    }
+    return x;
+  }
+
+  #lineTop(lineIndex, layout) {
+    return layout.paddingTop + lineIndex * layout.lineHeight - this.#scrollTop;
+  }
+
+  #resolveColor(type, layout) {
+    let color = this.#model.styles[type] || layout.defaultColor;
+    const variable = String(color).match(/^var\((--[^,)]+)\)$/);
+    if (variable) {
+      color = layout.style.getPropertyValue(variable[1]).trim() || layout.defaultColor;
+    }
+    return color;
+  }
+
+  #draw(layout) {
+    const { context, ratio, width, height } = layout;
+    if (!context || !this.#element) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.font = hostStyle.font || '14px ui-monospace, monospace';
+    context.font = layout.font;
     context.textBaseline = 'alphabetic';
-    const lineHeight = Number.parseFloat(hostStyle.lineHeight) || 21.7;
-    const paddingTop = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-top')) || 9;
-    const paddingLeft = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-left')) || 12;
-    const tabSize = Math.max(1, Number.parseInt(hostStyle.getPropertyValue('--editor-tab-size'), 10) || 2);
-    const defaultColor = hostStyle.color || '#383a42';
-    const metrics = context.measureText('Mg');
-    const glyphHeight = (metrics.actualBoundingBoxAscent || 10) +
-      (metrics.actualBoundingBoxDescent || 3);
-    const baselineOffset = (lineHeight - glyphHeight) / 2 +
-      (metrics.actualBoundingBoxAscent || 10);
-    const tabWidth = context.measureText(' '.repeat(tabSize)).width;
 
-    const resolveColor = type => {
-      let color = this.#model.styles[type] || defaultColor;
-      const variable = String(color).match(/^var\((--[^,)]+)\)$/);
-      if (variable) color = hostStyle.getPropertyValue(variable[1]).trim() || defaultColor;
-      return color;
-    };
-
-    let x = paddingLeft - this.#scrollLeft;
-    let y = paddingTop + baselineOffset - this.#scrollTop;
     const source = this.#model.source;
-    const selection = this.#model.selection ?? this.#selection;
-    const lineStarts = [0];
-    for (let index = 0; index < source.length; index++) {
-      if (source.charCodeAt(index) === 10) lineStarts.push(index + 1);
-    }
-    const measureX = (line, offset) => {
-      const text = line.slice(0, Math.max(0, offset));
-      let position = paddingLeft - this.#scrollLeft;
-      let segmentStart = 0;
-      for (let index = 0; index < text.length; index++) {
-        if (text[index] !== '\t') continue;
-        if (index > segmentStart) position += context.measureText(text.slice(segmentStart, index)).width;
-        const relative = position - paddingLeft + this.#scrollLeft;
-        position = paddingLeft - this.#scrollLeft +
-          (Math.floor(relative / tabWidth) + 1) * tabWidth;
-        segmentStart = index + 1;
-      }
-      if (segmentStart < text.length) position += context.measureText(text.slice(segmentStart)).width;
-      return position;
-    };
+    const selection = layout.selection;
+    const selectionStart = Math.min(selection.start, selection.end);
+    const selectionEnd = Math.max(selection.start, selection.end);
 
-    // Paint extension-owned decorations using UTF-16 source offsets.
+    for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+      const lineStart = this.#lineStarts[lineIndex];
+      const lineEnd = this.#lineEnds[lineIndex];
+      const line = source.slice(lineStart, lineEnd);
+      const top = this.#lineTop(lineIndex, layout);
+      const baseline = top + layout.baselineOffset;
+
+      this.#drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout);
+
+      if (selectionStart !== selectionEnd) {
+        const from = Math.max(selectionStart, lineStart);
+        const to = Math.min(selectionEnd, lineEnd);
+        if (to > from) {
+          const x1 = this.#xAt(context, lineIndex, from, layout);
+          const x2 = this.#xAt(context, lineIndex, to, layout);
+          context.fillStyle = layout.style.getPropertyValue('--one-selection').trim() ||
+            'rgba(75,145,220,.28)';
+          context.fillRect(x1, top, Math.max(1, x2 - x1), layout.lineHeight);
+        }
+      }
+
+      const segments = this.#lineSegments[lineIndex] ?? [];
+      for (const segment of segments) {
+        const from = Math.max(lineStart, segment.from);
+        const to = Math.min(lineEnd, segment.to);
+        if (to <= from) continue;
+        const text = source.slice(from, to);
+        this.#drawStyledSegment(
+          context, text, this.#resolveColor(segment.type, layout),
+          from, lineIndex, baseline, layout
+        );
+      }
+    }
+  }
+
+  #drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout) {
+    const source = this.#model.source;
     for (const decoration of this.#model.decorations) {
-      const from = Math.max(0, Math.min(source.length, Number(decoration.from) || 0));
-      const to = Math.max(from, Math.min(source.length, Number(decoration.to) || from));
+      const from = Math.max(lineStart, Math.max(0, Number(decoration.from) || 0));
+      const to = Math.min(lineEnd, Math.max(from, Number(decoration.to) || from));
       const options = decoration.options ?? {};
-      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
-        const lineStart = lineStarts[lineIndex];
-        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
-        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
-        const start = Math.max(from, lineStart), end = Math.min(to, lineEnd);
-        if (end <= start && !(from === to && from >= lineStart && from <= lineEnd)) continue;
-        const line = source.slice(lineStart, lineEnd);
-        const x1 = measureX(line, start - lineStart);
-        const x2 = measureX(line, Math.max(start, end) - lineStart);
-        const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
-        const rectWidth = Math.max(2, x2 - x1);
-        if (options.background) { context.fillStyle = options.background; context.fillRect(x1, top, rectWidth, lineHeight); }
-        if (options.borderColor) { context.strokeStyle = options.borderColor; context.strokeRect(x1, top + 1, rectWidth, Math.max(1, lineHeight - 2)); }
-        if (options.underlineColor) {
-          context.strokeStyle = options.underlineColor; context.lineWidth = Number(options.underlineWidth) || 1;
-          context.beginPath(); context.moveTo(x1, top + lineHeight - 1);
-          context.lineTo(x1 + rectWidth, top + lineHeight - 1); context.stroke();
-        }
+      const zeroWidth = Number(decoration.from) === Number(decoration.to) &&
+        from >= lineStart && from <= lineEnd;
+      if (to <= from && !zeroWidth) continue;
+
+      const x1 = this.#xAt(context, lineIndex, from, layout);
+      const x2 = this.#xAt(context, lineIndex, to, layout);
+      const rectWidth = Math.max(2, x2 - x1);
+      if (options.background) {
+        context.fillStyle = options.background;
+        context.fillRect(x1, top, rectWidth, layout.lineHeight);
+      }
+      if (options.borderColor) {
+        context.strokeStyle = options.borderColor;
+        context.strokeRect(x1, top + 1, rectWidth, Math.max(1, layout.lineHeight - 2));
+      }
+      if (options.underlineColor) {
+        context.strokeStyle = options.underlineColor;
+        context.lineWidth = Number(options.underlineWidth) || 1;
+        context.beginPath();
+        context.moveTo(x1, top + layout.lineHeight - 1);
+        context.lineTo(x1 + rectWidth, top + layout.lineHeight - 1);
+        context.stroke();
       }
     }
-
-    if (selection.start !== selection.end) {
-      context.fillStyle = hostStyle.getPropertyValue('--one-selection').trim() || 'rgba(75,145,220,.28)';
-      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
-        const lineStart = lineStarts[lineIndex];
-        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
-        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10
-          ? nextStart - 1 : nextStart;
-        const from = Math.max(selection.start, lineStart);
-        const to = Math.min(selection.end, lineEnd);
-        if (to <= from) continue;
-        const line = source.slice(lineStart, lineEnd);
-        const x1 = measureX(line, from - lineStart);
-        const x2 = measureX(line, to - lineStart);
-        const y = paddingTop + lineIndex * lineHeight - this.#scrollTop;
-        context.fillRect(x1, y, Math.max(1, x2 - x1), lineHeight);
-      }
-    }
-
-    const drawText = (text, color) => {
-      if (!text) return;
-      context.fillStyle = color;
-      let start = 0;
-      for (let index = 0; index < text.length; index++) {
-        if (text[index] !== '\t') continue;
-        const segment = text.slice(start, index);
-        if (segment) {
-          context.fillText(segment, x, y);
-          x += context.measureText(segment).width;
-        }
-        const nextStop = (Math.floor((x - paddingLeft + this.#scrollLeft) / tabWidth) + 1) * tabWidth;
-        x = paddingLeft - this.#scrollLeft + nextStop;
-        start = index + 1;
-      }
-      const tail = text.slice(start);
-      if (tail) {
-        context.fillText(tail, x, y);
-        x += context.measureText(tail).width;
-      }
-    };
-
-    // Foreground decorations override token colors only within their ranges.
-    // Offsets are UTF-16 indices, matching Decoration and the document model.
-    const drawStyledText = (text, baseColor, sourceOffset) => {
-      if (!text) return;
-      const endOffset = sourceOffset + text.length;
-      const ranges = this.#model.decorations
-        .map(decoration => ({
-          from: Math.max(sourceOffset, Number(decoration.from) || 0),
-          to: Math.min(endOffset, Number(decoration.to) || 0),
-          color: decoration.options?.color ?? decoration.options?.textColor
-        }))
-        .filter(range => range.color && range.to > range.from);
-      const boundaries = [...new Set([
-        sourceOffset, endOffset,
-        ...ranges.flatMap(range => [range.from, range.to])
-      ])].sort((a, b) => a - b);
-
-      for (let index = 0; index < boundaries.length - 1; index++) {
-        const from = boundaries[index], to = boundaries[index + 1];
-        if (to <= from) continue;
-        const decoration = ranges.find(range => range.from <= from && range.to >= to);
-        const color = decoration?.color ?? baseColor;
-        const parts = text.slice(from - sourceOffset, to - sourceOffset).split('\n');
-        for (let part = 0; part < parts.length; part++) {
-          drawText(parts[part], color);
-          if (part < parts.length - 1) {
-            x = paddingLeft - this.#scrollLeft;
-            y += lineHeight;
-          }
-        }
-      }
-    };
-
-    const tokens = this.#model.tokens || [{ type: 'plain', value: this.#model.source }];
-    let sourceOffset = 0;
-    for (const token of tokens) {
-      const value = String(token.value ?? '');
-      drawStyledText(value, resolveColor(token.type || 'plain'), sourceOffset);
-      sourceOffset += value.length;
-    }
-
   }
 
-  #diagnosticLines(diagnostic, source, lineStarts) {
-    const start = Number(diagnostic?.start), end = Number(diagnostic?.end);
-    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start > source.length) return [];
-    const last = Math.min(source.length, end);
-    const lines = [];
-    for (let i = 0; i < lineStarts.length; i++) {
-      const lineStart = lineStarts[i];
-      const nextStart = lineStarts[i + 1] ?? source.length;
-      const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
-      if ((Math.min(last, lineEnd) > Math.max(start, lineStart)) ||
-          (start === end && start >= lineStart && start <= lineEnd)) lines.push(i);
-    }
-    return lines;
-  }
+  #drawStyledSegment(context, text, baseColor, sourceOffset, lineIndex, baseline, layout) {
+    if (!text) return;
+    const endOffset = sourceOffset + text.length;
+    const ranges = [];
 
-  #updateDiagnostics(diff, previousSource = this.#model.source) {
-    const source = this.#model.source;
-    const previousLines = String(previousSource).split('\n');
-    const currentLines = source.split('\n');
-    if (previousLines.length !== currentLines.length) {
-      this.#drawDiagnostics();
+    for (const decoration of this.#model.decorations) {
+      const options = decoration.options ?? {};
+      const color = options.color ?? options.textColor;
+      const from = Math.max(sourceOffset, Number(decoration.from) || 0);
+      const to = Math.min(endOffset, Number(decoration.to) || 0);
+      if (color && to > from) ranges.push({ from, to, color });
+    }
+
+    if (!ranges.length) {
+      this.#drawText(context, text, baseColor, lineIndex, sourceOffset, baseline, layout);
       return;
     }
 
-    const changed = new Set();
-    for (let index = 0; index < currentLines.length; index++) {
-      if (previousLines[index] !== currentLines[index]) changed.add(index);
-    }
-    const currentStarts = this.#getLineStarts(source);
-    const previousStarts = this.#getLineStarts(String(previousSource));
-    for (const item of diff?.added ?? []) {
-      for (const line of this.#diagnosticLines(item, source, currentStarts)) changed.add(line);
-    }
-    for (const item of diff?.removed ?? []) {
-      for (const line of this.#diagnosticLines(item, String(previousSource), previousStarts)) changed.add(line);
-    }
-    for (const item of diff?.updated ?? []) {
-      for (const line of this.#diagnosticLines(item.before, String(previousSource), previousStarts)) changed.add(line);
-      for (const line of this.#diagnosticLines(item.after, source, currentStarts)) changed.add(line);
-    }
+    const boundaries = [...new Set([
+      sourceOffset, endOffset,
+      ...ranges.flatMap(range => [range.from, range.to])
+    ])].sort((a, b) => a - b);
 
-    if (!changed.size) {
-      if (!diff) this.#drawDiagnostics();
-      return;
+    for (let index = 0; index < boundaries.length - 1; index++) {
+      const from = boundaries[index];
+      const to = boundaries[index + 1];
+      if (to <= from) continue;
+      let color = baseColor;
+      for (let rangeIndex = ranges.length - 1; rangeIndex >= 0; rangeIndex--) {
+        const range = ranges[rangeIndex];
+        if (range.from <= from && range.to >= to) {
+          color = range.color;
+          break;
+        }
+      }
+      this.#drawText(
+        context, text.slice(from - sourceOffset, to - sourceOffset),
+        color, lineIndex, from, baseline, layout
+      );
     }
-    this.#drawDiagnostics(changed);
   }
 
-  #getLineStarts(source) {
-    const starts = [0];
-    for (let i = 0; i < source.length; i++) if (source.charCodeAt(i) === 10) starts.push(i + 1);
-    return starts;
+  #drawText(context, text, color, lineIndex, sourceOffset, baseline, layout) {
+    if (!text) return;
+    context.fillStyle = color;
+    let x = this.#xAt(context, lineIndex, sourceOffset, layout);
+    let start = 0;
+
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      const part = text.slice(start, index);
+      if (part) {
+        context.fillText(part, x, baseline);
+        x += this.#measure(context, part, layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      start = index + 1;
+    }
+
+    const tail = text.slice(start);
+    if (tail) context.fillText(tail, x, baseline);
   }
 
-  #drawDiagnostics(onlyLines = null) {
+  #drawDiagnostics(layout) {
     const canvas = this.#diagnosticElement;
-    if (!canvas) return;
-    const context = canvas.getContext('2d');
-    if (!context) return;
-    const ratio = globalThis.devicePixelRatio || 1;
-    const width = Math.max(1, this.host.clientWidth);
-    const height = Math.max(1, this.host.clientHeight);
-    if (canvas.width !== Math.round(width * ratio) || canvas.height !== Math.round(height * ratio)) {
-      canvas.width = Math.round(width * ratio);
-      canvas.height = Math.round(height * ratio);
-    }
-    context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    const hostStyle = getComputedStyle(this.host);
-    const lineHeight = Number.parseFloat(hostStyle.lineHeight) || 21.7;
-    const paddingTop = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-top')) || 9;
-    const paddingLeft = Number.parseFloat(hostStyle.getPropertyValue('--editor-padding-left')) || 12;
-    const tabSize = Math.max(1, Number.parseInt(hostStyle.getPropertyValue('--editor-tab-size'), 10) || 2);
-    context.font = hostStyle.font || '14px ui-monospace, monospace';
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+
+    this.#resizeCanvas(canvas);
+    context.setTransform(layout.ratio, 0, 0, layout.ratio, 0, 0);
+    context.clearRect(0, 0, layout.width, layout.height);
+    context.font = layout.font;
     context.textBaseline = 'alphabetic';
-    const tabWidth = context.measureText(' '.repeat(tabSize)).width;
+
     const source = this.#model.source;
-    const lineStarts = this.#getLineStarts(source);
-    const lines = onlyLines ?? new Set(lineStarts.map((_, index) => index));
-    if (onlyLines) {
-      // Incremental redraw: clear only the affected visible line bands.
-      for (const lineIndex of lines) {
-        const top = paddingTop + lineIndex * lineHeight - this.#scrollTop;
-        context.clearRect(0, top, width, lineHeight + 1);
-      }
-    } else {
-      // Full redraw: also remove stale underlines from lines that no longer exist.
-      context.clearRect(0, 0, width, height);
-    }
-    const measureX = (line, offset) => {
-      const text = line.slice(0, Math.max(0, offset));
-      let position = paddingLeft - this.#scrollLeft;
-      let segmentStart = 0;
-      for (let index = 0; index < text.length; index++) {
-        if (text[index] !== '\t') continue;
-        if (index > segmentStart) position += context.measureText(text.slice(segmentStart, index)).width;
-        const relative = position - paddingLeft + this.#scrollLeft;
-        position = paddingLeft - this.#scrollLeft + (Math.floor(relative / tabWidth) + 1) * tabWidth;
-        segmentStart = index + 1;
-      }
-      if (segmentStart < text.length) position += context.measureText(text.slice(segmentStart)).width;
-      return position;
-    };
+    const errorColor = layout.style.getPropertyValue('--one-error-fg').trim() || '#e45649';
+
     for (const diagnostic of this.#model.diagnostics) {
-      const start = Number(diagnostic?.start), end = Number(diagnostic?.end);
-      if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < start || start > source.length) continue;
+      const start = Number(diagnostic?.start);
+      const end = Number(diagnostic?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start < 0 || end < start || start > source.length) continue;
+
       const rangeEnd = Math.min(source.length, end);
-      for (let lineIndex = 0; lineIndex < lineStarts.length; lineIndex++) {
-        if (!lines.has(lineIndex)) continue;
-        const lineStart = lineStarts[lineIndex];
-        const nextStart = lineStarts[lineIndex + 1] ?? source.length;
-        const lineEnd = nextStart > lineStart && source.charCodeAt(nextStart - 1) === 10 ? nextStart - 1 : nextStart;
-        const from = Math.max(start, lineStart), to = Math.min(rangeEnd, lineEnd);
+      const firstLine = Math.max(layout.firstVisible, this.#findLineIndex(start));
+      const lastLine = Math.min(layout.lastVisible, this.#findLineIndex(rangeEnd));
+
+      for (let lineIndex = firstLine; lineIndex <= lastLine; lineIndex++) {
+        const lineStart = this.#lineStarts[lineIndex];
+        const lineEnd = this.#lineEnds[lineIndex];
+        const from = Math.max(start, lineStart);
+        const to = Math.min(rangeEnd, lineEnd);
         const zeroWidth = start === end && start >= lineStart && start <= lineEnd;
         if (to <= from && !zeroWidth) continue;
-        const line = source.slice(lineStart, lineEnd);
-        const x1 = measureX(line, from - lineStart);
-        let x2 = measureX(line, to - lineStart);
-        if (zeroWidth || x2 - x1 < 2) x2 = x1 + Math.max(7, context.measureText(' ').width * 1.5);
-        const underlineY = paddingTop + lineIndex * lineHeight + Math.min(lineHeight - 2, 15) - this.#scrollTop;
-        if (underlineY < -lineHeight || underlineY > height + lineHeight) continue;
+
+        const x1 = this.#xAt(context, lineIndex, from, layout);
+        let x2 = this.#xAt(context, lineIndex, to, layout);
+        if (zeroWidth || x2 - x1 < 2) {
+          x2 = x1 + Math.max(7, this.#measure(context, ' ', layout.font) * 1.5);
+        }
+
+        const underlineY = this.#lineTop(lineIndex, layout) +
+          Math.min(layout.lineHeight - 2, 15);
+        if (underlineY < -layout.lineHeight || underlineY > layout.height + layout.lineHeight) continue;
+
         const severity = String(diagnostic.severity ?? 'error').toLowerCase();
-        context.strokeStyle = severity === 'warning' ? '#d19a24' : severity === 'info' || severity === 'hint' ? '#3987c9' : (hostStyle.getPropertyValue('--one-error-fg').trim() || '#e45649');
+        context.strokeStyle = severity === 'warning'
+          ? '#d19a24'
+          : severity === 'info' || severity === 'hint'
+            ? '#3987c9'
+            : errorColor;
         context.lineWidth = 1.35;
         context.lineCap = 'round';
         context.beginPath();
         context.moveTo(x1, underlineY);
-        let px = x1, up = true;
+        let px = x1;
+        let up = true;
         while (px < x2) {
           const nextX = Math.min(x2, px + 1.75);
           context.lineTo(nextX, underlineY + (up ? -1.5 : 1.5));
-          px = nextX; up = !up;
+          px = nextX;
+          up = !up;
         }
         context.stroke();
       }
     }
   }
 
-  #drawCursor() {
+  #drawCursor(layout) {
     const element = this.#cursorElement;
     if (!element) return;
 
@@ -478,56 +551,30 @@ export class CanvasRenderer extends Renderer {
       return;
     }
 
-    const style = getComputedStyle(this.host);
+    const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
+    const lineIndex = this.#findLineIndex(cursor);
+    if (lineIndex < layout.firstVisible || lineIndex > layout.lastVisible) {
+      element.style.display = 'none';
+      return;
+    }
+
     const context = this.#element?.getContext('2d');
     if (!context) {
       element.style.display = 'none';
       return;
     }
-    context.font = style.font || '14px ui-monospace, monospace';
+    context.font = layout.font;
+    const x = this.#xAt(context, lineIndex, cursor, layout);
+    const y = this.#lineTop(lineIndex, layout);
 
-    const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
-    const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
-    const paddingLeft = Number.parseFloat(style.getPropertyValue('--editor-padding-left')) || 12;
-    const tabSize = Math.max(1, Number.parseInt(style.getPropertyValue('--editor-tab-size'), 10) || 2);
-    const tabWidth = context.measureText(' '.repeat(tabSize)).width;
-    const source = this.#model.source;
-    const lineStarts = [0];
-    for (let index = 0; index < source.length; index++) {
-      if (source.charCodeAt(index) === 10) lineStarts.push(index + 1);
+    if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
+      element.style.display = 'none';
+      return;
     }
 
-    const cursor = Math.max(0, Math.min(source.length, selection.cursor));
-    let lineIndex = 0;
-    for (let index = 1; index < lineStarts.length; index++) {
-      if (lineStarts[index] > cursor) break;
-      lineIndex = index;
-    }
-    const lineStart = lineStarts[lineIndex] ?? 0;
-    const lineEnd = lineStarts[lineIndex + 1] ?? source.length;
-    const line = source.slice(lineStart, lineEnd).replace(/\n$/, '');
-    const text = line.slice(0, Math.max(0, Math.min(line.length, cursor - lineStart)));
-
-    let x = paddingLeft - this.#scrollLeft;
-    let segmentStart = 0;
-    for (let index = 0; index < text.length; index++) {
-      if (text[index] !== '\t') continue;
-      if (index > segmentStart) {
-        x += context.measureText(text.slice(segmentStart, index)).width;
-      }
-      const relative = x - paddingLeft + this.#scrollLeft;
-      x = paddingLeft - this.#scrollLeft +
-        (Math.floor(relative / tabWidth) + 1) * tabWidth;
-      segmentStart = index + 1;
-    }
-    if (segmentStart < text.length) {
-      x += context.measureText(text.slice(segmentStart)).width;
-    }
-
-    const y = paddingTop + lineIndex * lineHeight - this.#scrollTop;
     element.style.display = 'block';
-    element.style.height = `${lineHeight}px`;
-    element.style.backgroundColor = style.color || '#383a42';
+    element.style.height = `${layout.lineHeight}px`;
+    element.style.backgroundColor = layout.style.color || '#383a42';
     element.style.transform = `translate3d(${Math.round(x) + 0.5}px, ${y}px, 0)`;
   }
 }
