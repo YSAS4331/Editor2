@@ -271,7 +271,7 @@ export class ScopeEngine {
   }
 
   #assertOffset(value, label) {
-    if (!Number.isInteger(value) || value < 0) {
+    if (!Number.isSafeInteger(value) || value < 0) {
       throw new RangeError(`${label} must be a non-negative integer offset`);
     }
   }
