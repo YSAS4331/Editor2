@@ -93,7 +93,7 @@ class Editor extends HTMLElement {
     this.#root = this.attachShadow({ mode: 'open' });
     this.#internals = this.attachInternals();
     this.#internals.role = 'textbox';
-    this.#internals.ariaMultiline = 'true';
+    this.#internals.ariaMultiLine = 'true';
 
     this.#core = new EditorCore();
     this.#extensions = new Extensions(this);
@@ -876,6 +876,7 @@ class Editor extends HTMLElement {
   }
 
   #emitInput(inputType) {
+    this.#syncFormValue();
     this.dispatchEvent(new InputEvent('input', {
       bubbles: true,
       composed: true,
