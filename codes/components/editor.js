@@ -82,7 +82,7 @@ class Editor extends HTMLElement {
   #analysisSourceText = null;
   #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
-  #timer = 0;
+  #highlightFrame = 0;
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
@@ -135,7 +135,10 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
-    clearTimeout(this.#timer);
+    if (this.#highlightFrame) {
+      cancelAnimationFrame(this.#highlightFrame);
+      this.#highlightFrame = 0;
+    }
     this.#loadId++;
   }
 
@@ -886,24 +889,29 @@ class Editor extends HTMLElement {
   }
 
   #scheduleHighlight() {
-    clearTimeout(this.#timer);
     if (!this.#lexer || this.#input.value.length > this.#maxHighlightLength) {
       this.#renderHighlight();
       this.#renderStatus();
       return;
     }
-    // IME composition updates are provisional, but they still need lexical
-    // highlighting. Render the current textarea value immediately instead
-    // of suspending highlighting until compositionend.
+
+    // Coalesce input events within a frame, rather than debouncing by time.
+    // A trailing debounce can starve rendering while a key is held down,
+    // because every repeated input resets the timer. RAF keeps the editor
+    // visually in sync during continuous typing without rendering more than
+    // once per display frame.
     if (this.#input.isComposing) {
       this.#renderHighlight();
       this.#renderStatus();
       return;
     }
-    this.#timer = setTimeout(() => {
+    if (this.#highlightFrame) return;
+    this.#highlightFrame = requestAnimationFrame(() => {
+      this.#highlightFrame = 0;
+      if (!this.#connected) return;
       this.#renderHighlight();
       this.#renderStatus();
-    }, 60);
+    });
   }
 
   #emitInput(inputType) {
