@@ -48,7 +48,7 @@ class Editor extends HTMLElement {
   }
 
   static get observedAttributes() {
-    return ['lang', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
+    return ['lang', 'type', 'value', 'placeholder', 'tab', 'readonly', 'disabled', 'renderer'];
   }
 
   #root;
@@ -62,7 +62,7 @@ class Editor extends HTMLElement {
   #completionTo = 0;
   #completionRequestId = 0;
   #lang = 'plain';
-  #sourceType = 'script';
+  #type = '';
   #placeholder = '';
   #tab = '  ';
   #language = null;
@@ -139,6 +139,8 @@ class Editor extends HTMLElement {
     if (name === 'lang') {
       this.#lang = this.#normalizeLang(newValue || 'plain');
       this.#loadLexer();
+    } else if (name === 'type') {
+      this.type = newValue ?? '';
     } else if (name === 'value' && newValue !== this.value) {
       this.value = newValue || '';
     } else if (name === 'renderer') {
@@ -155,14 +157,25 @@ class Editor extends HTMLElement {
   }
 
   get value() { return this.#core.document.getText(); }
-  get sourceType() { return this.#sourceType; }
+  get type() { return this.#type; }
+  set type(value) {
+    const next = String(value ?? '').trim().toLowerCase();
+    if (next === this.#type) return;
+    this.#type = next;
+    this.#invalidateLanguageCaches();
+  }
+
+  // Backward-compatible JavaScript-specific alias.
+  get sourceType() { return this.#type || 'script'; }
   set sourceType(value) {
     const next = String(value ?? 'script').toLowerCase();
     if (!['script', 'module'].includes(next)) {
       throw new TypeError('sourceType must be "script" or "module"');
     }
-    if (next === this.#sourceType) return;
-    this.#sourceType = next;
+    this.type = next;
+  }
+
+  #invalidateLanguageCaches() {
     this.#tokenCache = null;
     this.#tokenSource = null;
     this.#tokenLanguage = null;
@@ -483,6 +496,7 @@ class Editor extends HTMLElement {
 
   #syncAttributes() {
     this.#lang = this.#normalizeLang(this.getAttribute('lang') || 'plain');
+    this.#type = String(this.getAttribute('type') ?? '').trim().toLowerCase();
     this.#placeholder = this.getAttribute('placeholder') || '';
     this.#setTab(this.getAttribute('tab') || '2');
     if (this.hasAttribute('value') && !this.#input.value) {
@@ -597,7 +611,8 @@ class Editor extends HTMLElement {
     }
 
     const context = {
-      sourceType: this.#sourceType,
+      type: this.#type,
+      ...(this.#lang === 'javascript' ? { sourceType: this.#type || 'script' } : {}),
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
         parser: parserRegistry.get(language)
@@ -683,7 +698,8 @@ class Editor extends HTMLElement {
     if (!Parser?.parse) return null;
     const context = {
       language: this.#lang,
-      sourceType: this.#sourceType,
+      type: this.#type,
+      ...(this.#lang === 'javascript' ? { sourceType: this.#type || 'script' } : {}),
       editor: this,
       getLanguageServices: language => ({
         lexer: lexerRegistry.get(language),
