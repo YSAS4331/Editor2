@@ -390,9 +390,15 @@ class Editor extends HTMLElement {
     // Lexical bindings shadow outer names throughout their scope, including
     // their temporal dead zone (TDZ). Completion follows JavaScript name
     // resolution rather than exposing an outer binding before initialization.
-    const visibleSymbols = (analysis?.symbols ?? []).filter(symbol =>
-      visibleScopeIds.has(symbol.scopeId)
-    ).sort((a, b) =>
+    const visibleSymbols = (analysis?.symbols ?? []).filter(symbol => {
+      if (!visibleScopeIds.has(symbol.scopeId)) return false;
+      const initializer = symbol.initializer;
+      // Do not suggest a binding while editing its own initializer. This keeps
+      // declarations such as `const hello = () => ...` out of their own body.
+      return !(Number.isSafeInteger(initializer?.start) &&
+        Number.isSafeInteger(initializer?.end) &&
+        position >= initializer.start && position <= initializer.end);
+    }).sort((a, b) =>
       (scopeDistance.get(a.scopeId) ?? Infinity) -
       (scopeDistance.get(b.scopeId) ?? Infinity)
     );
