@@ -75,9 +75,14 @@ export class CanvasRenderer extends Renderer {
 
   render(model = {}) {
     this.mount();
-    const previousSource = this.#model.source;
-    const previousTokens = this.#model.tokens;
-    const previousCursor = this.#selection.cursor;
+    const previousModel = this.#model;
+    const previousSelection = this.#selection;
+    const previousSource = previousModel.source;
+    const previousCursor = previousSelection.cursor;
+    const previousLineSignatures = this.#getLineSignatures(
+      previousSource, this.#lineStarts, this.#lineEnds, this.#lineSegments
+    );
+    const previousLineCount = this.#lineStarts.length;
 
     this.#model = {
       source: String(model.source ?? ''),
@@ -91,14 +96,34 @@ export class CanvasRenderer extends Renderer {
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
 
-    if (previousSource !== this.#model.source ||
-        previousTokens !== this.#model.tokens ||
-        this.#indexedSource !== this.#model.source) {
-      this.#rebuildLineIndex();
-    }
+    const indexChanged = previousSource !== this.#model.source ||
+      previousModel.tokens !== this.#model.tokens ||
+      this.#indexedSource !== this.#model.source;
+    if (indexChanged) this.#rebuildLineIndex();
 
     const layout = this.#createLayout();
-    this.#draw(layout);
+    let dirtyLines = null;
+    const canRedrawRows = this.#indexedSource === this.#model.source &&
+      previousLineCount === this.#lineStarts.length &&
+      previousModel.styles === this.#model.styles &&
+      previousModel.plain === this.#model.plain &&
+      previousModel.decorations === this.#model.decorations;
+
+    if (canRedrawRows) {
+      dirtyLines = new Set();
+      const nextSignatures = this.#getLineSignatures(
+        this.#model.source, this.#lineStarts, this.#lineEnds, this.#lineSegments
+      );
+      for (let lineIndex = 0; lineIndex < nextSignatures.length; lineIndex++) {
+        if (previousLineSignatures[lineIndex] !== nextSignatures[lineIndex]) {
+          dirtyLines.add(lineIndex);
+        }
+      }
+      this.#addSelectionLines(dirtyLines, previousSelection);
+      this.#addSelectionLines(dirtyLines, this.#selection);
+    }
+
+    this.#draw(layout, dirtyLines);
     this.#drawDiagnostics(layout);
     this.#drawCursor(layout);
 
@@ -114,11 +139,15 @@ export class CanvasRenderer extends Renderer {
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
     const layout = this.#createLayout();
-    this.#draw(layout);
+    const dirtyLines = new Set();
+    this.#addSelectionLines(dirtyLines, previous);
+    this.#addSelectionLines(dirtyLines, this.#selection);
+    this.#draw(layout, dirtyLines);
     this.#drawCursor(layout);
     if (previous.cursor !== this.#selection.cursor ||
         previous.focused !== this.#selection.focused ||
-        (previous.start !== this.#selection.start && this.#selection.start === this.#selection.end)) {
+        previous.start !== this.#selection.start ||
+        previous.end !== this.#selection.end) {
       this.#resetCursorBlink();
     }
     return this;
@@ -236,6 +265,32 @@ export class CanvasRenderer extends Renderer {
     this.#measureCache.clear();
   }
 
+  #getLineSignatures(source, starts, ends, segments) {
+    return starts.map((start, lineIndex) => {
+      const lineEnd = ends[lineIndex] ?? start;
+      const segmentSignature = (segments[lineIndex] ?? []).map(segment => [
+        segment.from - start,
+        segment.to - start,
+        segment.type
+      ]);
+      return JSON.stringify([
+        source.slice(start, lineEnd),
+        segmentSignature
+      ]);
+    });
+  }
+
+  #addSelectionLines(target, selection, starts = this.#lineStarts, sourceLength = this.#model.source.length) {
+    if (!selection || selection.start === selection.end) return;
+    const start = Math.max(0, Math.min(sourceLength, Math.min(selection.start, selection.end)));
+    const end = Math.max(start, Math.min(sourceLength, Math.max(selection.start, selection.end)));
+    const firstLine = this.#findLineIndex(start, starts);
+    const lastLine = this.#findLineIndex(Math.max(start, end - 1), starts);
+    for (let lineIndex = firstLine; lineIndex <= lastLine; lineIndex++) {
+      target.add(lineIndex);
+    }
+  }
+
   #findLineIndex(offset, starts = this.#lineStarts) {
     let low = 0;
     let high = starts.length;
@@ -348,11 +403,19 @@ export class CanvasRenderer extends Renderer {
     return color;
   }
 
-  #draw(layout) {
+  #draw(layout, dirtyLines = null) {
     const { context, ratio, width, height } = layout;
-    if (!context || !this.#element) return;
+    if (!context || !this.#element || (dirtyLines && dirtyLines.size === 0)) return;
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    context.clearRect(0, 0, width, height);
+    if (dirtyLines) {
+      for (const lineIndex of dirtyLines) {
+        if (lineIndex < layout.firstVisible || lineIndex > layout.lastVisible) continue;
+        const top = this.#lineTop(lineIndex, layout);
+        context.clearRect(0, top - 1, width, layout.lineHeight + 2);
+      }
+    } else {
+      context.clearRect(0, 0, width, height);
+    }
     context.font = layout.font;
     context.textBaseline = 'alphabetic';
 
@@ -364,6 +427,7 @@ export class CanvasRenderer extends Renderer {
       'rgba(75,145,220,.28)';
 
     for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+      if (dirtyLines && !dirtyLines.has(lineIndex)) continue;
       const lineStart = this.#lineStarts[lineIndex];
       const lineEnd = this.#lineEnds[lineIndex];
       const line = source.slice(lineStart, lineEnd);
