@@ -828,14 +828,28 @@ export class ScopeAnalyzer {
       }
     }
 
+    const unresolvedByNode = new Map();
     for (const item of unresolvedReferenceItems) {
+      let access = unresolvedByNode.get(item.node);
+      if (!access) {
+        access = { ...item, read: false, write: false };
+        unresolvedByNode.set(item.node, access);
+      }
+      if (item.write) {
+        access.write = true;
+        access.writeDetail = item.writeDetail ?? access.writeDetail;
+      } else {
+        access.read = true;
+      }
+    }
+    for (const item of unresolvedByNode.values()) {
       if (!Number.isSafeInteger(item.node?.start) || !Number.isSafeInteger(item.node?.end) ||
           item.node.end <= item.node.start) continue;
       variableManager.addUnresolvedReference({
         name: item.node.name,
         start: item.node.start,
         end: item.node.end,
-        access: item.write ? 'write' : 'read',
+        access: item.read && item.write ? 'readwrite' : item.write ? 'write' : 'read',
         scopeId: scopeObjects.get(item.scope)?.id ?? null,
         metadata: item.writeDetail
       });
