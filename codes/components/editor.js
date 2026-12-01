@@ -90,10 +90,8 @@ class Editor extends HTMLElement {
   #renderedHighlight = null;
   constructor() {
     super();
-    this.#root = this.attachShadow({ mode: 'open' });
+    this.#root = this.attachShadow({ mode: 'open', delegatesFocus: true });
     this.#internals = this.attachInternals();
-    this.#internals.role = 'textbox';
-    this.#internals.ariaMultiLine = 'true';
 
     this.#core = new EditorCore();
     this.#extensions = new Extensions(this);
@@ -238,10 +236,8 @@ class Editor extends HTMLElement {
     const label = explicitLabel || associatedLabels || referencedLabel;
     const input = this.#view?.textarea;
     if (label) {
-      this.#internals.ariaLabel = label;
       input?.setAttribute('aria-label', label);
     } else {
-      this.#internals.ariaLabel = null;
       input?.removeAttribute('aria-label');
     }
   }
