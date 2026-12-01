@@ -295,10 +295,16 @@ class Editor extends HTMLElement {
     const lang = this.#lang;
     const languageStartedAt = performance.now();
     const languageCacheHit = this.#preparedLanguages.has(this.#normalizeLang(lang));
-    const language = await this.#prepareLanguage(lang);
+    // The active language is already fully prepared after #loadLexer.
+    // Avoid yielding through an already-resolved preparation promise on every
+    // completion request; this keeps the hot path synchronous.
+    const language = this.#language && this.#lexer && this.#parser
+      ? this.#language
+      : await this.#prepareLanguage(lang);
     this.#recordPerformance('languagePreparation', performance.now() - languageStartedAt, {
       language: lang,
-      cacheHit: languageCacheHit
+      cacheHit: languageCacheHit,
+      reusedActiveLanguage: language === this.#language
     });
     if (lang !== this.#lang) return null;
     this.#language = language;
@@ -376,7 +382,7 @@ class Editor extends HTMLElement {
   }
 
   async getCompletions({ position = this.selectionStart, limit = 30, force = false } = {}) {
-    const source = this.value;
+    let source = this.value;
     let analysis = null;
     try {
       analysis = await this.analyze();
@@ -424,8 +430,13 @@ class Editor extends HTMLElement {
       seenNames.add(symbol.name);
       return true;
     });
+    // analyze() may have waited for an initial language load. Read the
+    // matching source and reuse the editor's token cache after that await.
+    source = this.value;
+    const tokens = this.#tokenizeSource(source);
     return CompletionProvider.complete({
-      lexer: this.#lexer, language: this.#language, extensions: this.#extensions, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      lexer: this.#lexer, language: this.#language, extensions: this.#extensions,
+      tokens, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
       ast: analysis?.ast ?? null, source, position, limit, force
     });
   }
