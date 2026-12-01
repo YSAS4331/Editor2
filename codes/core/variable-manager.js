@@ -290,7 +290,12 @@ export class VariableManager {
       const descriptor = Object.getOwnPropertyDescriptor(value, key);
       if (!descriptor.enumerable) continue;
       if (!('value' in descriptor)) throw new TypeError('Metadata accessors are not supported');
-      clone[key] = this.#cloneMetadataValue(descriptor.value, seen);
+      Object.defineProperty(clone, key, {
+        value: this.#cloneMetadataValue(descriptor.value, seen),
+        enumerable: true,
+        configurable: false,
+        writable: false
+      });
     }
     return Object.freeze(clone);
   }
