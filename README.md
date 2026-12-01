@@ -26,6 +26,15 @@
 <com-editor lang="javascript"></com-editor>
 ```
 
+`sourceType` は属性ではなく JavaScript プロパティです。JavaScript の解析モードを切り替えられます。
+
+```js
+const editor = document.querySelector('com-editor');
+editor.sourceType = 'module'; // 'script' | 'module'
+```
+
+`module` では ES module の strict mode、`import` / `export` 宣言、top-level `await` などの解析ルールを適用します。既定値は `script` です。変更時は Lexer / Parser のキャッシュを破棄して再解析します。
+
 主な属性:
 
 | 属性 | 用途 |
