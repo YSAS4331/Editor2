@@ -1005,10 +1005,7 @@ class Editor extends HTMLElement {
     if (!base) return null;
 
     const embeddedId = base.lexer?.getEmbeddedLanguageAt?.(source, position);
-    if (!embeddedId) return base;
-
-    const embedded = languageRegistry.get(embeddedId);
-    if (!embedded) return base;
+    const embedded = embeddedId ? languageRegistry.get(embeddedId) : null;
 
     const mergeRules = (parent = {}, child = {}) => ({
       ...parent,
@@ -1018,12 +1015,12 @@ class Editor extends HTMLElement {
 
     const editor = {
       ...base.editor,
-      ...embedded.editor,
-      indent: mergeRules(base.editor?.indent, embedded.editor?.indent),
-      pairs: mergeRules(base.editor?.pairs, embedded.editor?.pairs),
-      comments: { ...base.editor?.comments, ...embedded.editor?.comments },
-      completion: { ...base.editor?.completion, ...embedded.editor?.completion },
-      formatting: { ...base.editor?.formatting, ...embedded.editor?.formatting }
+      ...embedded?.editor,
+      indent: mergeRules(base.editor?.indent, embedded?.editor?.indent),
+      pairs: mergeRules(base.editor?.pairs, embedded?.editor?.pairs),
+      comments: { ...base.editor?.comments, ...embedded?.editor?.comments },
+      completion: { ...base.editor?.completion, ...embedded?.editor?.completion },
+      formatting: { ...base.editor?.formatting, ...embedded?.editor?.formatting }
     };
     const overrides = this.#editorSettings;
     if (overrides.indent) {
@@ -1043,8 +1040,8 @@ class Editor extends HTMLElement {
     return {
       ...base,
       editor,
-      completion: embedded.completion ?? base.completion,
-      lexer: embedded.lexer ?? base.lexer
+      completion: embedded?.completion ?? base.completion,
+      lexer: embedded?.lexer ?? base.lexer
     };
   }
 
