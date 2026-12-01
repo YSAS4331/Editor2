@@ -565,8 +565,14 @@ export class ScopeAnalyzer {
       if (cachedBinding &&
           cachedBinding.name === item.node.name &&
           cachedBinding.environmentToken === environmentToken) {
-        symbol = cachedBinding.declaration
+        const cachedDeclaration = cachedBinding.declaration
           ? declarationSymbols.get(cachedBinding.declaration) ?? null
+          : null;
+        const cachedVariable = cachedDeclaration
+          ? variableSymbols.get(cachedDeclaration) ?? null
+          : null;
+        symbol = cachedVariable
+          ? symbolsByVariableId.get(cachedVariable.id) ?? null
           : null;
         resolvedReferencesReused++;
       } else {
