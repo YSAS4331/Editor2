@@ -14,6 +14,7 @@ export class ScopeEngine {
   #instanceId = nextEngineInstanceId++;
   #scopes = new Map();
   #children = new Map();
+  #depths = new Map();
   #roots = [];
   #nextId = 1;
 
@@ -53,10 +54,9 @@ export class ScopeEngine {
     const normalizedRange = this.#normalizeOptionalRange(sourceRange, 'Scope');
     const { start, end } = normalizedRange ?? { start: null, end: null };
 
-    if (parent && parent.start != null && start != null &&
-        (start < parent.start || end > parent.end)) {
-      throw new RangeError('Child scope range must be contained by its parent range');
-    }
+    // Parentage is semantic, not necessarily textual containment. For example,
+    // parameter and function-body environments can be parent/child while their
+    // source ranges are adjacent or disjoint. Do not infer hierarchy from ranges.
 
     const id = `scope:${this.#instanceId}:${this.#nextId++}`;
     const children = this.#children;
@@ -75,6 +75,7 @@ export class ScopeEngine {
 
     this.#scopes.set(id, scope);
     this.#children.set(id, []);
+    this.#depths.set(id, parent ? this.#depths.get(parent.id) + 1 : 0);
     if (parent) this.#children.get(parent.id).push(scope);
     else this.#roots.push(scope);
 
@@ -170,8 +171,7 @@ export class ScopeEngine {
       if (!containsPosition) continue;
 
       const width = scope.end - scope.start;
-      let depth = 0;
-      for (let current = scope.parent; current; current = current.parent) depth++;
+      const depth = this.#depths.get(scope.id) ?? 0;
 
       if (width < matchWidth || (width === matchWidth && depth > matchDepth)) {
         match = scope;
@@ -192,9 +192,11 @@ export class ScopeEngine {
       const item = descendants[index];
       this.#scopes.delete(item.id);
       this.#children.delete(item.id);
+      this.#depths.delete(item.id);
     }
     this.#scopes.delete(scope.id);
     this.#children.delete(scope.id);
+    this.#depths.delete(scope.id);
 
     if (scope.parent) {
       const siblings = this.#children.get(scope.parent.id);
@@ -211,6 +213,7 @@ export class ScopeEngine {
   clear() {
     this.#scopes.clear();
     this.#children.clear();
+    this.#depths.clear();
     this.#roots = [];
   }
 
