@@ -12,6 +12,31 @@ let nextEditorInputId = 0;
 
 const STYLE = `
     :host {
+      --one-bg: #fafafa;
+      --one-fg: #383a42;
+      --one-comment: #a0a1a7;
+      --one-keyword: #a626a4;
+      --one-ident: #4078f2;
+      --one-function: #4078f2;
+      --one-property: #986801;
+      --one-class: #c18401;
+      --one-constant: #986801;
+      --one-string: #50a14f;
+      --one-number: #986801;
+      --one-punc: #383a42;
+      --one-template: #50a14f;
+      --one-template-expr: #986801;
+      --one-regex: #c18401;
+      --one-error-fg: #e45649;
+      --one-error-bg: rgba(228,86,73,.08);
+      --one-border: #c0c7d1;
+      --one-panel: #f3f4f6;
+      --one-panel-border: #d7dbe1;
+      --one-gutter: #a0a1a7;
+      --one-gutter-bg: rgba(127,127,127,.035);
+      --one-selection: rgba(75,145,220,.28);
+      --one-muted: #858991;
+      --one-placeholder: #999da5;
       display: block;
       width: 100%;
       height: 100%;
@@ -309,18 +334,6 @@ export class EditorView {
   get input() { return this.#input; }
   get actions() { return this.#actions; }
   get rendererId() { return this.#rendererId; }
-
-  setTheme(theme, name = 'custom') {
-    if (!theme || typeof theme !== 'object' || Array.isArray(theme)) {
-      throw new TypeError('setTheme requires a registered theme object');
-    }
-    const host = this.#root.host;
-    for (const [property, value] of Object.entries(theme)) {
-      host.style.setProperty(property, value);
-    }
-    host.dataset.theme = String(name);
-    return this;
-  }
 
   setRenderer(id = 'canvas') {
     const key = String(id || 'canvas').trim().toLowerCase();
