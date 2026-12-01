@@ -1,0 +1,706 @@
+import { Renderer } from './renderer.js';
+
+/**
+ * CanvasRenderer — renders only the viewport plus a small vertical overscan.
+ * The textarea/input adapter remains responsible for text input and IME.
+ */
+export class CanvasRenderer extends Renderer {
+  static id = 'canvas';
+
+  #element = null;
+  #diagnosticElement = null;
+  #cursorElement = null;
+  #model = {
+    source: '',
+    tokens: null,
+    styles: {},
+    diagnostics: [],
+    decorations: [],
+    plain: false
+  };
+  #scrollTop = 0;
+  #scrollLeft = 0;
+  #selection = { start: 0, end: 0, cursor: 0, focused: false };
+
+  #lineStarts = [0];
+  #lineEnds = [0];
+  #lineSegments = [[]];
+  #indexedSource = null;
+  #indexedTokens = null;
+  #measureCache = new Map();
+  #measureCacheLimit = 2048;
+  #fontMetricsCache = new Map();
+
+  get element() { return this.#element; }
+
+  mount() {
+    super.mount();
+    if (!this.#element) {
+      this.#element = this.host.ownerDocument.createElement('canvas');
+      this.#element.className = 'highlight highlight-canvas';
+      this.#element.setAttribute('aria-hidden', 'true');
+      Object.assign(this.#element.style, {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none'
+      });
+      this.host.querySelector('.highlight')?.remove();
+      this.host.prepend(this.#element);
+    }
+    if (!this.#diagnosticElement) {
+      this.#diagnosticElement = this.host.ownerDocument.createElement('canvas');
+      this.#diagnosticElement.className = 'highlight-diagnostics';
+      this.#diagnosticElement.setAttribute('aria-hidden', 'true');
+      Object.assign(this.#diagnosticElement.style, {
+        position: 'absolute',
+        inset: '0',
+        width: '100%',
+        height: '100%',
+        pointerEvents: 'none',
+        zIndex: '0'
+      });
+      this.#element.after(this.#diagnosticElement);
+    }
+    if (!this.#cursorElement) {
+      this.#cursorElement = this.host.ownerDocument.createElement('div');
+      this.#cursorElement.className = 'highlight-cursor';
+      this.#cursorElement.setAttribute('aria-hidden', 'true');
+      this.host.append(this.#cursorElement);
+    }
+    this.resize();
+    return this;
+  }
+
+  render(model = {}) {
+    this.mount();
+    const previousModel = this.#model;
+    const previousSelection = this.#selection;
+    const previousSource = previousModel.source;
+    const previousCursor = previousSelection.cursor;
+    const previousLineStarts = this.#lineStarts;
+    const previousLineSignatures = this.#getLineSignatures(
+      previousSource, this.#lineStarts, this.#lineEnds, this.#lineSegments
+    );
+    const previousLineCount = this.#lineStarts.length;
+
+    this.#model = {
+      source: String(model.source ?? ''),
+      tokens: Array.isArray(model.tokens) ? model.tokens : null,
+      styles: model.styles ?? {},
+      diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
+      decorations: Array.isArray(model.decorations) ? model.decorations : [],
+      plain: Boolean(model.plain),
+      selection: model.selection ?? this.#selection
+    };
+    this.#selection = this.#model.selection;
+    this.host.classList.toggle('plain', this.#model.plain);
+
+    const indexChanged = previousSource !== this.#model.source ||
+      previousModel.tokens !== this.#model.tokens ||
+      this.#indexedSource !== this.#model.source;
+    if (indexChanged) this.#rebuildLineIndex();
+
+    const layout = this.#createLayout();
+    let dirtyLines = null;
+    const canRedrawRows = this.#indexedSource === this.#model.source &&
+      previousLineCount === this.#lineStarts.length;
+
+    if (canRedrawRows) {
+      dirtyLines = new Set();
+      const nextSignatures = this.#getLineSignatures(
+        this.#model.source, this.#lineStarts, this.#lineEnds, this.#lineSegments
+      );
+      for (let lineIndex = 0; lineIndex < nextSignatures.length; lineIndex++) {
+        if (previousLineSignatures[lineIndex] !== nextSignatures[lineIndex]) {
+          dirtyLines.add(lineIndex);
+        }
+      }
+
+      const visualStateChanged =
+        previousModel.plain !== this.#model.plain ||
+        JSON.stringify(previousModel.styles) !== JSON.stringify(this.#model.styles) ||
+        JSON.stringify(previousModel.decorations) !== JSON.stringify(this.#model.decorations);
+
+      if (visualStateChanged) {
+        for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+          dirtyLines.add(lineIndex);
+        }
+      }
+
+      this.#addSelectionLines(
+        dirtyLines, previousSelection, previousLineStarts, previousSource.length
+      );
+      this.#addSelectionLines(dirtyLines, this.#selection);
+    }
+
+    this.#draw(layout, dirtyLines);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
+
+    if (previousSource !== this.#model.source ||
+        previousCursor !== this.#selection.cursor) {
+      this.#resetCursorBlink();
+    }
+    return this;
+  }
+
+  setSelection(selection = {}) {
+    const previous = this.#selection;
+    this.#selection = { ...previous, ...selection };
+    this.#model.selection = this.#selection;
+    const layout = this.#createLayout();
+    const dirtyLines = new Set();
+    this.#addSelectionLines(dirtyLines, previous);
+    this.#addSelectionLines(dirtyLines, this.#selection);
+    this.#draw(layout, dirtyLines);
+    this.#drawCursor(layout);
+    if (previous.cursor !== this.#selection.cursor ||
+        previous.focused !== this.#selection.focused ||
+        previous.start !== this.#selection.start ||
+        previous.end !== this.#selection.end) {
+      this.#resetCursorBlink();
+    }
+    return this;
+  }
+
+  #resetCursorBlink() {
+    const element = this.#cursorElement;
+    if (!element || !this.#selection.focused ||
+        this.#selection.start !== this.#selection.end) return;
+    for (const animation of element.getAnimations()) {
+      animation.currentTime = 0;
+      animation.play();
+    }
+  }
+
+  setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
+    this.#scrollTop = Math.max(0, Number(scrollTop) || 0);
+    this.#scrollLeft = Math.max(0, Number(scrollLeft) || 0);
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
+    return this;
+  }
+
+  resize() {
+    if (!this.#element) return this;
+    this.#resizeCanvas(this.#element);
+    this.#resizeCanvas(this.#diagnosticElement);
+    const layout = this.#createLayout();
+    this.#draw(layout);
+    this.#drawDiagnostics(layout);
+    this.#drawCursor(layout);
+    return this;
+  }
+
+  #resizeCanvas(canvas) {
+    if (!canvas) return;
+    const ratio = globalThis.devicePixelRatio || 1;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const pixelWidth = Math.round(width * ratio);
+    const pixelHeight = Math.round(height * ratio);
+    if (canvas.width !== pixelWidth || canvas.height !== pixelHeight) {
+      canvas.width = pixelWidth;
+      canvas.height = pixelHeight;
+    }
+  }
+
+  clear() {
+    for (const element of [this.#element, this.#diagnosticElement]) {
+      const context = element?.getContext('2d');
+      context?.clearRect(0, 0, element.width, element.height);
+    }
+    this.#cursorElement?.style.setProperty('display', 'none');
+    return this;
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.#element?.remove();
+    this.#diagnosticElement?.remove();
+    this.#cursorElement?.remove();
+    this.#element = null;
+    this.#diagnosticElement = null;
+    this.#cursorElement = null;
+    this.#measureCache.clear();
+    super.dispose();
+  }
+
+  #rebuildLineIndex() {
+    const source = this.#model.source;
+    const starts = [0];
+    for (let index = 0; index < source.length; index++) {
+      if (source.charCodeAt(index) === 10) starts.push(index + 1);
+    }
+    const ends = new Array(starts.length);
+    for (let index = 0; index < starts.length; index++) {
+      const next = starts[index + 1] ?? source.length;
+      ends[index] = next > starts[index] && source.charCodeAt(next - 1) === 10
+        ? next - 1
+        : next;
+    }
+
+    const segments = Array.from({ length: starts.length }, () => []);
+    const tokens = this.#model.tokens ?? [{ type: 'plain', value: source }];
+    let offset = 0;
+    for (const token of tokens) {
+      const value = String(token?.value ?? '');
+      const tokenStart = offset;
+      const tokenEnd = tokenStart + value.length;
+      offset = tokenEnd;
+      if (tokenEnd <= tokenStart) continue;
+
+      let lineIndex = this.#findLineIndex(tokenStart, starts);
+      while (lineIndex < starts.length && starts[lineIndex] < tokenEnd) {
+        const from = Math.max(tokenStart, starts[lineIndex]);
+        const to = Math.min(tokenEnd, ends[lineIndex]);
+        if (to > from) {
+          segments[lineIndex].push({
+            from,
+            to,
+            type: token.type || 'plain'
+          });
+        }
+        lineIndex++;
+      }
+    }
+
+    this.#lineStarts = starts;
+    this.#lineEnds = ends;
+    this.#lineSegments = segments;
+    this.#indexedSource = source;
+    this.#indexedTokens = this.#model.tokens;
+    this.#measureCache.clear();
+  }
+
+  #getLineSignatures(source, starts, ends, segments) {
+    return starts.map((start, lineIndex) => {
+      const lineEnd = ends[lineIndex] ?? start;
+      const segmentSignature = (segments[lineIndex] ?? []).map(segment => [
+        segment.from - start,
+        segment.to - start,
+        segment.type
+      ]);
+      return JSON.stringify([
+        source.slice(start, lineEnd),
+        segmentSignature
+      ]);
+    });
+  }
+
+  #addSelectionLines(target, selection, starts = this.#lineStarts, sourceLength = this.#model.source.length) {
+    if (!selection || selection.start === selection.end) return;
+    const start = Math.max(0, Math.min(sourceLength, Math.min(selection.start, selection.end)));
+    const end = Math.max(start, Math.min(sourceLength, Math.max(selection.start, selection.end)));
+    const firstLine = this.#findLineIndex(start, starts);
+    const lastLine = this.#findLineIndex(Math.max(start, end - 1), starts);
+    for (let lineIndex = firstLine; lineIndex <= lastLine; lineIndex++) {
+      target.add(lineIndex);
+    }
+  }
+
+  #findLineIndex(offset, starts = this.#lineStarts) {
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >>> 1;
+      if (starts[middle] <= offset) low = middle + 1;
+      else high = middle;
+    }
+    return Math.max(0, low - 1);
+  }
+
+  #createLayout() {
+    const style = getComputedStyle(this.host);
+    const ratio = globalThis.devicePixelRatio || 1;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const context = this.#element?.getContext('2d');
+    const font = style.font || '14px ui-monospace, monospace';
+    if (context) context.font = font;
+
+    const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
+    const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
+    const paddingLeft = Number.parseFloat(style.getPropertyValue('--editor-padding-left')) || 12;
+    const tabSize = Math.max(1, Number.parseInt(style.getPropertyValue('--editor-tab-size'), 10) || 2);
+    const metricsKey = `${font}\u0000${tabSize}`;
+    let fontMetrics = this.#fontMetricsCache.get(metricsKey);
+    if (!fontMetrics) {
+      const metrics = context?.measureText('Mg');
+      const ascent = metrics?.actualBoundingBoxAscent || 10;
+      const descent = metrics?.actualBoundingBoxDescent || 3;
+      fontMetrics = {
+        ascent,
+        descent,
+        tabWidth: Math.max(1, context?.measureText(' '.repeat(tabSize)).width || 8)
+      };
+      this.#fontMetricsCache.set(metricsKey, fontMetrics);
+      if (this.#fontMetricsCache.size > 32) {
+        this.#fontMetricsCache.delete(this.#fontMetricsCache.keys().next().value);
+      }
+    }
+    const glyphHeight = fontMetrics.ascent + fontMetrics.descent;
+    const baselineOffset = (lineHeight - glyphHeight) / 2 + fontMetrics.ascent;
+    const tabWidth = fontMetrics.tabWidth;
+    const firstVisible = Math.max(0,
+      Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
+    const lastVisible = Math.min(this.#lineStarts.length - 1,
+      Math.ceil((this.#scrollTop + height - paddingTop) / lineHeight) + 2);
+
+    return {
+      context, style, ratio, width, height, font, lineHeight,
+      paddingTop, paddingLeft, tabSize, tabWidth, baselineOffset,
+      defaultColor: style.color || '#383a42',
+      colorCache: new Map(),
+      firstVisible,
+      lastVisible,
+      selection: this.#model.selection ?? this.#selection
+    };
+  }
+
+  #measure(context, text, font) {
+    if (!text) return 0;
+    const key = font + '\u0000' + text;
+    const cached = this.#measureCache.get(key);
+    if (cached !== undefined) return cached;
+    const width = context.measureText(text).width;
+    this.#measureCache.set(key, width);
+    if (this.#measureCache.size > this.#measureCacheLimit) {
+      const oldest = this.#measureCache.keys().next().value;
+      this.#measureCache.delete(oldest);
+    }
+    return width;
+  }
+
+  #xAt(context, lineIndex, offset, layout) {
+    const start = this.#lineStarts[lineIndex] ?? 0;
+    const end = this.#lineEnds[lineIndex] ?? start;
+    const target = Math.max(start, Math.min(end, offset));
+    const text = this.#model.source.slice(start, target);
+    let x = layout.paddingLeft - this.#scrollLeft;
+    let segmentStart = 0;
+
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      if (index > segmentStart) {
+        x += this.#measure(context, text.slice(segmentStart, index), layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      segmentStart = index + 1;
+    }
+    if (segmentStart < text.length) {
+      x += this.#measure(context, text.slice(segmentStart), layout.font);
+    }
+    return x;
+  }
+
+  #lineTop(lineIndex, layout) {
+    return layout.paddingTop + lineIndex * layout.lineHeight - this.#scrollTop;
+  }
+
+  #resolveColor(type, layout) {
+    if (layout.colorCache.has(type)) return layout.colorCache.get(type);
+    let color = this.#model.styles[type] || layout.defaultColor;
+    const variable = String(color).match(/^var\((--[^,)]+)\)$/);
+    if (variable) {
+      color = layout.style.getPropertyValue(variable[1]).trim() || layout.defaultColor;
+    }
+    layout.colorCache.set(type, color);
+    return color;
+  }
+
+  #draw(layout, dirtyLines = null) {
+    const { context, ratio, width, height } = layout;
+    if (!context || !this.#element || (dirtyLines && dirtyLines.size === 0)) return;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    if (dirtyLines) {
+      for (const lineIndex of dirtyLines) {
+        if (lineIndex < layout.firstVisible || lineIndex > layout.lastVisible) continue;
+        const top = this.#lineTop(lineIndex, layout);
+        context.clearRect(0, top - 1, width, layout.lineHeight + 2);
+      }
+    } else {
+      context.clearRect(0, 0, width, height);
+    }
+    context.font = layout.font;
+    context.textBaseline = 'alphabetic';
+
+    const source = this.#model.source;
+    const selection = layout.selection;
+    const selectionStart = Math.min(selection.start, selection.end);
+    const selectionEnd = Math.max(selection.start, selection.end);
+    const selectionColor = layout.style.getPropertyValue('--one-selection').trim() ||
+      'rgba(75,145,220,.28)';
+
+    for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+      if (dirtyLines && !dirtyLines.has(lineIndex)) continue;
+      const lineStart = this.#lineStarts[lineIndex];
+      const lineEnd = this.#lineEnds[lineIndex];
+      const line = source.slice(lineStart, lineEnd);
+      const top = this.#lineTop(lineIndex, layout);
+      const baseline = top + layout.baselineOffset;
+
+      this.#drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout);
+
+      if (selectionStart !== selectionEnd) {
+        const from = Math.max(selectionStart, lineStart);
+        const to = Math.min(selectionEnd, lineEnd);
+        if (to > from) {
+          const x1 = this.#xAt(context, lineIndex, from, layout);
+          const x2 = this.#xAt(context, lineIndex, to, layout);
+          context.fillStyle = selectionColor;
+          context.fillRect(x1, top, Math.max(1, x2 - x1), layout.lineHeight);
+        }
+      }
+
+      const segments = this.#lineSegments[lineIndex] ?? [];
+      let textX = layout.paddingLeft - this.#scrollLeft;
+      let textOffset = lineStart;
+      for (const segment of segments) {
+        const from = Math.max(lineStart, segment.from);
+        const to = Math.min(lineEnd, segment.to);
+        if (to <= from) continue;
+        if (from > textOffset) {
+          textX = this.#advanceTextX(
+            context, source.slice(textOffset, from), textX, layout
+          );
+        }
+        textX = this.#drawStyledSegment(
+          context, source.slice(from, to), this.#resolveColor(segment.type, layout),
+          textX, from, baseline, layout
+        );
+        textOffset = to;
+      }
+    }
+  }
+
+  #drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout) {
+    const source = this.#model.source;
+    for (const decoration of this.#model.decorations) {
+      const from = Math.max(lineStart, Math.max(0, Number(decoration.from) || 0));
+      const to = Math.min(lineEnd, Math.max(from, Number(decoration.to) || from));
+      const options = decoration.options ?? {};
+      const zeroWidth = Number(decoration.from) === Number(decoration.to) &&
+        from >= lineStart && from <= lineEnd;
+      if (to <= from && !zeroWidth) continue;
+
+      const x1 = this.#xAt(context, lineIndex, from, layout);
+      const x2 = this.#xAt(context, lineIndex, to, layout);
+      const rectWidth = Math.max(2, x2 - x1);
+      if (options.background) {
+        context.fillStyle = options.background;
+        context.fillRect(x1, top, rectWidth, layout.lineHeight);
+      }
+      if (options.borderColor) {
+        context.strokeStyle = options.borderColor;
+        context.strokeRect(x1, top + 1, rectWidth, Math.max(1, layout.lineHeight - 2));
+      }
+      if (options.underlineColor) {
+        context.strokeStyle = options.underlineColor;
+        context.lineWidth = Number(options.underlineWidth) || 1;
+        context.beginPath();
+        context.moveTo(x1, top + layout.lineHeight - 1);
+        context.lineTo(x1 + rectWidth, top + layout.lineHeight - 1);
+        context.stroke();
+      }
+    }
+  }
+
+  #advanceTextX(context, text, x, layout) {
+    let start = 0;
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      if (index > start) {
+        x += this.#measure(context, text.slice(start, index), layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      start = index + 1;
+    }
+    if (start < text.length) {
+      x += this.#measure(context, text.slice(start), layout.font);
+    }
+    return x;
+  }
+
+  #drawStyledSegment(context, text, baseColor, initialX, sourceOffset, baseline, layout) {
+    if (!text) return initialX;
+    const endOffset = sourceOffset + text.length;
+    const ranges = [];
+
+    for (const decoration of this.#model.decorations) {
+      const options = decoration.options ?? {};
+      const color = options.color ?? options.textColor;
+      const from = Math.max(sourceOffset, Number(decoration.from) || 0);
+      const to = Math.min(endOffset, Number(decoration.to) || 0);
+      if (color && to > from) ranges.push({ from, to, color });
+    }
+
+    if (!ranges.length) {
+      return this.#drawText(context, text, baseColor, initialX, baseline, layout);
+    }
+
+    const boundaries = [...new Set([
+      sourceOffset, endOffset,
+      ...ranges.flatMap(range => [range.from, range.to])
+    ])].sort((a, b) => a - b);
+
+    let x = initialX;
+    for (let index = 0; index < boundaries.length - 1; index++) {
+      const from = boundaries[index];
+      const to = boundaries[index + 1];
+      if (to <= from) continue;
+      let color = baseColor;
+      for (let rangeIndex = 0; rangeIndex < ranges.length; rangeIndex++) {
+        const range = ranges[rangeIndex];
+        if (range.from <= from && range.to >= to) {
+          color = range.color;
+          break;
+        }
+      }
+      x = this.#drawText(
+        context, text.slice(from - sourceOffset, to - sourceOffset),
+        color, x, baseline, layout
+      );
+    }
+    return x;
+  }
+
+  #drawText(context, text, color, initialX, baseline, layout) {
+    if (!text) return initialX;
+    context.fillStyle = color;
+    let x = initialX;
+    let start = 0;
+
+    for (let index = 0; index < text.length; index++) {
+      if (text.charCodeAt(index) !== 9) continue;
+      const part = text.slice(start, index);
+      if (part) {
+        context.fillText(part, x, baseline);
+        x += this.#measure(context, part, layout.font);
+      }
+      const relative = x - layout.paddingLeft + this.#scrollLeft;
+      x = layout.paddingLeft - this.#scrollLeft +
+        (Math.floor(relative / layout.tabWidth) + 1) * layout.tabWidth;
+      start = index + 1;
+    }
+
+    const tail = text.slice(start);
+    if (tail) {
+      context.fillText(tail, x, baseline);
+      x += this.#measure(context, tail, layout.font);
+    }
+    return x;
+  }
+
+  #drawDiagnostics(layout) {
+    const canvas = this.#diagnosticElement;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+
+    this.#resizeCanvas(canvas);
+    context.setTransform(layout.ratio, 0, 0, layout.ratio, 0, 0);
+    context.clearRect(0, 0, layout.width, layout.height);
+    context.font = layout.font;
+    context.textBaseline = 'alphabetic';
+
+    const source = this.#model.source;
+    const errorColor = layout.style.getPropertyValue('--one-error-fg').trim() || '#e45649';
+
+    for (const diagnostic of this.#model.diagnostics) {
+      const start = Number(diagnostic?.start);
+      const end = Number(diagnostic?.end);
+      if (!Number.isFinite(start) || !Number.isFinite(end) ||
+          start < 0 || end < start || start > source.length) continue;
+
+      const rangeEnd = Math.min(source.length, end);
+      const firstLine = Math.max(layout.firstVisible, this.#findLineIndex(start));
+      const lastLine = Math.min(layout.lastVisible, this.#findLineIndex(rangeEnd));
+
+      for (let lineIndex = firstLine; lineIndex <= lastLine; lineIndex++) {
+        const lineStart = this.#lineStarts[lineIndex];
+        const lineEnd = this.#lineEnds[lineIndex];
+        const from = Math.max(start, lineStart);
+        const to = Math.min(rangeEnd, lineEnd);
+        const zeroWidth = start === end && start >= lineStart && start <= lineEnd;
+        if (to <= from && !zeroWidth) continue;
+
+        const x1 = this.#xAt(context, lineIndex, from, layout);
+        let x2 = this.#xAt(context, lineIndex, to, layout);
+        if (zeroWidth || x2 - x1 < 2) {
+          x2 = x1 + Math.max(7, this.#measure(context, ' ', layout.font) * 1.5);
+        }
+
+        const underlineY = this.#lineTop(lineIndex, layout) +
+          Math.min(layout.lineHeight - 2, 15);
+        if (underlineY < -layout.lineHeight || underlineY > layout.height + layout.lineHeight) continue;
+
+        const severity = String(diagnostic.severity ?? 'error').toLowerCase();
+        context.strokeStyle = severity === 'warning'
+          ? '#d19a24'
+          : severity === 'info' || severity === 'hint'
+            ? '#3987c9'
+            : errorColor;
+        context.lineWidth = 1.35;
+        context.lineCap = 'round';
+        context.beginPath();
+        context.moveTo(x1, underlineY);
+        let px = x1;
+        let up = true;
+        while (px < x2) {
+          const nextX = Math.min(x2, px + 1.75);
+          context.lineTo(nextX, underlineY + (up ? -1.5 : 1.5));
+          px = nextX;
+          up = !up;
+        }
+        context.stroke();
+      }
+    }
+  }
+
+  #drawCursor(layout) {
+    const element = this.#cursorElement;
+    if (!element) return;
+
+    const selection = this.#selection;
+    if (!selection.focused || selection.start !== selection.end) {
+      element.style.display = 'none';
+      return;
+    }
+
+    const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
+    const lineIndex = this.#findLineIndex(cursor);
+    if (lineIndex < layout.firstVisible || lineIndex > layout.lastVisible) {
+      element.style.display = 'none';
+      return;
+    }
+
+    const context = this.#element?.getContext('2d');
+    if (!context) {
+      element.style.display = 'none';
+      return;
+    }
+    context.font = layout.font;
+    const x = this.#xAt(context, lineIndex, cursor, layout);
+    const y = this.#lineTop(lineIndex, layout);
+
+    if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
+      element.style.display = 'none';
+      return;
+    }
+
+    element.style.display = 'block';
+    element.style.height = `${layout.lineHeight}px`;
+    element.style.backgroundColor = layout.style.color || '#383a42';
+    element.style.transform = `translate3d(${Math.round(x) + 0.5}px, ${y}px, 0)`;
+  }
+}
+
+export default CanvasRenderer;
