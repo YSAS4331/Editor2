@@ -80,6 +80,7 @@ export class ScopeAnalyzer {
         const engineScope = scopeEngine.createScope({
           type,
           parent: parent?.engineScope ?? null,
+          node: node ?? null,
           range: Number.isSafeInteger(node?.start) && Number.isSafeInteger(node?.end)
             ? { start: node.start, end: node.end }
             : null
@@ -123,6 +124,7 @@ export class ScopeAnalyzer {
             kind,
             initialized: options.initialized ?? false,
             mutable: options.mutable ?? !['const', 'import', 'function-name'].includes(kind),
+            initialValue: options.initialValue ?? null,
             bindingPath: options.bindingPath ?? []
           }
         });
