@@ -965,7 +965,7 @@ class Editor extends HTMLElement {
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
       this.#extensions.handleInput({ value: this.#input.value, event });
-      this.#view.syncFromTextarea();
+      this.#view.syncFromTextarea({ deferRender: true });
       this.#syncFormValue();
       this.#renderGutter();
       this.#scheduleHighlight();
