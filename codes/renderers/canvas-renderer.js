@@ -176,8 +176,13 @@ export class CanvasRenderer extends Renderer {
   }
 
   setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
-    this.#scrollTop = Math.max(0, Number(scrollTop) || 0);
-    this.#scrollLeft = Math.max(0, Number(scrollLeft) || 0);
+    const nextScrollTop = Math.max(0, Number(scrollTop) || 0);
+    const nextScrollLeft = Math.max(0, Number(scrollLeft) || 0);
+    if (nextScrollTop === this.#scrollTop && nextScrollLeft === this.#scrollLeft) {
+      return this;
+    }
+    this.#scrollTop = nextScrollTop;
+    this.#scrollLeft = nextScrollLeft;
     const layout = this.#createLayout();
     this.#draw(layout);
     this.#drawDiagnostics(layout);
@@ -187,6 +192,16 @@ export class CanvasRenderer extends Renderer {
 
   resize() {
     if (!this.#element) return this;
+    const ratio = globalThis.devicePixelRatio || 1;
+    const width = Math.max(1, this.host.clientWidth);
+    const height = Math.max(1, this.host.clientHeight);
+    const pixelWidth = Math.round(width * ratio);
+    const pixelHeight = Math.round(height * ratio);
+    const changed = this.#element.width !== pixelWidth ||
+      this.#element.height !== pixelHeight ||
+      this.#diagnosticElement?.width !== pixelWidth ||
+      this.#diagnosticElement?.height !== pixelHeight;
+    if (!changed) return this;
     this.#resizeCanvas(this.#element);
     this.#resizeCanvas(this.#diagnosticElement);
     const layout = this.#createLayout();
