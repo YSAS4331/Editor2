@@ -113,7 +113,7 @@ class Editor extends HTMLElement {
     this.#completionPopup = document.createElement('div');
     this.#completionPopup.setAttribute('role', 'listbox');
     this.#completionPopup.hidden = true;
-    this.#completionPopup.style.cssText = 'position:absolute;z-index:20;min-width:190px;max-width:320px;max-height:220px;overflow:auto;padding:4px;background:var(--one-bg,#fff);border:1px solid #c7ccd4;border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.16);font:12px/1.5 ui-monospace,monospace;';
+    this.#completionPopup.style.cssText = 'position:absolute;z-index:20;min-width:190px;max-width:320px;max-height:220px;overflow:auto;padding:4px;background:var(--one-bg,#fff);border:1px solid var(--one-border);border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.16);font:12px/1.5 ui-monospace,monospace;';
     this.#root.querySelector('.surface').append(this.#completionPopup);
     this.#bindEvents();
   }
@@ -451,7 +451,7 @@ class Editor extends HTMLElement {
       button.setAttribute('aria-selected', String(index === 0));
       button.textContent = item.label;
       button.title = item.detail;
-      button.style.cssText = 'display:flex;width:100%;height:auto;min-height:25px;align-items:center;justify-content:space-between;gap:14px;padding:3px 7px;border:0;border-radius:4px;background:' + (index === 0 ? 'rgba(80,120,190,.16)' : 'transparent') + ';color:inherit;text-align:left;cursor:pointer;font:inherit;';
+      button.style.cssText = 'display:flex;width:100%;height:auto;min-height:25px;align-items:center;justify-content:space-between;gap:14px;padding:3px 7px;border:0;border-radius:4px;background:' + (index === 0 ? 'var(--one-selection)' : 'transparent') + ';color:inherit;text-align:left;cursor:pointer;font:inherit;';
       const detail = document.createElement('span');
       detail.textContent = item.kind;
       detail.style.cssText = 'opacity:.55;font-size:10px;';
@@ -515,7 +515,7 @@ class Editor extends HTMLElement {
     [...this.#completionPopup.children].forEach((button, index) => {
       const selected = index === this.#completionIndex;
       button.setAttribute('aria-selected', String(selected));
-      button.style.background = selected ? 'rgba(80,120,190,.16)' : 'transparent';
+      button.style.background = selected ? 'var(--one-selection)' : 'transparent';
     });
     this.#completionPopup.children[this.#completionIndex]?.scrollIntoView({ block: 'nearest' });
   }
