@@ -105,10 +105,7 @@ export class CanvasRenderer extends Renderer {
     const layout = this.#createLayout();
     let dirtyLines = null;
     const canRedrawRows = this.#indexedSource === this.#model.source &&
-      previousLineCount === this.#lineStarts.length &&
-      previousModel.styles === this.#model.styles &&
-      previousModel.plain === this.#model.plain &&
-      previousModel.decorations === this.#model.decorations;
+      previousLineCount === this.#lineStarts.length;
 
     if (canRedrawRows) {
       dirtyLines = new Set();
@@ -120,6 +117,18 @@ export class CanvasRenderer extends Renderer {
           dirtyLines.add(lineIndex);
         }
       }
+
+      const visualStateChanged =
+        previousModel.plain !== this.#model.plain ||
+        JSON.stringify(previousModel.styles) !== JSON.stringify(this.#model.styles) ||
+        JSON.stringify(previousModel.decorations) !== JSON.stringify(this.#model.decorations);
+
+      if (visualStateChanged) {
+        for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+          dirtyLines.add(lineIndex);
+        }
+      }
+
       this.#addSelectionLines(
         dirtyLines, previousSelection, previousLineStarts, previousSource.length
       );
