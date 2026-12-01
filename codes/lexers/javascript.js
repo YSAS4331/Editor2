@@ -549,6 +549,7 @@ export class JavaScriptLexer extends Lexer {
    * their interpolation state can span arbitrary lines.
    */
   static tokenizeIncremental(source, previousSource, previousTokens, context = {}) {
+    this._lastLineTokenStats = null;
     if (typeof source !== 'string' || typeof previousSource !== 'string' ||
         !Array.isArray(previousTokens) || !previousTokens.length) {
       return this.tokenize(source, context);
