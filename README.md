@@ -61,14 +61,22 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 ```js
 const editor = document.querySelector('com-editor');
 
+// Register a custom theme (all colors are CSS custom properties).
+editor.Themes.register('my-theme', {
+  '--one-bg': '#171923',
+  '--one-fg': '#e6e6e6',
+  '--one-keyword': '#c792ea',
+  '--one-string': '#c3e88d'
+});
+
 editor.editorSettings = {
   indent: { tabSize: 4, insertSpaces: true },
   showSyntaxError: true,
-  theme: 'dark'
+  theme: 'my-theme'
 };
 ```
 
-テーマは `light` / `dark` / `dracula` / `nord` に対応します。テーマ設定は背景・文字・構文色・選択範囲・補完 UI などに反映されます。省略時はライトテーマです。
+組み込みテーマは `light` / `dark` / `dracula` / `nord` です。`editor.Themes.register(id, palette)` で独自テーマを登録でき、`editor.Themes.unregister(id)` / `get(id)` / `list()` で管理できます。パレットは `--one-*` CSS カスタムプロパティで定義します。省略時はライトテーマです。
 
 ## Architecture
 
