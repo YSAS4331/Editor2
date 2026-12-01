@@ -3,8 +3,15 @@
  *
  * The engine stores scope boundaries and relationships only. It does not
  * interpret scope kinds, declarations, visibility rules, or name resolution.
+ *
+ * Offsets are non-negative UTF-16 code-unit offsets. A known range is inclusive
+ * at both ends for getScopeAt() by default; callers can request half-open lookup.
  */
+
+let nextEngineInstanceId = 1;
+
 export class ScopeEngine {
+  #instanceId = nextEngineInstanceId++;
   #scopes = new Map();
   #children = new Map();
   #roots = [];
@@ -15,10 +22,11 @@ export class ScopeEngine {
    *
    * @param {object} options
    * @param {string} [options.type='scope'] Language-defined scope kind.
-   * @param {object|number|string|null} [options.parent=null] Parent scope or ID.
-   * @param {object|null} [options.node=null] Optional source/AST node.
-   * @param {{start:number,end:number}} [options.range] Explicit source range.
-   * @param {object|null} [options.metadata=null] Opaque language-owned metadata.
+   * @param {object|string|null} [options.parent=null] Parent scope or ID.
+   * @param {object|null} [options.node=null] Optional AST/source node reference.
+   * @param {{start:number,end:number}|null} [options.range=null] Absolute offset range.
+   * @param {object|null} [options.metadata=null] Plain-data language metadata.
+   * @returns {Readonly<object>}
    */
   createScope({
     type = 'scope',
@@ -27,8 +35,11 @@ export class ScopeEngine {
     range = null,
     metadata = null
   } = {}) {
-    if (typeof type !== 'string' || !type.trim()) {
-      throw new TypeError('Scope type must be a non-empty string');
+    if (typeof type !== 'string' || !type.trim() || type !== type.trim()) {
+      throw new TypeError('Scope type must be a non-empty, trimmed string');
+    }
+    if (node != null && (typeof node !== 'object' || Array.isArray(node))) {
+      throw new TypeError('Scope node must be an object or null');
     }
 
     if (parent != null) {
@@ -37,20 +48,17 @@ export class ScopeEngine {
     }
 
     const sourceRange = range ?? node;
-    const start = sourceRange?.start ?? null;
-    const end = sourceRange?.end ?? start;
+    const normalizedRange = this.#normalizeOptionalRange(sourceRange, 'Scope');
+    const { start, end } = normalizedRange ?? { start: null, end: null };
 
-    if (start != null && (!Number.isFinite(start) || start < 0)) {
-      throw new RangeError('Scope range start must be a non-negative finite number');
-    }
-    if (end != null && (!Number.isFinite(end) || end < 0)) {
-      throw new RangeError('Scope range end must be a non-negative finite number');
-    }
-    if (start != null && end != null && end < start) {
-      throw new RangeError('Scope range end must not be before start');
+    if (parent && parent.start != null && start != null &&
+        (start < parent.start || end > parent.end)) {
+      throw new RangeError('Child scope range must be contained by its parent range');
     }
 
-    const id = this.#nextId++;
+    const id = `scope:${this.#instanceId}:${this.#nextId++}`;
+    const children = this.#children;
+    const thisEngine = this;
     const scope = Object.freeze({
       id,
       type,
@@ -58,14 +66,11 @@ export class ScopeEngine {
       node,
       start,
       end,
-      metadata: metadata == null
-        ? null
-        : Object.freeze({ ...metadata }),
+      metadata: this.#cloneMetadata(metadata),
       get children() {
-        return Object.freeze([...(thisEngine.#children.get(id) ?? [])]);
+        return Object.freeze([...(children.get(id) ?? [])]);
       }
     });
-    const thisEngine = this;
 
     this.#scopes.set(id, scope);
     this.#children.set(id, []);
@@ -108,7 +113,7 @@ export class ScopeEngine {
     return ancestors;
   }
 
-  /** Returns descendants in depth-first order. */
+  /** Returns descendants in depth-first, creation order. */
   getDescendants(scopeOrId) {
     const scope = this.#getScope(scopeOrId);
     if (!scope) return [];
@@ -140,13 +145,17 @@ export class ScopeEngine {
   }
 
   /**
-   * Finds the narrowest/deepest scope containing a source offset.
-   * Unbounded scopes are ignored. End offsets are inclusive by default so
-   * cursor positions at the end of a document remain addressable.
+   * Finds the narrowest scope containing an offset. Ties are resolved by
+   * greater depth, then by creation order (the earliest registered wins).
+   *
+   * @param {number} position UTF-16 code-unit offset.
+   * @param {{includeEnd?:boolean}} [options]
+   * @returns {Readonly<object>|null}
    */
   getScopeAt(position, { includeEnd = true } = {}) {
-    if (!Number.isFinite(position) || position < 0) {
-      throw new RangeError('Position must be a non-negative finite number');
+    this.#assertOffset(position, 'Position');
+    if (typeof includeEnd !== 'boolean') {
+      throw new TypeError('includeEnd must be a boolean');
     }
 
     let match = null;
@@ -154,7 +163,7 @@ export class ScopeEngine {
     let matchDepth = -1;
 
     for (const scope of this.#scopes.values()) {
-      if (scope.start == null || scope.end == null) continue;
+      if (scope.start == null) continue;
       const containsPosition = position >= scope.start &&
         (includeEnd ? position <= scope.end : position < scope.end);
       if (!containsPosition) continue;
@@ -172,13 +181,14 @@ export class ScopeEngine {
     return match;
   }
 
-  /** Removes a scope and all descendants. */
+  /** Removes a scope and all descendants. Stale scope objects/IDs become invalid. */
   removeScope(scopeOrId) {
     const scope = this.#getScope(scopeOrId);
     if (!scope) return false;
 
     const descendants = this.getDescendants(scope);
-    for (const item of descendants.reverse()) {
+    for (let index = descendants.length - 1; index >= 0; index--) {
+      const item = descendants[index];
       this.#scopes.delete(item.id);
       this.#children.delete(item.id);
     }
@@ -196,19 +206,33 @@ export class ScopeEngine {
     return true;
   }
 
-  /** Removes every scope and resets generated IDs. */
+  /** Removes every scope. IDs are deliberately not reused during this instance's lifetime. */
   clear() {
     this.#scopes.clear();
     this.#children.clear();
     this.#roots = [];
-    this.#nextId = 1;
   }
 
+  /** Returns a detached, serializable tree; AST node references are intentionally omitted. */
   toJSON() {
-    return this.#roots.map(scope => this.#serialize(scope));
+    const result = this.#roots.map(scope => this.#createJSONNode(scope));
+    const stack = [];
+    for (let index = result.length - 1; index >= 0; index--) {
+      stack.push({ scope: this.#roots[index], output: result[index] });
+    }
+
+    while (stack.length) {
+      const { scope, output } = stack.pop();
+      const children = this.#children.get(scope.id) ?? [];
+      output.children = children.map(child => this.#createJSONNode(child));
+      for (let index = children.length - 1; index >= 0; index--) {
+        stack.push({ scope: children[index], output: output.children[index] });
+      }
+    }
+    return result;
   }
 
-  #serialize(scope) {
+  #createJSONNode(scope) {
     return {
       id: scope.id,
       type: scope.type,
@@ -216,8 +240,61 @@ export class ScopeEngine {
       start: scope.start,
       end: scope.end,
       metadata: scope.metadata,
-      children: (this.#children.get(scope.id) ?? []).map(child => this.#serialize(child))
+      children: []
     };
+  }
+
+  #normalizeOptionalRange(range, label) {
+    if (range == null) return null;
+    if (typeof range !== 'object' || Array.isArray(range)) {
+      throw new TypeError(`${label} range must be an object or null`);
+    }
+    const { start, end } = range;
+    this.#assertOffset(start, `${label} range start`);
+    this.#assertOffset(end, `${label} range end`);
+    if (end < start) throw new RangeError(`${label} range end must not be before start`);
+    return Object.freeze({ start, end });
+  }
+
+  #assertOffset(value, label) {
+    if (!Number.isInteger(value) || value < 0) {
+      throw new RangeError(`${label} must be a non-negative integer offset`);
+    }
+  }
+
+  #cloneMetadata(metadata) {
+    if (metadata == null) return null;
+    return this.#cloneMetadataValue(metadata, new WeakMap());
+  }
+
+  #cloneMetadataValue(value, seen) {
+    if (value === null || ['string', 'number', 'boolean', 'undefined'].includes(typeof value)) {
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        throw new TypeError('Metadata numbers must be finite');
+      }
+      return value;
+    }
+    if (typeof value !== 'object') {
+      throw new TypeError('Metadata must contain only plain data values');
+    }
+    if (seen.has(value)) return seen.get(value);
+
+    const isArray = Array.isArray(value);
+    const prototype = Object.getPrototypeOf(value);
+    if (!isArray && prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError('Metadata must contain only plain objects and arrays');
+    }
+
+    const clone = isArray ? [] : Object.create(prototype);
+    seen.set(value, clone);
+    for (const key of Reflect.ownKeys(value)) {
+      if (typeof key !== 'string') throw new TypeError('Metadata symbol keys are not supported');
+      const descriptor = Object.getOwnPropertyDescriptor(value, key);
+      if (!descriptor.enumerable) continue;
+      if (!('value' in descriptor)) throw new TypeError('Metadata accessors are not supported');
+      clone[key] = this.#cloneMetadataValue(descriptor.value, seen);
+    }
+    return Object.freeze(clone);
   }
 
   #getScope(scopeOrId) {
