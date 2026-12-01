@@ -379,9 +379,9 @@ export class EditorView {
     return this;
   }
 
-  syncFromTextarea() {
+  syncFromTextarea({ deferRender = false } = {}) {
     this.#input.syncFromInput();
-    this.#syncRenderSelection();
+    this.#syncRenderSelection(deferRender);
     return this;
   }
 
@@ -397,7 +397,7 @@ export class EditorView {
     return this;
   }
 
-  #syncRenderSelection() {
+  #syncRenderSelection(deferRender = false) {
     if (!this.#renderer || !this.#core?.document) return;
     const selection = this.#core.selections.primary;
     const anchor = this.#core.document.getOffsetAt(selection.anchor);
@@ -409,7 +409,10 @@ export class EditorView {
       focused: this.#root.activeElement === this.#textarea
     };
     this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
-    this.#renderer.setSelection?.(next);
+    // The input handler schedules a full highlight render on the next frame.
+    // Updating the canvas selection here would draw the previous source once
+    // unnecessarily before that render replaces it.
+    if (!deferRender) this.#renderer.setSelection?.(next);
   }
 
   setLanguage(value) { this.#language.textContent = String(value ?? ''); }
