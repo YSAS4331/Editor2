@@ -7,7 +7,7 @@ import { MemberResolver } from './member-resolver.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { languageRegistry } from '../languages/registry.js';
 
-const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
+const getBindingInitializer = (symbol, symbols, symbolByName, visited = new Set()) => {
   if (!symbol || visited.has(symbol)) return null;
   visited.add(symbol);
 
@@ -17,7 +17,7 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
   // stores the identifier "obj" as the initializer. Follow that binding
   // to the object/array initializer before resolving the binding path.
   while (expression?.type === 'Identifier') {
-    const source = symbols.find(item => item.name === expression.name);
+    const source = symbolByName.get(expression.name);
     if (!source || visited.has(source)) return null;
     visited.add(source);
     expression = source.initializer ?? null;
@@ -46,7 +46,7 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
 
     // A property itself may alias another variable.
     while (expression?.type === 'Identifier') {
-      const source = symbols.find(item => item.name === expression.name);
+      const source = symbolByName.get(expression.name);
       if (!source || visited.has(source)) return null;
       visited.add(source);
       expression = source.initializer ?? null;
@@ -56,7 +56,7 @@ const getBindingInitializer = (symbol, symbols, visited = new Set()) => {
 };
 
 export class CompletionProvider {
-  static complete({ lexer = null, language = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false, extensions = null } = {}) {
+  static complete({ lexer = null, language = null, tokens: providedTokens = null, symbols = [], memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false, extensions = null } = {}) {
     // Delegate embedded-language completion through the active Lexer's
     // region contract. The provider and Editor do not know host-language syntax.
     const embeddedRegion = lexer?.getEmbeddedRegionAt?.(source, position);
@@ -99,7 +99,11 @@ export class CompletionProvider {
     }
 
     const before = source.slice(0, position);
-    const tokens = lexer?.tokenize?.(source) ?? [];
+    // Editor callers pass the exact token snapshot for this source. Keep the
+    // fallback for standalone/embedded callers without a supplied snapshot.
+    const tokens = Array.isArray(providedTokens)
+      ? providedTokens
+      : lexer?.tokenize?.(source) ?? [];
     // Derive the partial identifier from lexer tokens, not source-text regex.
     const identifierTokenTypes = new Set(['identifier', 'className', 'property', 'function', 'contextualKeyword', 'keyword', 'constant', 'tag', 'attribute']);
     const prefixToken = tokens.find(token =>
@@ -146,6 +150,7 @@ export class CompletionProvider {
       symbols: visibleSymbols
     });
 
+    const symbolByName = new Map(symbols.map(symbol => [symbol.name, symbol]));
     const candidates = [];
     const lastSignificant = significant.at(-1);
     // The JavaScript lexer reclassifies names after a dot as "property".
@@ -261,7 +266,7 @@ export class CompletionProvider {
       });
       for (const symbol of visibleSymbols) {
         if (!symbol?.name) continue;
-        const initializer = getBindingInitializer(symbol, symbols);
+        const initializer = getBindingInitializer(symbol, symbols, symbolByName);
         const isFunction = ['function', 'function-name'].includes(symbol.kind) ||
           ['FunctionExpression', 'ArrowFunctionExpression'].includes(initializer?.type);
         const isClass = ['class', 'class-name'].includes(symbol.kind) ||
