@@ -1,0 +1,28 @@
+/** Built-in dark editor theme. Override or replace it through ThemeRegistry. */
+export default Object.freeze({
+  "--one-bg": "#1e1e1e",
+  "--one-fg": "#d4d4d4",
+  "--one-comment": "#6a9955",
+  "--one-keyword": "#c586c0",
+  "--one-ident": "#9cdcfe",
+  "--one-function": "#dcdcaa",
+  "--one-property": "#9cdcfe",
+  "--one-class": "#4ec9b0",
+  "--one-constant": "#4fc1ff",
+  "--one-string": "#ce9178",
+  "--one-number": "#b5cea8",
+  "--one-punc": "#d4d4d4",
+  "--one-template": "#ce9178",
+  "--one-template-expr": "#dcdcaa",
+  "--one-regex": "#d16969",
+  "--one-error-fg": "#f48771",
+  "--one-error-bg": "rgba(244,135,113,.14)",
+  "--one-border": "#3c3c3c",
+  "--one-panel": "#252526",
+  "--one-panel-border": "#3c3c3c",
+  "--one-gutter": "#858585",
+  "--one-gutter-bg": "rgba(255,255,255,.035)",
+  "--one-selection": "rgba(38,79,120,.65)",
+  "--one-muted": "#858585",
+  "--one-placeholder": "#777777"
+});
