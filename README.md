@@ -28,10 +28,13 @@
 
 `type` 属性または JavaScript プロパティで、言語固有の解析モードを指定できます。JavaScript では `script` / `module` を指定します。
 
-```js
+```html
 <com-editor lang="javascript" type="module"></com-editor>
+```
 
-// JavaScript からも設定できます
+JavaScript からも設定できます。
+
+```js
 const editor = document.querySelector('com-editor');
 editor.type = 'module'; // JavaScript: 'script' | 'module'
 ```
