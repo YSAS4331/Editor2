@@ -294,10 +294,11 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'parse:start', { language: this.#lang, length: this.value.length });
     const lang = this.#lang;
     const languageStartedAt = performance.now();
+    const languageCacheHit = this.#preparedLanguages.has(this.#normalizeLang(lang));
     const language = await this.#prepareLanguage(lang);
     this.#recordPerformance('languagePreparation', performance.now() - languageStartedAt, {
       language: lang,
-      cacheHit: this.#preparedLanguages.has(this.#normalizeLang(lang))
+      cacheHit: languageCacheHit
     });
     if (lang !== this.#lang) return null;
     this.#language = language;
