@@ -29,6 +29,7 @@ export class CanvasRenderer extends Renderer {
   #indexedTokens = null;
   #measureCache = new Map();
   #measureCacheLimit = 2048;
+  #fontMetricsCache = new Map();
 
   get element() { return this.#element; }
 
@@ -259,12 +260,25 @@ export class CanvasRenderer extends Renderer {
     const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
     const paddingLeft = Number.parseFloat(style.getPropertyValue('--editor-padding-left')) || 12;
     const tabSize = Math.max(1, Number.parseInt(style.getPropertyValue('--editor-tab-size'), 10) || 2);
-    const metrics = context?.measureText('Mg');
-    const ascent = metrics?.actualBoundingBoxAscent || 10;
-    const descent = metrics?.actualBoundingBoxDescent || 3;
-    const glyphHeight = ascent + descent;
-    const baselineOffset = (lineHeight - glyphHeight) / 2 + ascent;
-    const tabWidth = Math.max(1, context?.measureText(' '.repeat(tabSize)).width || 8);
+    const metricsKey = `${font}\u0000${tabSize}`;
+    let fontMetrics = this.#fontMetricsCache.get(metricsKey);
+    if (!fontMetrics) {
+      const metrics = context?.measureText('Mg');
+      const ascent = metrics?.actualBoundingBoxAscent || 10;
+      const descent = metrics?.actualBoundingBoxDescent || 3;
+      fontMetrics = {
+        ascent,
+        descent,
+        tabWidth: Math.max(1, context?.measureText(' '.repeat(tabSize)).width || 8)
+      };
+      this.#fontMetricsCache.set(metricsKey, fontMetrics);
+      if (this.#fontMetricsCache.size > 32) {
+        this.#fontMetricsCache.delete(this.#fontMetricsCache.keys().next().value);
+      }
+    }
+    const glyphHeight = fontMetrics.ascent + fontMetrics.descent;
+    const baselineOffset = (lineHeight - glyphHeight) / 2 + fontMetrics.ascent;
+    const tabWidth = fontMetrics.tabWidth;
     const firstVisible = Math.max(0,
       Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
     const lastVisible = Math.min(this.#lineStarts.length - 1,
@@ -274,6 +288,7 @@ export class CanvasRenderer extends Renderer {
       context, style, ratio, width, height, font, lineHeight,
       paddingTop, paddingLeft, tabSize, tabWidth, baselineOffset,
       defaultColor: style.color || '#383a42',
+      colorCache: new Map(),
       firstVisible,
       lastVisible,
       selection: this.#model.selection ?? this.#selection
@@ -323,11 +338,13 @@ export class CanvasRenderer extends Renderer {
   }
 
   #resolveColor(type, layout) {
+    if (layout.colorCache.has(type)) return layout.colorCache.get(type);
     let color = this.#model.styles[type] || layout.defaultColor;
     const variable = String(color).match(/^var\((--[^,)]+)\)$/);
     if (variable) {
       color = layout.style.getPropertyValue(variable[1]).trim() || layout.defaultColor;
     }
+    layout.colorCache.set(type, color);
     return color;
   }
 
@@ -343,6 +360,8 @@ export class CanvasRenderer extends Renderer {
     const selection = layout.selection;
     const selectionStart = Math.min(selection.start, selection.end);
     const selectionEnd = Math.max(selection.start, selection.end);
+    const selectionColor = layout.style.getPropertyValue('--one-selection').trim() ||
+      'rgba(75,145,220,.28)';
 
     for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
       const lineStart = this.#lineStarts[lineIndex];
@@ -359,8 +378,7 @@ export class CanvasRenderer extends Renderer {
         if (to > from) {
           const x1 = this.#xAt(context, lineIndex, from, layout);
           const x2 = this.#xAt(context, lineIndex, to, layout);
-          context.fillStyle = layout.style.getPropertyValue('--one-selection').trim() ||
-            'rgba(75,145,220,.28)';
+          context.fillStyle = selectionColor;
           context.fillRect(x1, top, Math.max(1, x2 - x1), layout.lineHeight);
         }
       }
