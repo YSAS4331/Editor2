@@ -68,6 +68,7 @@ class Editor extends HTMLElement {
   #placeholder = '';
   #tab = '  ';
   #language = null;
+  #preparedLanguages = new Map();
   #extensions;
   #lexer = null;
   #parser = null;
@@ -588,34 +589,50 @@ class Editor extends HTMLElement {
   }
 
   async #prepareLanguage(languageId) {
-    const language = await Editor.loadLanguage(languageId);
-    const embeddedIds = new Set();
-    const collect = value => {
-      if (typeof value === 'string') {
-        embeddedIds.add(value);
-      } else if (value && typeof value === 'object') {
-        for (const nested of Object.values(value)) collect(nested);
-      }
-    };
-    collect(language.embeddedLanguages);
+    const key = this.#normalizeLang(languageId);
+    const cached = this.#preparedLanguages.get(key);
+    if (cached) return cached;
 
-    const embedded = await Promise.all([...embeddedIds]
-      .filter(id => id !== languageId && hasLanguageLoader(id))
-      .map(async id => {
-        try { return await Editor.loadLanguage(id); }
-        catch (error) {
-          debug.warn('Editor', 'embedded-language:load-failed (' + id + ')', error);
-          return null;
+    const preparation = (async () => {
+      const language = await Editor.loadLanguage(key);
+      const embeddedIds = new Set();
+      const collect = value => {
+        if (typeof value === 'string') {
+          embeddedIds.add(value);
+        } else if (value && typeof value === 'object') {
+          for (const nested of Object.values(value)) collect(nested);
         }
-      }));
-    const embeddedStyles = Object.assign({}, ...embedded
-      .filter(Boolean)
-      .map(item => Object.fromEntries(Object.entries(item.styles ?? {})
-        .map(([type, style]) => [`${item.id}-${type}`, style]))));
-    return Object.freeze({
-      ...language,
-      styles: Object.freeze({ ...embeddedStyles, ...(language.styles ?? {}) })
-    });
+      };
+      collect(language.embeddedLanguages);
+
+      const embedded = await Promise.all([...embeddedIds]
+        .filter(id => this.#normalizeLang(id) !== key && hasLanguageLoader(id))
+        .map(async id => {
+          try { return await Editor.loadLanguage(id); }
+          catch (error) {
+            debug.warn('Editor', 'embedded-language:load-failed (' + id + ')', error);
+            return null;
+          }
+        }));
+      const embeddedStyles = Object.assign({}, ...embedded
+        .filter(Boolean)
+        .map(item => Object.fromEntries(Object.entries(item.styles ?? {})
+          .map(([type, style]) => [`${item.id}-${type}`, style]))));
+      return Object.freeze({
+        ...language,
+        styles: Object.freeze({ ...embeddedStyles, ...(language.styles ?? {}) })
+      });
+    })();
+
+    this.#preparedLanguages.set(key, preparation);
+    try {
+      return await preparation;
+    } catch (error) {
+      if (this.#preparedLanguages.get(key) === preparation) {
+        this.#preparedLanguages.delete(key);
+      }
+      throw error;
+    }
   }
 
   async #loadLexer() {
