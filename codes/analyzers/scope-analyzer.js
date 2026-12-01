@@ -67,6 +67,7 @@ export class ScopeAnalyzer {
     const scopeEngine = new ScopeEngine();
     const variableManager = new VariableManager();
     const symbolsByVariableId = new Map();
+    const scopeRecordsByEngineId = new Map();
     let nextScopeId = 1;
     const getScopeSymbols = scope => variableManager
       .getSymbolsInScope(scope.engineScope.id)
@@ -89,13 +90,16 @@ export class ScopeAnalyzer {
         });
         const scope = {
           id: nextScopeId++,
-          type,
-          parent,
-          node,
           engineScope,
-          children: []
+          get type() { return engineScope.type; },
+          get node() { return engineScope.node; },
+          get parent() {
+            return engineScope.parent
+              ? scopeRecordsByEngineId.get(engineScope.parent.id) ?? null
+              : null;
+          }
         };
-        parent?.children.push(scope);
+        scopeRecordsByEngineId.set(engineScope.id, scope);
         this._scopes.push(scope);
         return scope;
       },
