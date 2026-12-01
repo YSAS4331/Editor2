@@ -67,129 +67,50 @@ export class ScopeAnalyzer {
     const scopeEngine = new ScopeEngine();
     const variableManager = new VariableManager();
     const symbolsByVariableId = new Map();
-    const scopeRecordsByEngineId = new Map();
-    let nextScopeId = 1;
-    const getScopeSymbols = scope => variableManager
-      .getSymbolsInScope(scope.engineScope.id)
-      .map(record => symbolsByVariableId.get(record.id))
-      .filter(Boolean);
-
-    // This is a JavaScript-facing view over the language-agnostic managers.
-    // Scope/declaration identity and name lookup live in the managers; AST-only
-    // details (initializer nodes, access aggregation, binding paths) stay here.
-    const table = {
-      _scopes: [],
-      createScope(type = 'block', parent = null, node = null) {
-        const hasRange = Number.isSafeInteger(node?.start) &&
-          Number.isSafeInteger(node?.end);
-        const engineScope = scopeEngine.createScope({
-          type,
-          parent: parent?.engineScope ?? null,
-          node: hasRange ? node : null,
-          range: hasRange ? { start: node.start, end: node.end } : null
-        });
-        const scope = {
-          id: nextScopeId++,
-          engineScope,
-          get type() { return engineScope.type; },
-          get node() { return engineScope.node; },
-          get parent() {
-            return engineScope.parent
-              ? scopeRecordsByEngineId.get(engineScope.parent.id) ?? null
-              : null;
-          }
-        };
-        scopeRecordsByEngineId.set(engineScope.id, scope);
-        this._scopes.push(scope);
-        return scope;
-      },
-      declare(scope, name, kind, node, options = {}) {
-        if (!scope || !name) return { symbol: null, duplicate: false };
-        const existing = variableManager.getSymbolsInScope(scope.engineScope.id)
-          .find(symbol => symbol.name === name);
-        if (existing) {
-          return { symbol: symbolsByVariableId.get(existing.id) ?? null, duplicate: true };
-        }
-        const declaration = Number.isSafeInteger(node?.start) &&
-          Number.isSafeInteger(node?.end) && node.end > node.start
-          ? { start: node.start, end: node.end }
-          : null;
-        const initializer = options.initializer ?? null;
-        const initialization = Number.isSafeInteger(initializer?.start) &&
-          Number.isSafeInteger(initializer?.end) && initializer.end > initializer.start
-          ? { start: initializer.start, end: initializer.end }
-          : null;
-        const registered = variableManager.registerSymbol({
-          name,
-          scopeId: scope.engineScope.id,
-          declaration,
-          initialization,
-          metadata: {
-            kind,
-            initialized: options.initialized ?? false,
-            mutable: options.mutable ?? !['const', 'import', 'function-name'].includes(kind),
-            initialValue: options.initialValue ?? null,
-            bindingPath: options.bindingPath ?? []
-          }
-        });
-        const symbol = {
-          name,
-          kind,
-          scope,
-          declaration: node,
-          declarations: [node],
-          references: [],
-          writes: [],
-          writeDetails: [],
-          accesses: [],
-          accessMap: new Map(),
-          initialized: options.initialized ?? false,
-          initializer,
-          initialValue: options.initialValue ?? null,
-          bindingPath: options.bindingPath ?? [],
-          mutable: options.mutable ?? !['const', 'import', 'function-name'].includes(kind),
-          variableId: registered.id
-        };
-        symbolsByVariableId.set(registered.id, symbol);
-        return { symbol, duplicate: false };
-      },
-      resolve(scope, name) {
-        for (let current = scope; current; current = current.parent) {
-          const match = variableManager.getSymbolsInScope(current.engineScope.id)
-            .find(symbol => symbol.name === name);
-          if (match) return symbolsByVariableId.get(match.id) ?? null;
-        }
-        return null;
-      },
-      get scopes() { return [...this._scopes]; },
-      get symbols() {
-        return variableManager.getSymbols()
-          .map(record => symbolsByVariableId.get(record.id))
-          .filter(Boolean);
-      },
-      toJSON() {
-        return this._scopes.map(scope => ({
-          id: scope.id,
-          type: scope.type,
-          parent: scope.parent?.id ?? null,
-          symbols: getScopeSymbols(scope).map(symbol => ({
-            name: symbol.name,
-            kind: symbol.kind,
-            declaration: symbol.declaration,
-            references: [...symbol.references],
-            writes: [...symbol.writes],
-            writeDetails: [...symbol.writeDetails],
-            accesses: symbol.accesses.map(access => ({ ...access })),
-            initialValue: symbol.initialValue,
-            bindingPath: symbol.bindingPath,
-            mutable: symbol.mutable
-          }))
-        }));
+    const symbolIds = new WeakMap();
+    const scopeNodes = new Map();
+    const accessesBySymbolId = new Map();
+    const getScopeNode = scope => getScopeNode(scope) ?? scopeNodes.get(scope.id) ?? null;
+    const getScopeSymbols = scope => variableManager.getSymbolsInScope(scope.id).map(record => symbolsByVariableId.get(record.id)).filter(Boolean);
+    const getSymbolRecord = symbol => variableManager.getSymbol(symbolIds.get(symbol));
+    let createScope = (type = 'block', parent = null, node = null) => {
+      const hasRange = Number.isSafeInteger(node?.start) && Number.isSafeInteger(node?.end);
+      const scope = scopeEngine.createScope({ type, parent, node: hasRange ? node : null, range: hasRange ? { start: node.start, end: node.end } : null });
+      if (!hasRange && node) scopeNodes.set(scope.id, node);
+      return scope;
+    };
+    let registerDeclaration = (scope, name, kind, node, options = {}) => {
+      if (!scope || !name) return { symbol: null, duplicate: false };
+      const existing = variableManager.getSymbolsInScope(scope.id).find(symbol => symbol.name === name);
+      if (existing) return { symbol: symbolsByVariableId.get(existing.id) ?? null, duplicate: true };
+      const declaration = Number.isSafeInteger(node?.start) && Number.isSafeInteger(node?.end) && node.end > node.start ? { start: node.start, end: node.end } : null;
+      const initializer = options.initializer ?? null;
+      const initialization = Number.isSafeInteger(initializer?.start) && Number.isSafeInteger(initializer?.end) && initializer.end > initializer.start ? { start: initializer.start, end: initializer.end } : null;
+      const registered = variableManager.registerSymbol({
+        name, scopeId: scope.id, declaration, initialization,
+        metadata: { kind, initialized: options.initialized ?? false, mutable: options.mutable ?? !['const', 'import', 'function-name'].includes(kind), initialValue: options.initialValue ?? null, bindingPath: options.bindingPath ?? [] }
+      });
+      const symbol = { scope, declaration: node, initializer };
+      symbolsByVariableId.set(registered.id, symbol);
+      symbolIds.set(symbol, registered.id);
+      accessesBySymbolId.set(registered.id, new Map());
+      return { symbol, duplicate: false };
+    };
+    const resolveSymbol = (scope, name) => {
+      for (let current = scope; current; current = current.parent) {
+        const match = variableManager.getSymbolsInScope(current.id).find(symbol => symbol.name === name);
+        if (match) return symbolsByVariableId.get(match.id) ?? null;
       }
+      return null;
     };
     const diagnostics = [];
     const references = [];
-    const root = table.createScope('global', null, ast);
+    let declare = (scope, name, kind, node, options) => {
+      const result = registerDeclaration(scope, name, kind, node, options);
+      if (result.duplicate) report(`「${name}」はこのスコープですでに宣言されています。`, node, 'duplicate-declaration');
+      return result.symbol;
+    };
+    const root = createScope('global', null, ast);
     let activeFragment = null;
     const addReference = (node, scope, write = false, writeDetail = null) => {
       const item = { node, scope, write, writeDetail };
@@ -205,11 +126,6 @@ export class ScopeAnalyzer {
       code,
       source: 'ScopeAnalyzer'
     }));
-    const declare = (scope, name, kind, node, options) => {
-      const result = table.declare(scope, name, kind, node, options);
-      if (result.duplicate) report(`「${name}」はこのスコープですでに宣言されています。`, node, 'duplicate-declaration');
-      return result.symbol;
-    };
     const patternNames = (pattern, callback, path = []) => {
       if (!pattern) return;
       if (pattern.type === 'Identifier') callback(pattern.name, pattern, path);
@@ -279,12 +195,12 @@ export class ScopeAnalyzer {
           node.body?.forEach(child => visit(child, scope, node, 'body'));
           return;
         case 'BlockStatement': {
-          const blockScope = table.createScope('block', scope, node);
+          const blockScope = createScope('block', scope, node);
           node.body?.forEach(child => visit(child, blockScope, node, 'body'));
           return;
         }
         case 'StaticBlock': {
-          const staticScope = table.createScope('static-block', scope, node);
+          const staticScope = createScope('static-block', scope, node);
           node.body?.forEach(child => visit(child, staticScope, node, 'body'));
           return;
         }
@@ -334,7 +250,7 @@ export class ScopeAnalyzer {
           // A named function expression has a private name environment.
           let parameterParent = scope;
           if (node.type === 'FunctionExpression' && node.id) {
-            const nameScope = table.createScope('function-name', scope, node);
+            const nameScope = createScope('function-name', scope, node);
             declare(nameScope, node.id.name, 'function-name', node.id, {
               initialized: true,
               mutable: false
@@ -347,11 +263,11 @@ export class ScopeAnalyzer {
             start: node.start,
             end: node.body?.start ?? node.end
           };
-          const parameterScope = table.createScope('function-params', parameterParent, parameterNode);
+          const parameterScope = createScope('function-params', parameterParent, parameterNode);
           node.params?.forEach(param => bindPattern(param, parameterScope, 'param', true));
 
           // The body has its own function var-scope under the parameter scope.
-          const bodyScope = table.createScope('function', parameterScope, node.body ?? node);
+          const bodyScope = createScope('function', parameterScope, node.body ?? node);
           if (node.body?.type === 'BlockStatement') {
             node.body.body?.forEach(child => visit(child, bodyScope, node.body, 'body'));
           } else {
@@ -364,7 +280,7 @@ export class ScopeAnalyzer {
           if (node.type === 'ClassDeclaration' && node.id) {
             declare(scope, node.id.name, 'class', node.id, { initialized: true, mutable: true });
           }
-          const classScope = table.createScope('class', scope, node);
+          const classScope = createScope('class', scope, node);
           if (node.type === 'ClassExpression' && node.id) {
             // A named class expression's name is private to the class body.
             declare(classScope, node.id.name, 'class-name', node.id, {
@@ -377,7 +293,7 @@ export class ScopeAnalyzer {
           return;
         }
         case 'CatchClause': {
-          const catchScope = table.createScope('catch', scope, node);
+          const catchScope = createScope('catch', scope, node);
           bindPattern(node.param, catchScope, 'catch', true);
           visit(node.body, catchScope, node, 'body');
           return;
@@ -385,7 +301,7 @@ export class ScopeAnalyzer {
         case 'ForStatement':
         case 'ForInStatement':
         case 'ForOfStatement': {
-          const loopScope = table.createScope('block', scope, node);
+          const loopScope = createScope('block', scope, node);
           visit(node.init ?? node.left, loopScope, node, node.init ? 'init' : 'left');
           if (node.right) visit(node.right, loopScope, node, 'right');
           if (node.test) visit(node.test, loopScope, node, 'test');
@@ -398,7 +314,7 @@ export class ScopeAnalyzer {
           if (node.computed) visit(node.key, scope, node, 'key');
           if (node.value) visit(node.value, scope, node, 'value');
           else {
-            const methodScope = table.createScope('function', scope, node);
+            const methodScope = createScope('function', scope, node);
             node.params?.forEach(param => bindPattern(param, methodScope, 'param', true));
             if (node.body?.type === 'BlockStatement') node.body.body?.forEach(child => visit(child, methodScope, node.body, 'body'));
           }
@@ -495,10 +411,10 @@ export class ScopeAnalyzer {
       const scopeIds = new Map([[scope, 0]]);
       let nextScopeId = 1;
       const previousFragment = activeFragment;
-      const previousCreateScope = table.createScope;
-      const previousDeclare = table.declare;
+      const previousCreateScope = createScope;
+      const previousDeclare = registerDeclaration;
       activeFragment = { events, scopeIds };
-      table.createScope = (scopeType = 'block', parentScope = null, scopeNode = null) => {
+      createScope = (scopeType = 'block', parentScope = null, scopeNode = null) => {
         const parentId = scopeIds.get(parentScope) ?? 0;
         const created = originalCreateScope(scopeType, parentScope, scopeNode);
         const scopeId = nextScopeId++;
@@ -506,7 +422,7 @@ export class ScopeAnalyzer {
         events.push({ type: 'scope', scopeId, parentId, scopeType, node: scopeNode });
         return created;
       };
-      table.declare = (targetScope, name, kind, declarationNode, options = {}) => {
+      registerDeclaration = (targetScope, name, kind, declarationNode, options = {}) => {
         events.push({
           type: 'declare',
           scopeId: scopeIds.get(targetScope) ?? 0,
@@ -519,8 +435,8 @@ export class ScopeAnalyzer {
         visitNode(node, scope, parent, key);
         scopeFragmentCache.set(node, Object.freeze({ events: Object.freeze(events) }));
       } finally {
-        table.createScope = previousCreateScope;
-        table.declare = previousDeclare;
+        createScope = previousCreateScope;
+        registerDeclaration = previousDeclare;
         activeFragment = previousFragment;
       }
     };
@@ -560,8 +476,8 @@ export class ScopeAnalyzer {
       visitNode(node, scope, parent, key);
     };
 
-    const originalCreateScope = table.createScope.bind(table);
-    const originalDeclare = table.declare.bind(table);
+    const originalCreateScope = createScope;
+    const originalDeclare = registerDeclaration;
     const analysisTopLevelNodes = ast?.type === 'Program' ? (ast.body ?? []) : [ast];
     let reusedStatements = 0;
     let analyzedStatements = 0;
@@ -573,85 +489,59 @@ export class ScopeAnalyzer {
     // changed declaration, rather than treating every edit as globally relevant.
     const scopeDependencies = new Map();
     const scopeDependsOn = new Map();
-    const unresolvedReferences = new Map();
-    const referencesByScope = new Map();
-    const resolvedReferenceScopes = new Map();
-    const unresolvedReferenceItems = [];
+    const unresolvedAccesses = new Map();
     const declarationSymbols = new Map();
-    for (const symbol of table.symbols) {
-      if (symbol.declaration && !declarationSymbols.has(symbol.declaration)) {
-        declarationSymbols.set(symbol.declaration, symbol);
-      }
+    for (const record of variableManager.getSymbols()) {
+      const symbol = symbolsByVariableId.get(record.id);
+      if (symbol?.declaration && !declarationSymbols.has(symbol.declaration)) declarationSymbols.set(symbol.declaration, symbol);
     }
-
-    // Resolution is performed by the JavaScript policy layer while the
-    // generic VariableManager supplies declarations in each lexical scope.
-    const resolveInSemanticScopes = (scope, name) => table.resolve(scope, name);
-
+    const resolveInSemanticScopes = resolveSymbol;
     const environmentTokens = new Map();
-    for (const scope of table.scopes) {
-      const key = scope.type === 'global' ? globalEnvironmentKey : scope.node;
+    for (const scope of scopeEngine.scopes) {
+      const node = getScopeNode(scope);
+      const key = scope.type === 'global' ? globalEnvironmentKey : node;
       const parentToken = scope.parent ? environmentTokens.get(scope.parent) : null;
-      const localEntries = getScopeSymbols(scope).map(symbol => ({
-        name: symbol.name,
-        kind: symbol.kind,
-        declaration: symbol.declaration
+      const localEntries = variableManager.getSymbolsInScope(scope.id).map(record => ({
+        name: record.name, kind: record.metadata.kind,
+        declaration: symbolsByVariableId.get(record.id)?.declaration ?? null
       }));
       let token = null;
       if (key && typeof key === 'object') {
         let byType = scopeEnvironmentCache.get(key);
         if (!byType) scopeEnvironmentCache.set(key, byType = new Map());
         const previous = byType.get(scope.type);
-        const unchanged = previous &&
-          previous.parentToken === parentToken &&
+        const unchanged = previous && previous.parentToken === parentToken &&
           previous.entries.length === localEntries.length &&
-          previous.entries.every((entry, index) =>
-            entry.name === localEntries[index].name &&
-            entry.kind === localEntries[index].kind &&
-            entry.declaration === localEntries[index].declaration
-          );
+          previous.entries.every((entry, index) => entry.name === localEntries[index].name && entry.kind === localEntries[index].kind && entry.declaration === localEntries[index].declaration);
         token = unchanged ? previous.token : Object.freeze({});
         byType.set(scope.type, { parentToken, entries: localEntries, token });
-      } else {
-        token = Object.freeze({});
-      }
+      } else token = Object.freeze({});
       environmentTokens.set(scope, token);
     }
-
     let resolvedReferencesReused = 0;
     let resolvedReferencesAnalyzed = 0;
     for (const item of references) {
-      let scopeReferences = referencesByScope.get(item.scope);
-      if (!scopeReferences) referencesByScope.set(item.scope, scopeReferences = []);
-      scopeReferences.push(item);
-
       const environmentToken = environmentTokens.get(item.scope);
       const cachedBinding = referenceResolutionCache.get(item.node);
       let symbol;
-      if (cachedBinding &&
-          cachedBinding.name === item.node.name &&
-          cachedBinding.environmentToken === environmentToken) {
-        const cachedDeclaration = cachedBinding.declaration
-          ? declarationSymbols.get(cachedBinding.declaration) ?? null
-          : null;
-        symbol = cachedDeclaration;
+      if (cachedBinding && cachedBinding.name === item.node.name && cachedBinding.environmentToken === environmentToken) {
+        symbol = cachedBinding.declaration ? declarationSymbols.get(cachedBinding.declaration) ?? null : null;
         resolvedReferencesReused++;
       } else {
         symbol = resolveInSemanticScopes(item.scope, item.node.name);
-        referenceResolutionCache.set(item.node, {
-          name: item.node.name,
-          environmentToken,
-          declaration: symbol?.declaration ?? null
-        });
+        referenceResolutionCache.set(item.node, { name: item.node.name, environmentToken, declaration: symbol?.declaration ?? null });
         resolvedReferencesAnalyzed++;
       }
-      resolvedReferenceScopes.set(item, symbol?.scope.id ?? null);
       if (!symbol) {
-        unresolvedReferenceItems.push(item);
-        let unresolved = unresolvedReferences.get(item.scope);
-        if (!unresolved) unresolvedReferences.set(item.scope, unresolved = new Set());
-        unresolved.add(item.node.name);
-        if (item.write) report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
+        let byNode = unresolvedAccesses.get(item.scope);
+        if (!byNode) unresolvedAccesses.set(item.scope, byNode = new Map());
+        let access = byNode.get(item.node);
+        if (!access) byNode.set(item.node, access = { node: item.node, read: false, write: false, writeDetail: null });
+        if (item.write) {
+          access.write = true;
+          access.writeDetail = item.writeDetail ?? access.writeDetail;
+          report(`未宣言の識別子「${item.node.name}」への代入です。`, item.node, 'undefined-assignment');
+        } else access.read = true;
         continue;
       }
       if (symbol.scope !== item.scope) {
@@ -662,37 +552,16 @@ export class ScopeAnalyzer {
         if (!dependencies) scopeDependsOn.set(item.scope, dependencies = new Set());
         dependencies.add(symbol.scope);
       }
-      let access = symbol.accessMap.get(item.node);
-      if (!access) {
-        access = {
-          node: item.node,
-          read: false,
-          write: false,
-          operator: item.writeDetail?.operator ?? null,
-          type: item.writeDetail?.type ?? 'read',
-          prefix: item.writeDetail?.prefix ?? null
-        };
-        symbol.accessMap.set(item.node, access);
-        symbol.accesses.push(access);
-        accessScopes.set(access, item.scope);
-      }
+      const symbolId = symbolIds.get(symbol);
+      const accesses = accessesBySymbolId.get(symbolId);
+      let access = accesses.get(item.node);
+      if (!access) accesses.set(item.node, access = { node: item.node, scope: item.scope, read: false, write: false, writeDetail: null });
       if (item.write) {
-        symbol.writes.push(item.node);
         access.write = true;
-        if (item.writeDetail) {
-          access.operator = item.writeDetail.operator;
-          access.type = item.writeDetail.type;
-          access.prefix = item.writeDetail.prefix;
-          symbol.writeDetails.push(Object.freeze({ node: item.node, ...item.writeDetail }));
-        }
-      } else {
-        symbol.references.push(item.node);
-        access.read = true;
-        if (!access.write) access.type = 'read';
-      }
-      if (item.write && !symbol.mutable) {
-        report(`「${symbol.name}」は再代入できません（${symbol.kind}）。`, item.node, 'constant-assignment');
-      }
+        access.writeDetail = item.writeDetail ?? access.writeDetail;
+      } else access.read = true;
+      const record = getSymbolRecord(symbol);
+      if (item.write && !record.metadata.mutable) report(`「${record.name}」は再代入できません（${record.metadata.kind}）。`, item.node, 'constant-assignment');
     }
 
     // Build recursive member metadata for dot completion.
@@ -843,20 +712,124 @@ export class ScopeAnalyzer {
       instances: Object.freeze(Object.fromEntries(instances)),
       objects: Object.freeze(Object.fromEntries(objects))
     });
-    const scopeIndex = Object.freeze(table.scopes.map(scope => {
-      const declared = getScopeSymbols(scope);
-      const dependedBy = [...(scopeDependencies.get(scope) ?? [])].map(item => item.id);
+    const referenceNodesById = new Map();
+    for (const record of variableManager.getSymbols()) {
+      for (const access of accessesBySymbolId.get(record.id)?.values() ?? []) {
+        const node = access.node;
+        if (!Number.isSafeInteger(node?.start) || !Number.isSafeInteger(node?.end) || node.end <= node.start) continue;
+        const reference = variableManager.addReference(record.id, {
+          start: node.start, end: node.end,
+          access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
+          scopeId: access.scope.id,
+          metadata: { operator: access.writeDetail?.operator ?? null, type: access.writeDetail?.type ?? (access.write ? 'write' : 'read'), prefix: access.writeDetail?.prefix ?? null }
+        });
+        referenceNodesById.set(reference.id, node);
+      }
+    }
+    for (const [scope, byNode] of unresolvedAccesses) {
+      for (const access of byNode.values()) {
+        const node = access.node;
+        if (!Number.isSafeInteger(node?.start) || !Number.isSafeInteger(node?.end) || node.end <= node.start) continue;
+        variableManager.addUnresolvedReference({
+          name: node.name, start: node.start, end: node.end,
+          access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
+          scopeId: scope.id, metadata: access.writeDetail
+        });
+      }
+    }
+
+    const referenceIndex = new Map();
+    const unresolvedIndex = new Map();
+    const addScopeReference = (scopeId, item) => {
+      let items = referenceIndex.get(scopeId);
+      if (!items) referenceIndex.set(scopeId, items = []);
+      items.push(item);
+    };
+    for (const record of variableManager.getSymbols()) {
+      for (const reference of record.references) addScopeReference(reference.scopeId, {
+        name: record.name, start: reference.start, end: reference.end,
+        write: reference.access !== 'read', resolvedScopeId: record.scopeId
+      });
+    }
+    for (const reference of variableManager.getUnresolvedReferences()) {
+      addScopeReference(reference.scopeId, {
+        name: reference.name, start: reference.start, end: reference.end,
+        write: reference.access !== 'read', resolvedScopeId: null
+      });
+      let names = unresolvedIndex.get(reference.scopeId);
+      if (!names) unresolvedIndex.set(reference.scopeId, names = new Set());
+      names.add(reference.name);
+    }
+    for (const items of referenceIndex.values()) items.sort((a,b) => a.start-b.start || a.end-b.end);
+
+    const symbols = variableManager.getSymbols().map(record => {
+      const symbol = symbolsByVariableId.get(record.id);
+      const metadata = record.metadata ?? {};
+      const accesses = record.references.map(reference => Object.freeze({
+        node: referenceNodesById.get(reference.id),
+        read: reference.access !== 'write', write: reference.access !== 'read',
+        operator: reference.metadata?.operator ?? null,
+        type: reference.metadata?.type ?? (reference.access === 'read' ? 'read' : 'write'),
+        prefix: reference.metadata?.prefix ?? null
+      }));
+      const references = record.references.filter(reference => reference.access !== 'write').map(reference => referenceNodesById.get(reference.id)).filter(Boolean);
+      const writes = record.writes.map(reference => referenceNodesById.get(reference.id)).filter(Boolean);
+      const writeDetails = record.writes.filter(reference => reference.metadata?.type).map(reference => Object.freeze({ node: referenceNodesById.get(reference.id), ...reference.metadata }));
       return Object.freeze({
+        name: record.name, kind: metadata.kind,
+        scope: scopeEngine.getScope(record.scopeId)?.type ?? null, scopeId: record.scopeId,
+        declaration: symbol?.declaration ?? null,
+        references: Object.freeze(references), writes: Object.freeze(writes),
+        writeDetails: Object.freeze(writeDetails), accesses: Object.freeze(accesses),
+        mutable: metadata.mutable, initialValue: metadata.initialValue,
+        initializer: symbol?.initializer ?? null,
+        bindingPath: Object.freeze([...(metadata.bindingPath ?? [])])
+      });
+    });
+    const symbolViewsById = new Map(variableManager.getSymbols().map((record,index) => [record.id,symbols[index]]));
+    const scopes = Object.freeze(scopeEngine.scopes.map(scope => ({
+      id: scope.id, type: scope.type, parent: scope.parent?.id ?? null,
+      symbols: variableManager.getSymbolsInScope(scope.id).map(record => {
+        const symbol = symbolViewsById.get(record.id);
+        return {
+          name:symbol.name, kind:symbol.kind, declaration:symbol.declaration,
+          references:[...symbol.references], writes:[...symbol.writes],
+          writeDetails:[...symbol.writeDetails], accesses:symbol.accesses.map(access=>({...access})),
+          initialValue:symbol.initialValue, bindingPath:symbol.bindingPath, mutable:symbol.mutable
+        };
+      })
+    })));
+    const scopeIndex = Object.freeze(scopeEngine.scopes.map(scope => {
+      const declared = variableManager.getSymbolsInScope(scope.id);
+      const dependedBy = [...(scopeDependencies.get(scope) ?? [])].map(item => item.id);
+      const node = getScopeNode(scope);
+      return Object.freeze({
+        id:scope.id, type:scope.type, parentId:scope.parent?.id ?? null,
+        start:node?.start ?? scope.start ?? 0,
+        end:node?.end ?? scope.end ?? node?.start ?? scope.start ?? 0,
+        declarations:Object.freeze(declared.map(record=>record.name)),
+        declarationRanges:Object.freeze(declared.map(record=>Object.freeze({
+          name:record.name, start:record.declaration?.start ?? node?.start ?? scope.start ?? 0,
+          end:record.declaration?.end ?? record.declaration?.start ?? node?.start ?? scope.start ?? 0
+        }))),
+        references:Object.freeze((referenceIndex.get(scope.id) ?? []).map(item=>Object.freeze(item))),
+        unresolved:Object.freeze([...(unresolvedIndex.get(scope.id) ?? [])]),
+        dependsOn:Object.freeze([...(scopeDependsOn.get(scope) ?? [])].map(item=>item.id)),
+        dependedBy:Object.freeze(dependedBy)
+      });
+    }));
+
+    return Object.freeze({
         id: scope.id,
         type: scope.type,
         parentId: scope.parent?.id ?? null,
-        start: scope.node?.start ?? 0,
-        end: scope.node?.end ?? scope.node?.start ?? 0,
+        start: getScopeNode(scope)?.start ?? 0,
+        end: getScopeNode(scope)?.end ?? getScopeNode(scope)?.start ?? 0,
         declarations: Object.freeze(declared.map(symbol => symbol.name)),
         declarationRanges: Object.freeze(declared.map(symbol => Object.freeze({
           name: symbol.name,
-          start: symbol.declaration?.start ?? scope.node?.start ?? 0,
-          end: symbol.declaration?.end ?? symbol.declaration?.start ?? scope.node?.start ?? 0
+          start: symbol.declaration?.start ?? getScopeNode(scope)?.start ?? 0,
+          end: symbol.declaration?.end ?? symbol.declaration?.start ?? getScopeNode(scope)?.start ?? 0
         }))),
         references: Object.freeze((referencesByScope.get(scope) ?? [])
           .map(item => Object.freeze({
@@ -871,7 +844,7 @@ export class ScopeAnalyzer {
         dependedBy: Object.freeze(dependedBy)
       });
     }));
-    const symbols = table.symbols.map(symbol => Object.freeze({
+    const symbols = variableManager.getSymbols().map(record => symbolsByVariableId.get(record.id)).filter(Boolean).map(symbol => Object.freeze({
       name: symbol.name,
       kind: symbol.kind,
       scope: symbol.scope.type,
@@ -944,7 +917,7 @@ export class ScopeAnalyzer {
       scopes: Object.freeze(table.toJSON()),
       scopeIndex,
       diagnostics: Object.freeze(diagnostics),
-      table,
+
       memberIndex,
       incremental: Object.freeze({
         totalStatements: analysisTopLevelNodes.length,
