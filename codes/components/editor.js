@@ -885,7 +885,7 @@ class Editor extends HTMLElement {
     this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
       this.#getVisibleDiagnostics(source),
       this.#diagnosticManager.getDiff());
-    this.#recordPerformance('domRenderer', performance.now() - renderStartedAt, {
+    this.#recordPerformance('canvasRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
       tokenCount: tokens?.length ?? 0
     });
