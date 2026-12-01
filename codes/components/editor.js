@@ -367,26 +367,13 @@ class Editor extends HTMLElement {
     } catch (error) {
       debug.warn('Completion', 'analysis:failed', error);
     }
-    const scopes = analysis?.analysis?.table?.scopes ?? [];
-    const containingScopes = scopes.filter(scope => {
-      const node = scope.node;
-      if (!node || !Number.isFinite(node.start) || !Number.isFinite(node.end)) {
-        return scope.type === 'global';
-      }
-      // The Program scope includes EOF; lexical scopes end immediately after
-      // their closing token, so the caret after that token is outside them.
-      return node.start <= position &&
-        (scope.type === 'global' ? position <= node.end : position < node.end);
-    });
-    const depthOf = scope => {
-      let depth = 0;
-      for (let current = scope; current?.parent; current = current.parent) depth++;
-      return depth;
-    };
-    const activeScope = containingScopes.sort((a, b) =>
-      depthOf(b) - depthOf(a) ||
-      (a.node.end - a.node.start) - (b.node.end - b.node.start)
-    )[0] ?? scopes.find(scope => scope.type === 'global');
+    // ScopeEngine is the canonical scope store. Do not read the removed
+    // SymbolTable projection here: its scope objects no longer exist.
+    const scopeEngine = analysis?.analysis?.scopeEngine;
+    const scopes = scopeEngine?.scopes ?? [];
+    const activeScope = scopeEngine?.getScopeAt(position, { includeEnd: false }) ??
+      scopeEngine?.roots.find(scope => scope.type === 'global') ??
+      scopes.find(scope => scope.type === 'global');
     const visibleScopeIds = new Set();
     for (let scope = activeScope; scope; scope = scope.parent) {
       visibleScopeIds.add(scope.id);
