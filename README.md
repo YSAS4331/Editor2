@@ -54,6 +54,22 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 | `disabled` | 編集無効 |
 | `renderer` | 描画方式（`canvas`） |
 
+## Runtime editor settings
+
+`editor.editorSettings` で、言語定義の編集設定を実行時に上書きできます。指定した項目だけが反映されます。
+
+```js
+const editor = document.querySelector('com-editor');
+
+editor.editorSettings = {
+  indent: { tabSize: 4, insertSpaces: true },
+  showSyntaxError: true,
+  theme: 'dark'
+};
+```
+
+テーマは `light` / `dark` / `dracula` / `nord` に対応します。テーマ設定は背景・文字・構文色・選択範囲・補完 UI などに反映されます。省略時はライトテーマです。
+
 ## Architecture
 
 Editor2 は、エディタ共通機能と言語固有の処理を分離しています。
