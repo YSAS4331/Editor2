@@ -548,6 +548,7 @@ export class ScopeAnalyzer {
         };
         symbol.accessMap.set(item.node, access);
         symbol.accesses.push(access);
+        accessScopes.set(access, item.scope);
       }
       if (item.write) {
         symbol.writes.push(item.node);
@@ -817,9 +818,7 @@ export class ScopeAnalyzer {
           start: node.start,
           end: node.end,
           access: access.read && access.write ? 'readwrite' : access.write ? 'write' : 'read',
-          scopeId: scopeObjects.get(references.find(item =>
-            item.node === node && table.resolve(item.scope, symbol.name) === symbol
-          )?.scope ?? symbol.scope).id,
+          scopeId: scopeObjects.get(accessScopes.get(access) ?? symbol.scope).id,
           metadata: {
             operator: access.operator,
             type: access.type,
