@@ -13,6 +13,7 @@ let nextManagerInstanceId = 1;
 export class VariableManager {
   #instanceId = nextManagerInstanceId++;
   #symbols = new Map();
+  #symbolsByScope = new Map();
   #references = new Map();
   #unresolvedReferences = new Map();
   #nextSymbolId = 1;
@@ -60,6 +61,14 @@ export class VariableManager {
     };
 
     this.#symbols.set(id, symbol);
+
+    let scopeSymbols = this.#symbolsByScope.get(scopeId);
+    if (!scopeSymbols) {
+      scopeSymbols = new Map();
+      this.#symbolsByScope.set(scopeId, scopeSymbols);
+    }
+    scopeSymbols.set(id, symbol);
+
     return this.#snapshotSymbol(symbol);
   }
 
@@ -75,9 +84,9 @@ export class VariableManager {
   /** Returns symbols whose scopeId exactly matches the supplied ID. */
   getSymbolsInScope(scopeId) {
     this.#assertScopeId(scopeId);
-    return [...this.#symbols.values()]
-      .filter(symbol => symbol.scopeId === scopeId)
-      .map(symbol => this.#snapshotSymbol(symbol));
+    const scopeSymbols = this.#symbolsByScope.get(scopeId);
+    if (!scopeSymbols) return [];
+    return [...scopeSymbols.values()].map(symbol => this.#snapshotSymbol(symbol));
   }
 
   /** Returns resolved references for one symbol in registration order. */
@@ -209,12 +218,18 @@ export class VariableManager {
 
     for (const reference of symbol.references) this.#references.delete(reference.id);
     this.#symbols.delete(id);
+
+    const scopeSymbols = this.#symbolsByScope.get(symbol.scopeId);
+    scopeSymbols?.delete(id);
+    if (scopeSymbols?.size === 0) this.#symbolsByScope.delete(symbol.scopeId);
+
     return true;
   }
 
   /** Removes all data. Generated IDs are not reused during this instance's lifetime. */
   clear() {
     this.#symbols.clear();
+    this.#symbolsByScope.clear();
     this.#references.clear();
     this.#unresolvedReferences.clear();
   }
