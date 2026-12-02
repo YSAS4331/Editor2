@@ -84,6 +84,7 @@ class Editor extends HTMLElement {
   #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
   #highlightFrame = 0;
+  #analysisTimer = 0;
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
@@ -139,6 +140,10 @@ class Editor extends HTMLElement {
     if (this.#highlightFrame) {
       cancelAnimationFrame(this.#highlightFrame);
       this.#highlightFrame = 0;
+    }
+    if (this.#analysisTimer) {
+      clearTimeout(this.#analysisTimer);
+      this.#analysisTimer = 0;
     }
     this.#loadId++;
   }
@@ -848,9 +853,39 @@ class Editor extends HTMLElement {
   }
 
 
+  #scheduleSemanticAnalysis(source, parsed, tokens) {
+    if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
+    this.#analysisTimer = 0;
+    if (!parsed?.ast || !this.#connected) return;
+
+    // Scope analysis is intentionally kept off the input/render critical path.
+    // Wait briefly for a typing pause, then publish only if this source is still
+    // current. Parsing and syntax highlighting remain synchronous/incremental.
+    this.#analysisTimer = setTimeout(() => {
+      this.#analysisTimer = 0;
+      if (!this.#connected || this.value !== source) return;
+
+      try {
+        const analysis = this.#getAnalysis(parsed, source);
+        if (this.value !== source) return;
+
+        this.#diagnosticManager.update(source, analysis?.diagnostics ?? parsed.diagnostics ?? []);
+        this.#diagnosticSource = source;
+        const highlighted = applyAstHighlights(tokens, parsed.ast, analysis?.analysis?.memberIndex);
+        this.#renderedHighlight = Object.freeze({ source, tokens: highlighted });
+        this.#view.renderHighlight(source, highlighted, this.#language?.styles ?? {},
+          this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff());
+      } catch (error) {
+        debug.error('Editor', 'semantic-analysis:failed', error);
+      }
+    }, 120);
+  }
+
   #getTokens(source) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) {
+      if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
+      this.#analysisTimer = 0;
       this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return null;
@@ -858,14 +893,17 @@ class Editor extends HTMLElement {
 
     try {
       const tokens = this.#tokenizeSource(source);
-      // Semantic styling is derived from the AST, never from Lexer lookahead.
       if (this.#parser?.parse) {
         const parsed = this.#getParsedSource(tokens, source);
-        const analysis = parsed?.ast ? this.#getAnalysis(parsed, source) : null;
-        this.#diagnosticManager.update(source, analysis?.diagnostics ?? parsed?.diagnostics ?? []);
+        // Parser diagnostics and syntax highlighting are immediately available.
+        // The more expensive scope/member analysis runs after typing settles.
+        this.#diagnosticManager.update(source, parsed?.diagnostics ?? []);
         this.#diagnosticSource = source;
-        return applyAstHighlights(tokens, parsed?.ast, analysis?.analysis?.memberIndex);
+        this.#scheduleSemanticAnalysis(source, parsed, tokens);
+        return applyAstHighlights(tokens, parsed?.ast, null);
       }
+      if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
+      this.#analysisTimer = 0;
       this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return tokens;
