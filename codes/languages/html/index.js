@@ -210,12 +210,14 @@ export const HTMLLanguage = Object.freeze({
           keys: Object.freeze(['"']),
           close: '"',
           match: context => {
-            const { source, start, event, ast, token } = context;
+            const { source, start, event, token } = context;
             if (event.key === 'Backspace') {
               return source[start - 1] === '"' && source[start] === '"'
                 ? { open: '"', close: '"' } : null;
             }
-            if (event.key !== '"' || token?.type === 'string' || token?.language || !ast) return null;
+            if (event.key !== '"' || token?.type === 'string' || token?.language) return null;
+            const ast = context.ast;
+            if (!ast) return null;
             const visit = node => {
               if (!node || typeof node !== 'object') return false;
               if (node.type === 'Element' && node.start < start) {
