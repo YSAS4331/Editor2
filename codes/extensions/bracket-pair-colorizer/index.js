@@ -57,7 +57,7 @@ export const BracketPairColorizer = Object.freeze({
           if (disposed) break;
           const lexer = language.lexer;
           if (!lexer || typeof lexer.tokenize !== 'function') {
-            context.decorations.clear();
+            context.decorations.replaceAll([]);
             continue;
           }
 
@@ -81,7 +81,7 @@ export const BracketPairColorizer = Object.freeze({
             matches.push({ from: bracket.start, to: bracket.start + 1, color });
           }
 
-          context.decorations.clear();
+          context.decorations.replaceAll([]);
           for (const match of matches) {
             context.decorations.add({
               from: match.from,
@@ -114,7 +114,7 @@ export const BracketPairColorizer = Object.freeze({
       },
       dispose() {
         disposed = true;
-        context.decorations.clear();
+        context.decorations.replaceAll([]);
       }
     };
   },
