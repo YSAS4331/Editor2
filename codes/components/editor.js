@@ -85,6 +85,7 @@ class Editor extends HTMLElement {
   #diagnosticSource = null;
   #highlightFrame = 0;
   #analysisTimer = 0;
+  #completionTimer = 0;
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
@@ -144,6 +145,10 @@ class Editor extends HTMLElement {
     if (this.#analysisTimer) {
       clearTimeout(this.#analysisTimer);
       this.#analysisTimer = 0;
+    }
+    if (this.#completionTimer) {
+      clearTimeout(this.#completionTimer);
+      this.#completionTimer = 0;
     }
     this.#loadId++;
   }
@@ -444,6 +449,17 @@ class Editor extends HTMLElement {
       tokens, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
       ast: analysis?.ast ?? null, source, position, limit, force
     });
+  }
+
+  #scheduleCompletions(force = false) {
+    if (this.#completionTimer) clearTimeout(this.#completionTimer);
+    this.#completionTimer = 0;
+    this.#hideCompletions();
+    if (this.#input.isComposing || this.#input.readOnly || this.#input.disabled) return;
+    this.#completionTimer = setTimeout(() => {
+      this.#completionTimer = 0;
+      this.#updateCompletions(force);
+    }, force ? 0 : 180);
   }
 
   async #updateCompletions(force = false) {
@@ -1007,7 +1023,7 @@ class Editor extends HTMLElement {
       this.#syncFormValue();
       this.#renderGutter();
       this.#scheduleHighlight();
-      this.#updateCompletions();
+      this.#scheduleCompletions();
     });
 
     this.#input.addEventListener('change', () => this.#render());
@@ -1054,7 +1070,7 @@ class Editor extends HTMLElement {
       this.#view.setComposing(false);
       debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#input.imeNavigationKey });
       this.#scheduleHighlight();
-      if (!this.#input.imeNavigationKey) this.#updateCompletions();
+      if (!this.#input.imeNavigationKey) this.#scheduleCompletions();
     });
 
     this.#input.addEventListener('keydown', event => {
