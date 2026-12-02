@@ -38,6 +38,7 @@ export const JavaScriptLanguage = Object.freeze({
       rules: Object.freeze([
         Object.freeze({
           type: 'function',
+          keys: Object.freeze(['{']),
           match: context => context.event?.key === '{' &&
             context.before.endsWith('$') && context.token?.type === 'template'
               ? { open: '{', close: '}', cursorOffset: 1 }
