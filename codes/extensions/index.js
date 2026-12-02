@@ -250,7 +250,11 @@ export class Extensions {
         decorations.set([...retained, ...next], 'extension-replace');
         return next.length;
       },
-      clear: () => decorationApi.replaceAll([]) > 0,
+      clear: () => {
+        const hadOwned = ownedDecorations.size > 0;
+        if (hadOwned) decorationApi.replaceAll([]);
+        return hadOwned;
+      },
       find: (...args) => decorations?.find(...args) ?? []
     });
 
