@@ -1165,6 +1165,20 @@ class Editor extends HTMLElement {
     const pairs = activeLanguage?.editor?.pairs;
     const rules = pairs?.rules;
     if (pairs?.enabled === false || !Array.isArray(rules) || !rules.length) return false;
+
+    const isBackspace = event.key === 'Backspace';
+    if (!isBackspace && (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey)) {
+      return false;
+    }
+    // Most keydowns cannot trigger a pair rule. Avoid tokenization and parsing
+    // entirely unless the key can open, close, or skip one of the configured pairs.
+    if (!isBackspace && !rules.some(rule =>
+      rule.type === 'string'
+        ? rule.open === event.key || rule.close === event.key
+        : rule.type === 'function' &&
+          (rule.keys == null || rule.keys.includes(event.key) || rule.close === event.key)
+    )) return false;
+
     const tokens = this.#getTokens(source) ?? [];
     const token = tokens.find(item => item.start < start && start < item.end) ?? null;
     const contextToken = token?.language
@@ -1181,10 +1195,23 @@ class Editor extends HTMLElement {
       event,
       tokens,
       token: contextToken,
-      ast: this.#parser?.parse ? this.#getParsedSource(tokens, source)?.ast ?? null : null,
       lexer: activeLanguage?.lexer ?? this.#lexer,
       extensions: this.#extensions
     };
+    // Some language rules (notably HTML attribute pairing) need the AST,
+    // but ordinary JavaScript/markup pair checks do not. Resolve it on demand.
+    let astResolved = false;
+    let ast = null;
+    Object.defineProperty(context, 'ast', {
+      enumerable: true,
+      get: () => {
+        if (!astResolved) {
+          astResolved = true;
+          ast = this.#parser?.parse ? this.#getParsedSource(tokens, source)?.ast ?? null : null;
+        }
+        return ast;
+      }
+    });
 
     if (event.key === 'Backspace' && start === end && start > 0) {
       const rule = rules.find(item => {
