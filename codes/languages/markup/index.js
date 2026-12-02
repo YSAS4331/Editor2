@@ -22,6 +22,7 @@ export const MarkupLanguage = Object.freeze({
       enabled: true,
       rules: Object.freeze([{
         type: 'function',
+        keys: Object.freeze(['>']),
         match: ({ before, event }) => {
           if (event.key !== '>') return null;
           const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
