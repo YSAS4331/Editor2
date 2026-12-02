@@ -220,11 +220,37 @@ export class Extensions {
         }
         return decorations.remove(target);
       },
-      clear: () => {
-        const owned = [...ownedDecorations.values()];
-        for (const dispose of owned) dispose();
-        return owned.length > 0;
+      replaceAll: nextDecorations => {
+        if (!decorations) throw new Error('Decorations are unavailable');
+        if (!Array.isArray(nextDecorations)) {
+          throw new TypeError('decorations must be an array');
+        }
+
+        const previousKeys = new Set(ownedDecorations.keys());
+        for (const dispose of ownedDecorations.values()) {
+          subscriptions.delete(dispose);
+        }
+        ownedDecorations.clear();
+
+        const next = nextDecorations.map(decoration => {
+          const key = `${name}:${++decorationSequence}`;
+          const dispose = () => {
+            if (!ownedDecorations.delete(key)) return;
+            subscriptions.delete(dispose);
+            decorations.remove(key);
+          };
+          ownedDecorations.set(key, dispose);
+          subscriptions.add(dispose);
+          return { ...decoration, key };
+        });
+
+        const retained = decorations.value.decorations.filter(
+          decoration => !previousKeys.has(decoration.key)
+        );
+        decorations.set([...retained, ...next], 'extension-replace');
+        return next.length;
       },
+      clear: () => decorationApi.replaceAll([]) > 0,
       find: (...args) => decorations?.find(...args) ?? []
     });
 
