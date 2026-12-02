@@ -81,15 +81,12 @@ export const BracketPairColorizer = Object.freeze({
             matches.push({ from: bracket.start, to: bracket.start + 1, color });
           }
 
-          context.decorations.replaceAll([]);
-          for (const match of matches) {
-            context.decorations.add({
-              from: match.from,
-              to: match.to,
-              kind: 'highlight',
-              options: { color: match.color }
-            });
-          }
+          context.decorations.replaceAll(matches.map(match => ({
+            from: match.from,
+            to: match.to,
+            kind: 'highlight',
+            options: { color: match.color }
+          })));
         } while (pending && !disposed);
       } finally {
         updating = false;
