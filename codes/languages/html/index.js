@@ -184,6 +184,7 @@ export const HTMLLanguage = Object.freeze({
       rules: Object.freeze([
         ...['{', '[', '('].map(open => ({
           type: 'function',
+          keys: Object.freeze([open]),
           close: ({ '{': '}', '[': ']', '(': ')' })[open],
           match: context => {
             if (!context.extensions?.has('Emmet')) return null;
@@ -206,6 +207,7 @@ export const HTMLLanguage = Object.freeze({
         })),
         {
           type: 'function',
+          keys: Object.freeze(['"']),
           close: '"',
           match: context => {
             const { source, start, event, ast, token } = context;
@@ -231,6 +233,7 @@ export const HTMLLanguage = Object.freeze({
         },
         {
           type: 'function',
+          keys: Object.freeze(['>']),
           match: ({ before, event, token }) => {
             if (event.key !== '>' || token?.type === 'string') return null;
             const match = before.match(/<([A-Za-z][\w:-]*)(?:\s[^<>]*)?$/);
