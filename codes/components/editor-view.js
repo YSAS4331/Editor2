@@ -310,7 +310,7 @@ export class EditorView {
   };
   #lineCount = 0;
   #activeLine = 0;
-  #folding = null;
+  #viewModel = new EditorViewModel();
   #gutterLines = [];
   #scrollbar;
   #scrollbarThumb;
@@ -523,7 +523,7 @@ export class EditorView {
       styles,
       diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
       diagnosticDiff,
-      folding,
+      viewModel: this.#viewModel.update({ folding, lineCount: this.#core.document.lineCount }),
       decorations: this.#core.decorations.value.decorations,
       plain: !Array.isArray(tokens),
       selection: this.#getRenderSelection()
@@ -576,14 +576,12 @@ export class EditorView {
   renderGutter(source = this.#textarea.value) {
     const document = this.#core.document;
     const lineCount = document.lineCount;
-    const visibleLines = this.#renderModel?.folding?.getVisibleLines?.(lineCount) ??
-      Array.from({ length: lineCount }, (_, index) => index);
+    const visibleLines = this.#viewModel.getVisibleLines(lineCount);
     const selectionStart = Math.min(this.#textarea.selectionStart, document.length);
     const documentLine = document.getPositionAt(selectionStart).line;
     let activeIndex = visibleLines.indexOf(documentLine);
     if (activeIndex < 0) {
-      const containing = this.#renderModel?.folding?.collapsedRanges?.find(range =>
-        documentLine > range.startLine && documentLine <= range.endLine);
+      const containing = this.#viewModel.getRangeContainingLine(documentLine);
       if (containing) activeIndex = visibleLines.indexOf(containing.startLine);
     }
     const signature = visibleLines.join(',');
@@ -642,13 +640,7 @@ export class EditorView {
   #revealActiveLine(offset) {
     const document = this.#core.document;
     const docLine = document.getPositionAt(offset).line;
-    const folding = this.#renderModel?.folding;
-    let visualLine = folding?.getVisualLine?.(docLine) ?? docLine;
-    if (visualLine < 0) {
-      const containing = folding?.collapsedRanges?.find(range =>
-        docLine > range.startLine && docLine <= range.endLine);
-      visualLine = containing ? folding.getVisualLine(containing.startLine) : docLine;
-    }
+    const visualLine = this.#viewModel.getVisualLineForDocumentLine(docLine);
     const metrics = this.#renderer?.getScrollMetrics?.();
     if (!metrics) return;
     const top = metrics.paddingTop + visualLine * metrics.lineHeight;
@@ -663,13 +655,7 @@ export class EditorView {
     const selection = this.#core.selections.primary;
     const offset = document.getOffsetAt(selection.active);
     const docLine = document.getPositionAt(offset).line;
-    const folding = this.#renderModel?.folding;
-    let visualLine = folding?.getVisualLine?.(docLine) ?? docLine;
-    if (visualLine < 0) {
-      const containing = folding?.collapsedRanges?.find(range =>
-        docLine > range.startLine && docLine <= range.endLine);
-      visualLine = containing ? folding.getVisualLine(containing.startLine) : docLine;
-    }
+    const visualLine = this.#viewModel.getVisualLineForDocumentLine(docLine);
     const lineHeight = this.#renderer?.getScrollMetrics?.().lineHeight ?? 21.7;
     const inputTop = Math.max(0, (docLine - visualLine) * lineHeight + this.#visualScrollTop);
     if (Math.abs(this.#textarea.scrollTop - inputTop) > 1) this.#textarea.scrollTop = inputTop;
