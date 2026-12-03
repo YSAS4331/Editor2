@@ -196,13 +196,13 @@ export class CanvasRenderer extends Renderer {
     this.#cursorFrame = 0;
     this.#cursorVisible = true;
     this.#cursorLastBlink = 0;
-    if (!this.#selection.focused || this.#selection.start !== this.#selection.end) {
+    if (!this.#selection.focused) {
       this.#drawCursor(this.#createLayout());
       return;
     }
 
     const tick = timestamp => {
-      if (!this.#selection.focused || this.#selection.start !== this.#selection.end) {
+      if (!this.#selection.focused) {
         this.#cursorFrame = 0;
         this.#drawCursor(this.#createLayout());
         return;
@@ -1017,7 +1017,7 @@ export class CanvasRenderer extends Renderer {
     context.clearRect(0, 0, width, height);
 
     const selection = this.#selection;
-    if (!this.#cursorVisible || !selection.focused || selection.start !== selection.end) return;
+    if (!this.#cursorVisible || !selection.focused) return;
 
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
     const position = this.#model.viewModel?.modelToView?.(cursor) ??
