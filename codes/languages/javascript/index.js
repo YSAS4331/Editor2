@@ -1,6 +1,13 @@
 import { JavaScriptLexer } from '../../lexers/javascript.js';
 import { JavaScriptParser } from '../../parsers/javascript.js';
 import { JavaScriptCompletionProvider } from './completion.js';
+import { collectFoldingRanges } from '../folding.js';
+
+const FOLDABLE_NODES = new Set([
+  'BlockStatement', 'StaticBlock', 'ClassBody',
+  'ObjectExpression', 'ObjectPattern', 'ArrayExpression', 'ArrayPattern',
+  'TemplateLiteral', 'ImportAttributes'
+]);
 
 export const JavaScriptLanguage = Object.freeze({
   id: 'javascript',
@@ -21,6 +28,11 @@ export const JavaScriptLanguage = Object.freeze({
     null: 'var(--one-keyword)', invalid: 'var(--one-error)'
   }),
   editor: Object.freeze({
+    folding: Object.freeze({
+      enabled: true,
+      getRanges: ({ ast, source }) =>
+        collectFoldingRanges(ast, source, FOLDABLE_NODES)
+    }),
     indent: Object.freeze({
       enabled: true,
       tabSize: 2,
