@@ -4,7 +4,7 @@ import { JavaScriptCompletionProvider } from './completion.js';
 import { collectFoldingRanges } from '../folding.js';
 
 const FOLDABLE_NODES = new Set([
-  'BlockStatement', 'StaticBlock', 'ClassBody',
+  'BlockStatement', 'StaticBlock', 'ClassBody', 'IfStatement',
   'ObjectExpression', 'ObjectPattern', 'ArrayExpression', 'ArrayPattern',
   'TemplateLiteral', 'ImportAttributes'
 ]);
