@@ -109,7 +109,8 @@ class Editor extends HTMLElement {
       root: this.#root,
       core: this.#core,
       onRender: () => this.#render(),
-      getWordRange: offset => this.#getDoubleClickRange(offset)
+      getWordRange: offset => this.#getDoubleClickRange(offset),
+      getLineRange: offset => this.#getTripleClickRange(offset)
     });
     this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
@@ -937,6 +938,14 @@ class Editor extends HTMLElement {
     }
 
     return { start: token.start, end: token.end };
+  }
+
+  #getTripleClickRange(offset) {
+    const source = this.#core.document.getText();
+    const position = Math.max(0, Math.min(source.length, offset));
+    const start = source.lastIndexOf('\\n', position - 1) + 1;
+    const lineBreak = source.indexOf('\\n', position);
+    return { start, end: lineBreak === -1 ? source.length : lineBreak + 1 };
   }
 
   #getTokens(source) {
