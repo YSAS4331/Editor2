@@ -139,8 +139,9 @@ const STYLE = `
       letter-spacing: inherit;
       tab-size: 2;
       white-space: pre;
-      overflow: auto;
-      scrollbar-width: thin;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
       overscroll-behavior: contain;
     }
     .highlight {
@@ -150,6 +151,17 @@ const STYLE = `
       background: transparent;
     }
     .surface.plain .highlight { display: none; }
+    .surface > textarea::-webkit-scrollbar { display: none; }
+    .scrollbar {
+      position: absolute; z-index: 4; top: 0; right: 1px; bottom: 0;
+      width: 10px; pointer-events: auto; touch-action: none; opacity: .55;
+    }
+    .scrollbar:hover, .scrollbar.dragging { opacity: 1; }
+    .scrollbar-thumb {
+      position: absolute; top: 0; right: 1px; width: 7px; min-height: 24px;
+      border-radius: 8px; background: var(--one-muted); opacity: .65; cursor: grab;
+    }
+    .scrollbar.dragging .scrollbar-thumb { cursor: grabbing; opacity: .9; }
     .surface.composing .highlight { visibility: visible; }
     .surface.composing .highlight-cursor { visibility: hidden; }
     .highlight-cursor {
@@ -254,6 +266,7 @@ const MARKUP = `
           <div class="surface">
             <textarea spellcheck="false" autocapitalize="off" autocomplete="off"
               autocorrect="off" wrap="off" part="input"></textarea>
+          <div class="scrollbar" aria-hidden="true"><div class="scrollbar-thumb"></div></div>
           </div>
         </div>
         <footer class="status" aria-live="polite"></footer>
@@ -299,6 +312,10 @@ export class EditorView {
   #activeLine = 0;
   #folding = null;
   #gutterLines = [];
+  #scrollbar;
+  #scrollbarThumb;
+  #visualScrollTop = 0;
+  #scrollDrag = null;
   #onRender;
 
   constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
@@ -328,7 +345,49 @@ export class EditorView {
       this.#resizeObserver = new ResizeObserver(() => this.#renderer?.resize());
       this.#resizeObserver.observe(root.querySelector('.surface'));
     }
-    this.#textarea.addEventListener('scroll', () => this.syncScroll());
+    this.#scrollbar = root.querySelector('.scrollbar');
+    this.#scrollbarThumb = root.querySelector('.scrollbar-thumb');
+    this.#textarea.addEventListener('scroll', () => {
+      this.#renderer?.setViewport({ scrollLeft: this.#textarea.scrollLeft });
+    });
+    this.#surface.addEventListener('wheel', event => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      event.preventDefault();
+      this.#setVisualScrollTop(this.#visualScrollTop + event.deltaY);
+    }, { passive: false });
+    this.#scrollbar.addEventListener('pointerdown', event => {
+      const metrics = this.#renderer?.getScrollMetrics?.();
+      if (!metrics || metrics.maxScrollTop <= 0) return;
+      const bounds = this.#scrollbar.getBoundingClientRect();
+      const thumbBounds = this.#scrollbarThumb.getBoundingClientRect();
+      if (event.target !== this.#scrollbarThumb) {
+        this.#setVisualScrollTop(
+          (event.clientY - bounds.top) / Math.max(1, bounds.height) * metrics.maxScrollTop
+        );
+        return;
+      }
+      this.#scrollDrag = {
+        pointerId: event.pointerId, startY: event.clientY,
+        startScroll: this.#visualScrollTop, trackHeight: bounds.height,
+        thumbHeight: thumbBounds.height, maxScroll: metrics.maxScrollTop
+      };
+      this.#scrollbar.classList.add('dragging');
+      this.#scrollbar.setPointerCapture(event.pointerId);
+    });
+    this.#scrollbar.addEventListener('pointermove', event => {
+      if (!this.#scrollDrag || this.#scrollDrag.pointerId !== event.pointerId) return;
+      const drag = this.#scrollDrag;
+      const travel = Math.max(1, drag.trackHeight - drag.thumbHeight);
+      this.#setVisualScrollTop(drag.startScroll +
+        (event.clientY - drag.startY) / travel * drag.maxScroll);
+    });
+    const endScrollDrag = event => {
+      if (!this.#scrollDrag || this.#scrollDrag.pointerId !== event.pointerId) return;
+      this.#scrollDrag = null;
+      this.#scrollbar.classList.remove('dragging');
+    };
+    this.#scrollbar.addEventListener('pointerup', endScrollDrag);
+    this.#scrollbar.addEventListener('pointercancel', endScrollDrag);
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
     this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
 
@@ -545,11 +604,56 @@ export class EditorView {
   }
 
   syncScroll() {
-    this.#renderer.setViewport({
-      scrollTop: this.#textarea.scrollTop,
+    this.#renderer?.setViewport({
+      scrollTop: this.#visualScrollTop,
       scrollLeft: this.#textarea.scrollLeft
     });
-    this.#gutter.scrollTop = this.#textarea.scrollTop;
+    this.#syncInputAnchor();
+    this.#syncScrollbar();
+    return this;
+  }
+
+  #setVisualScrollTop(value) {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics) return;
+    this.#visualScrollTop = Math.max(0, Math.min(metrics.maxScrollTop, Number(value) || 0));
+    this.#renderer.setViewport({
+      scrollTop: this.#visualScrollTop,
+      scrollLeft: this.#textarea.scrollLeft
+    });
+    this.#syncInputAnchor();
+    this.#syncScrollbar();
+    this.#gutter.style.transform = `translateY(${-this.#visualScrollTop}px)`;
+  }
+
+  #syncInputAnchor() {
+    const document = this.#core.document;
+    const selection = this.#core.selections.primary;
+    const offset = document.getOffsetAt(selection.active);
+    const docLine = document.getPositionAt(offset).line;
+    const folding = this.#renderModel?.folding;
+    let visualLine = folding?.getVisualLine?.(docLine) ?? docLine;
+    if (visualLine < 0) {
+      const containing = folding?.collapsedRanges?.find(range =>
+        docLine > range.startLine && docLine <= range.endLine);
+      visualLine = containing ? folding.getVisualLine(containing.startLine) : docLine;
+    }
+    const lineHeight = this.#renderer?.getScrollMetrics?.().lineHeight ?? 21.7;
+    const inputTop = Math.max(0, (docLine - visualLine) * lineHeight + this.#visualScrollTop);
+    if (Math.abs(this.#textarea.scrollTop - inputTop) > 1) this.#textarea.scrollTop = inputTop;
+  }
+
+  #syncScrollbar() {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics || !this.#scrollbar || !this.#scrollbarThumb) return;
+    const trackHeight = this.#scrollbar.clientHeight;
+    const thumbHeight = Math.min(trackHeight, Math.max(24,
+      trackHeight * trackHeight / Math.max(trackHeight, metrics.totalHeight)));
+    const travel = Math.max(0, trackHeight - thumbHeight);
+    const ratio = metrics.maxScrollTop > 0 ? this.#visualScrollTop / metrics.maxScrollTop : 0;
+    this.#scrollbarThumb.style.height = `${thumbHeight}px`;
+    this.#scrollbarThumb.style.transform = `translateY(${travel * ratio}px)`;
+    this.#scrollbar.hidden = metrics.maxScrollTop <= 0;
   }
 
   dispose() {
