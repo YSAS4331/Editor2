@@ -1411,6 +1411,15 @@ class Editor extends HTMLElement {
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
+    // A visible completion list owns Tab before extensions such as TabStops.
+    // When no list is open, extensions keep their normal chance to handle Tab.
+    if (!event.ctrlKey && !event.metaKey &&
+        !this.#completionPopup.hidden && event.key === 'Tab') {
+      event.preventDefault();
+      this.#selectCompletion();
+      return;
+    }
+
     if (!this.#input.readOnly && !this.#input.disabled && this.#extensions.handleKeydown({
       event, editor: this,
       syncSelection: () => this.#view.syncSelectionFromTextarea()
@@ -1428,12 +1437,6 @@ class Editor extends HTMLElement {
         return;
       }
       // Enter always keeps its normal editor behavior (newline).
-      // Tab is the explicit completion-accept key.
-      if (event.key === 'Tab') {
-        event.preventDefault();
-        this.#selectCompletion();
-        return;
-      }
       if (event.key === 'Escape') {
         event.preventDefault();
         this.#hideCompletions();
