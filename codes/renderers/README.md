@@ -1,51 +1,41 @@
-# Renderer system
+# Canvas rendering
 
-Renderer is the presentation backend for Editor2. It is deliberately separate
-from EditorCore and from the input controller.
+Editor2 currently uses `CanvasRenderer` as its only rendering backend.
+There is no DOMRenderer implementation or alternate DOM-based text renderer.
 
 ## Responsibilities
 
-A renderer receives a view model and paints it into a host element. It does
-not own or mutate the Document, Selection, History, or keyboard/IME input.
+`CanvasRenderer` draws the visible editor content, including syntax highlighting,
+diagnostics, decorations, selection, and cursor visuals. It does not own the
+document, selection state, history, or keyboard / IME input.
 
-The same EditorCore and input layer can therefore be paired with different
-rendering backends, including DOM and Canvas.
+The surrounding responsibilities are separated as follows:
 
-## Built-in renderers
+- `DocumentModel` stores the source document.
+- `EditorCore` manages editor state and editing operations.
+- `TextAreaInput` receives browser text input and handles IME.
+- `EditorView` connects the input layer to the rendering layer.
+- `CanvasRenderer` paints the view model onto Canvas elements.
 
-- `dom`: renders token spans into a `<pre>` overlay.
-- `canvas`: draws tokenized source into a `<canvas>` overlay.
+## Rendering lifecycle
 
-Both use the same textarea for input, selection, and IME. The renderer only
-changes how text is displayed.
+`EditorView` creates and manages the renderer through the renderer registry.
+The renderer receives the current view model and viewport / selection updates
+from `EditorView`. Renderer methods are internal implementation details; the
+public editor API does not expose an `editor.render()` method.
 
-Select a renderer on an editor:
+Use the editor's documented public API, such as `editor.refresh()`, when an
+explicit refresh is needed.
 
-```html
-<com-editor lang="javascript" renderer="dom"></com-editor>
-<com-editor lang="javascript" renderer="canvas"></com-editor>
-```
+## Renderer implementation
 
-The renderer can also be changed at runtime:
+The shared `Renderer` base class defines the internal lifecycle used by
+`CanvasRenderer`, including mounting, drawing, resizing, viewport updates,
+selection updates, clearing, and disposal.
 
-```js
-editor.renderer = 'canvas';
-editor.setAttribute('renderer', 'dom');
-```
+The built-in implementation is located at:
 
-## Base contract
-
-- `static id`: unique lowercase renderer identifier.
-- `new Renderer({ host })`: receives the element it owns.
-- `mount()`: prepares the rendering surface.
-- `render(model)`: draws the supplied view model.
-- `resize(width, height)`: responds to viewport size changes.
-- `setViewport({ scrollTop, scrollLeft })`: synchronizes scrolling.
-- `clear()`: clears rendered content.
-- `dispose()`: releases resources.
-
-## Registry
-
-Use `rendererRegistry.register(RendererClass)` to register a backend and
-`rendererRegistry.get('dom')` to retrieve one. Built-in renderers are
-registered by `renderers/index.js`.
+- `codes/renderers/renderer.js`
+- `codes/renderers/canvas-renderer.js`
+- `codes/renderers/registry.js`
+- `codes/renderers/index.js`
