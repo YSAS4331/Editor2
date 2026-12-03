@@ -354,6 +354,12 @@ export class EditorView {
     this.#textarea.addEventListener('scroll', () => {
       this.#renderer?.setViewport({ scrollLeft: this.#textarea.scrollLeft });
     });
+    this.#surface.addEventListener('fold-toggle', event => {
+      const id = event.detail?.id;
+      if (!id || !this.#viewModel.folding?.expand(id)) return;
+      this.#onRender();
+      this.#textarea.focus();
+    });
     this.#surface.addEventListener('wheel', event => {
       if (event.ctrlKey || event.deltaY === 0) return;
       event.preventDefault();
@@ -481,6 +487,12 @@ export class EditorView {
       cursor: active,
       focused: this.#root.activeElement === this.#textarea
     };
+    const activeLine = this.#core.document.getPositionAt(active).line;
+    const hiddenRange = this.#viewModel.getRangeContainingLine(activeLine);
+    if (hiddenRange && activeLine < hiddenRange.endLine) {
+      this.#viewModel.folding?.expand(hiddenRange.id);
+      this.#onRender();
+    }
     this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
     if (!deferRender) {
       this.#revealActiveLine(active);
