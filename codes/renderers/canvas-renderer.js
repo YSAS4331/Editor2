@@ -570,6 +570,13 @@ export class CanvasRenderer extends Renderer {
           textX += this.#measure(context, ' ', layout.font);
           const label = element.label ?? '[…]';
           const placeholderWidth = this.#measure(context, label, layout.font);
+          const placeholderBackground = layout.style
+            .getPropertyValue('--one-fold-placeholder-bg').trim();
+          if (placeholderBackground) {
+            context.fillStyle = placeholderBackground;
+            context.fillRect(textX - 3, top + 2,
+              Math.max(1, placeholderWidth + 6), Math.max(1, layout.lineHeight - 4));
+          }
           // The placeholder represents the entire hidden model interval. A
           // selection crossing any part of that interval highlights it as one
           // atomic view element.
