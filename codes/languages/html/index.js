@@ -1,5 +1,6 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
+import { HTMLCompletionProvider } from './completion.js';
 
 const HTML_TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
@@ -251,6 +252,7 @@ export const HTMLLanguage = Object.freeze({
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
   completion: Object.freeze({
+    provider: HTMLCompletionProvider,
     rules: Object.freeze([closingTagRule, tagRule, attributeRule])
   })
 });
