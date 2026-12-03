@@ -30,6 +30,7 @@ export class CanvasRenderer extends Renderer {
   #measureCache = new Map();
   #measureCacheLimit = 2048;
   #fontMetricsCache = new Map();
+  #diagnosticsRenderState = null;
 
   get element() { return this.#element; }
 
@@ -225,6 +226,7 @@ export class CanvasRenderer extends Renderer {
   }
 
   clear() {
+    this.#diagnosticsRenderState = null;
     for (const element of [this.#element, this.#diagnosticElement]) {
       const context = element?.getContext('2d');
       context?.clearRect(0, 0, element.width, element.height);
@@ -242,6 +244,7 @@ export class CanvasRenderer extends Renderer {
     this.#diagnosticElement = null;
     this.#cursorElement = null;
     this.#measureCache.clear();
+    this.#diagnosticsRenderState = null;
     super.dispose();
   }
 
@@ -621,13 +624,36 @@ export class CanvasRenderer extends Renderer {
     if (!canvas || !context) return;
 
     this.#resizeCanvas(canvas);
+    const errorColor = layout.style.getPropertyValue('--one-error-fg').trim() || '#e45649';
+    const diagnosticsSignature = JSON.stringify(this.#model.diagnostics.map(diagnostic => [
+      diagnostic?.start, diagnostic?.end, diagnostic?.severity
+    ]));
+    const renderState = {
+      source: this.#model.source,
+      diagnostics: diagnosticsSignature,
+      width: canvas.width,
+      height: canvas.height,
+      ratio: layout.ratio,
+      font: layout.font,
+      lineHeight: layout.lineHeight,
+      paddingTop: layout.paddingTop,
+      scrollTop: this.#scrollTop,
+      firstVisible: layout.firstVisible,
+      lastVisible: layout.lastVisible,
+      errorColor
+    };
+    const previousState = this.#diagnosticsRenderState;
+    if (previousState &&
+        Object.keys(renderState).every(key => renderState[key] === previousState[key])) {
+      return;
+    }
+
     context.setTransform(layout.ratio, 0, 0, layout.ratio, 0, 0);
     context.clearRect(0, 0, layout.width, layout.height);
     context.font = layout.font;
     context.textBaseline = 'alphabetic';
 
     const source = this.#model.source;
-    const errorColor = layout.style.getPropertyValue('--one-error-fg').trim() || '#e45649';
 
     for (const diagnostic of this.#model.diagnostics) {
       const start = Number(diagnostic?.start);
@@ -678,6 +704,7 @@ export class CanvasRenderer extends Renderer {
         context.stroke();
       }
     }
+    this.#diagnosticsRenderState = renderState;
   }
 
   #drawCursor(layout) {
