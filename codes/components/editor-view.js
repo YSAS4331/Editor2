@@ -297,6 +297,8 @@ export class EditorView {
   };
   #lineCount = 0;
   #activeLine = 0;
+  #folding = null;
+  #gutterLines = [];
   #onRender;
 
   constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
@@ -510,30 +512,30 @@ export class EditorView {
   renderGutter(source = this.#textarea.value) {
     const document = this.#core.document;
     const lineCount = document.lineCount;
+    const visibleLines = this.#renderModel?.folding?.getVisibleLines?.(lineCount) ??
+      Array.from({ length: lineCount }, (_, index) => index);
     const selectionStart = Math.min(this.#textarea.selectionStart, document.length);
-    const activeLine = document.getPositionAt(selectionStart).line + 1;
-
-    if (lineCount > this.#lineCount) {
+    const documentLine = document.getPositionAt(selectionStart).line;
+    const activeIndex = visibleLines.indexOf(documentLine);
+    const signature = visibleLines.join(',');
+    if (signature !== this.#gutterLines.join(',')) {
       const fragment = this.#gutter.ownerDocument.createDocumentFragment();
-      for (let line = this.#lineCount + 1; line <= lineCount; line++) {
+      for (const line of visibleLines) {
         const element = this.#gutter.ownerDocument.createElement('div');
         element.className = 'gutter-line';
-        element.textContent = line;
+        element.textContent = line + 1;
         fragment.append(element);
       }
-      this.#gutter.append(fragment);
-    } else if (lineCount < this.#lineCount) {
-      for (let i = this.#lineCount; i > lineCount; i--) {
-        this.#gutter.lastElementChild?.remove();
-      }
+      this.#gutter.replaceChildren(fragment);
+      this.#gutterLines = [...visibleLines];
+    }
+    const nextActive = activeIndex >= 0 ? activeIndex : -1;
+    if (nextActive !== this.#activeLine) {
+      this.#gutter.children[this.#activeLine]?.classList.remove('active');
+      this.#gutter.children[nextActive]?.classList.add('active');
+      this.#activeLine = nextActive;
     }
     this.#lineCount = lineCount;
-
-    if (activeLine !== this.#activeLine) {
-      this.#gutter.children[this.#activeLine - 1]?.classList.remove('active');
-      this.#gutter.children[activeLine - 1]?.classList.add('active');
-      this.#activeLine = activeLine;
-    }
     return this;
   }
 
