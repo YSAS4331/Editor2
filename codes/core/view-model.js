@@ -140,9 +140,13 @@ export class EditorViewModel {
 
   #buildViewLines() {
     const visibleLines = this.getVisibleLines();
-    const collapsedAtLine = new Map(
-      this.collapsedRanges.map(range => [range.startLine, range])
-    );
+    const collapsedAtLine = new Map();
+    for (const range of this.collapsedRanges) {
+      // Ranges are outermost-first for a shared start line.
+      if (!collapsedAtLine.has(range.startLine)) {
+        collapsedAtLine.set(range.startLine, range);
+      }
+    }
     const lines = [];
 
     for (let visualLine = 0; visualLine < visibleLines.length; visualLine++) {
@@ -151,6 +155,7 @@ export class EditorViewModel {
       const lineEnd = this.#lineEnds[documentLine] ?? lineStart;
       const range = collapsedAtLine.get(documentLine);
       const elements = [];
+      let viewModelEnd = lineEnd;
 
       if (!range) {
         elements.push(Object.freeze({
@@ -166,6 +171,7 @@ export class EditorViewModel {
         const closingText = this.#source.slice(closingStart, closingEnd);
         const indentLength = closingText.length - closingText.trimStart().length;
         const closingOffset = closingStart + indentLength;
+        viewModelEnd = closingEnd;
         const lineLength = lineEnd - lineStart;
 
         if (lineLength) {
@@ -202,7 +208,7 @@ export class EditorViewModel {
         visualLine,
         documentLine,
         modelStart: lineStart,
-        modelEnd: lineEnd,
+        modelEnd: viewModelEnd,
         elements: Object.freeze(elements)
       }));
     }
