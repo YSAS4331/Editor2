@@ -17,6 +17,7 @@ export class EditorViewModel {
   get folding() { return this.#folding; }
   get lineCount() { return this.#lineCount; }
   get visibleLineCount() { return this.getVisibleLines().length; }
+  get collapsedCount() { return this.#folding?.collapsedCount ?? 0; }
   get collapsedRanges() { return this.#folding?.collapsedRanges ?? []; }
   getVisibleLines(lineCount = this.#lineCount) {
     const count = Math.max(1, Number.isInteger(lineCount) ? lineCount : this.#lineCount);
