@@ -176,6 +176,17 @@ export class Extensions {
       select: () => host?.select(),
       setSelectionRange: (...args) => host?.setSelectionRange(...args),
       insertText: value => host?.insertText(value),
+      setStyleProperty: (property, value) => {
+        if (typeof property !== 'string' || !/^--[a-z0-9_-]+$/i.test(property)) {
+          throw new TypeError('Style property must be a CSS custom property name');
+        }
+        if (!host?.style) return '';
+        const previous = host.style.getPropertyValue(property);
+        if (value == null || value === '') host.style.removeProperty(property);
+        else host.style.setProperty(property, String(value));
+        host.refresh?.();
+        return previous;
+      },
       refresh: () => host?.refresh()
     });
 
