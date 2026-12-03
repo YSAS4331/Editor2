@@ -1,6 +1,9 @@
 import { HTMLLexer } from '../../lexers/html.js';
 import { HTMLParser } from '../../parsers/html.js';
 import { HTMLCompletionProvider } from './completion.js';
+import { collectFoldingRanges } from '../folding.js';
+
+const FOLDABLE_NODES = new Set(['Element', 'Comment']);
 
 const HTML_TAGS = Object.freeze([
   'a','abbr','address','area','article','aside','audio','b','base','bdi','bdo',
@@ -177,6 +180,18 @@ export const HTMLLanguage = Object.freeze({
     text: 'var(--one-fg)', invalid: 'var(--one-error)'
   }),
   editor: Object.freeze({
+    folding: Object.freeze({
+      enabled: true,
+      getRanges: ({ ast, source }) => collectFoldingRanges(
+        ast, source, FOLDABLE_NODES, {
+          filter: node => node.type !== 'Element' || (
+            !node.selfClosing && !node.void &&
+            Number.isInteger(node.endTagStart) &&
+            Number.isFinite(node.openEnd) && node.endTagStart > node.openEnd
+          )
+        }
+      )
+    }),
     indent: Object.freeze({
       increase: /^\s*<(?!\/|!|\?)[\w:-]+\b[^>]*>\s*$/,
       decrease: /^\s*<\/[\w:-]+\s*>/
