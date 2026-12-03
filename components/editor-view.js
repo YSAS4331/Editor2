@@ -1,0 +1,776 @@
+/**
+ * EditorView — DOM presentation and Core adapter for Editor2.
+ *
+ * Owns the editor surface, visual rendering, and synchronization between
+ * the DOM input control and the language-independent EditorCore.
+ */
+import { TextAreaInput } from '../input/textarea-input.js';
+import { Selection } from '../core/selection.js';
+import { EditorViewModel } from '../core/view-model.js';
+import { debug } from '../debug.js';
+import { rendererRegistry } from '../renderers/index.js';
+
+let nextEditorInputId = 0;
+
+const STYLE = `
+    :host {
+      --one-bg: #fafafa;
+      --one-fg: #383a42;
+      --one-comment: #a0a1a7;
+      --one-keyword: #a626a4;
+      --one-ident: #4078f2;
+      --one-function: #4078f2;
+      --one-property: #986801;
+      --one-class: #c18401;
+      --one-constant: #986801;
+      --one-string: #50a14f;
+      --one-number: #986801;
+      --one-punc: #383a42;
+      --one-template: #50a14f;
+      --one-template-expr: #986801;
+      --one-regex: #c18401;
+      --one-error-fg: #e45649;
+      --one-error-bg: rgba(228,86,73,.08);
+      --one-border: #c0c7d1;
+      --one-panel: #f3f4f6;
+      --one-panel-border: #d7dbe1;
+      --one-gutter: #a0a1a7;
+      --one-gutter-bg: rgba(127,127,127,.035);
+      --one-selection: rgba(75,145,220,.28);
+      --one-muted: #858991;
+      --one-placeholder: #999da5;
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 180px;
+      color: var(--one-fg);
+      background: var(--one-bg);
+      border: 1px solid var(--one-border);
+      border-radius: 10px;
+      overflow: hidden;
+      contain: content;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    .editor {
+      display: flex;
+      flex-direction: column;
+      width: 100%;
+      height: 100%;
+      min-height: inherit;
+      font: 14px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-height: 34px;
+      padding: 4px 9px;
+      color: var(--one-fg);
+      background: var(--one-panel);
+      border-bottom: 1px solid var(--one-panel-border);
+      user-select: none;
+    }
+    .language {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      font: inherit;
+      font-size: 12px;
+      opacity: .75;
+    }
+    .actions { display: flex; gap: 4px; margin-left: auto; }
+    button {
+      display: grid;
+      place-items: center;
+      width: 27px;
+      height: 25px;
+      padding: 0;
+      color: inherit;
+      background: transparent;
+      border: 0;
+      border-radius: 5px;
+      cursor: pointer;
+      font: inherit;
+      opacity: .7;
+    }
+    button:hover { background: rgba(127,127,127,.13); opacity: 1; }
+    button:focus-visible { outline: 2px solid var(--one-ident); outline-offset: 1px; }
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      overflow: hidden;
+      background: var(--one-bg);
+    }
+    .gutter {
+      flex: 0 0 auto;
+      min-width: 42px;
+      padding: 9px 9px 9px 5px;
+      overflow: hidden;
+      color: var(--one-gutter);
+      background: var(--one-gutter-bg);
+      border-right: 1px solid var(--one-panel-border);
+      text-align: right;
+      user-select: none;
+      white-space: pre;
+    }
+    .gutter-line.active { color: var(--one-fg); }
+    .surface {
+      --editor-padding-top: 9px;
+      --editor-padding-left: 12px;
+      --editor-tab-size: 2;
+      font: inherit;
+      line-height: inherit;
+      position: relative;
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      overflow: hidden;
+    }
+    .surface > textarea, .surface > pre {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 9px 12px;
+      border: 0;
+      outline: 0;
+      font: inherit;
+      line-height: inherit;
+      letter-spacing: inherit;
+      tab-size: 2;
+      white-space: pre;
+      overflow-x: auto;
+      overflow-y: hidden;
+      scrollbar-width: none;
+      overscroll-behavior: contain;
+    }
+    .highlight {
+      z-index: 0;
+      color: var(--one-fg);
+      pointer-events: none;
+      background: transparent;
+    }
+    .surface.plain .highlight { display: none; }
+    .surface > textarea::-webkit-scrollbar { display: none; }
+    .scrollbar {
+      position: absolute; z-index: 4; top: 0; right: 1px; bottom: 0;
+      width: 10px; pointer-events: auto; touch-action: none; opacity: .55;
+    }
+    .scrollbar:hover, .scrollbar.dragging { opacity: 1; }
+    .scrollbar-thumb {
+      position: absolute; top: 0; right: 1px; width: 7px; min-height: 24px;
+      border-radius: 8px; background: var(--one-muted); opacity: .65; cursor: grab;
+    }
+    .scrollbar.dragging .scrollbar-thumb { cursor: grabbing; opacity: .9; }
+    .surface.composing .highlight { visibility: visible; }
+    .surface.composing textarea {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
+    }
+    .surface.composing textarea::selection {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
+    }
+    .surface.plain textarea {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+    }
+    .surface.plain textarea::selection {
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+    }
+    .surface.canvas-renderer.plain .highlight-canvas { display: block; }
+    .surface.canvas-renderer textarea {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
+    }
+    .surface.canvas-renderer textarea::selection {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
+    }
+    .surface.canvas-renderer.composing textarea {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: transparent;
+    }
+    .surface.canvas-renderer.composing textarea::selection {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: transparent;
+    }
+    textarea {
+      z-index: 1;
+      resize: none;
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      caret-color: var(--one-fg);
+      background: transparent;
+      appearance: none;
+    }
+    textarea::selection {
+      color: transparent;
+      -webkit-text-fill-color: transparent;
+      background: var(--one-selection);
+    }
+    textarea::placeholder {
+      color: var(--one-placeholder);
+      -webkit-text-fill-color: var(--one-placeholder);
+      opacity: 1;
+    }
+    .status {
+      min-height: 20px;
+      padding: 2px 9px;
+      color: var(--one-muted);
+      background: var(--one-panel);
+      border-top: 1px solid var(--one-panel-border);
+      font: 11px/1.4 system-ui, sans-serif;
+      text-align: right;
+    }
+    :host([disabled]) { opacity: .65; }
+    :host([disabled]) textarea { cursor: not-allowed; }
+  `;
+const MARKUP = `
+      <section class="editor">
+        <header class="toolbar">
+          <span class="language" part="language"></span>
+          <div class="actions">
+            <button type="button" data-action="clear" title="Clear" aria-label="Clear">⌫</button>
+            <button type="button" data-action="copy" title="Copy" aria-label="Copy">⧉</button>
+          </div>
+        </header>
+        <div class="workspace">
+          <div class="gutter" aria-hidden="true"></div>
+          <div class="surface">
+            <textarea spellcheck="false" autocapitalize="off" autocomplete="off"
+              autocorrect="off" wrap="off" part="input"></textarea>
+          <div class="scrollbar" aria-hidden="true"><div class="scrollbar-thumb"></div></div>
+          </div>
+        </div>
+        <footer class="status" aria-live="polite"></footer>
+      </section>
+    `;
+
+export class EditorView {
+  #root;
+  #core;
+  #textarea;
+  #input;
+  #surface;
+  #renderer;
+  #rendererId = null;
+  #renderModel = null;
+  #resizeObserver = null;
+  #gutter;
+  #status;
+  #language;
+  #actions;
+  #unsubscribe = null;
+  #unsubscribeSelection = null;
+  #unsubscribeDecorations = null;
+  #selectionListenerAttached = false;
+  #selectionFrame = 0;
+  #renderFrame = 0;
+  #renderPending = false;
+  #renderCallback = null;
+  #rendering = false;
+  #handleInputSelectionChange = () => {
+    // Listen to the textarea's own selectionchange event. The document-level
+    // event describes document selection and can be unrelated to the native
+    // text-control caret.
+    if (this.#selectionFrame) cancelAnimationFrame(this.#selectionFrame);
+    this.#selectionFrame = requestAnimationFrame(() => {
+      this.#selectionFrame = 0;
+      if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
+      this.syncSelectionFromTextarea();
+      this.renderGutter();
+    });
+  };
+  #lineCount = 0;
+  #activeLine = 0;
+  #viewModel = new EditorViewModel();
+  #gutterLines = [];
+  #scrollbar;
+  #scrollbarThumb;
+  #visualScrollTop = 0;
+  #scrollDrag = null;
+  #onRender;
+
+  constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
+    if (!root || !core?.document || !core?.selections) {
+      throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
+    }
+    if (typeof onRender !== 'function') {
+      throw new TypeError('onRender must be a function');
+    }
+
+    this.#root = root;
+    this.#core = core;
+    this.#onRender = onRender;
+    root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
+
+    this.#textarea = root.querySelector('textarea');
+    if (!this.#textarea.id) this.#textarea.id = `com-editor-input-${++nextEditorInputId}`;
+    if (!this.#textarea.name) this.#textarea.name = this.#textarea.id;
+    this.#input = new TextAreaInput({ element: this.#textarea, core: this.#core });
+    this.#surface = root.querySelector('.surface');
+    this.#gutter = root.querySelector('.gutter');
+    this.#status = root.querySelector('.status');
+    this.#language = root.querySelector('.language');
+    this.#actions = root.querySelector('.actions');
+    this.setRenderer(renderer);
+    if (typeof ResizeObserver === 'function') {
+      this.#resizeObserver = new ResizeObserver(() => {
+        this.#renderer?.resize();
+        this.syncScroll();
+      });
+      this.#resizeObserver.observe(root.querySelector('.surface'));
+    }
+    this.#scrollbar = root.querySelector('.scrollbar');
+    this.#scrollbarThumb = root.querySelector('.scrollbar-thumb');
+    this.#textarea.addEventListener('scroll', () => {
+      this.#renderer?.setViewport({ scrollLeft: this.#textarea.scrollLeft });
+    });
+    this.#surface.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.isPrimary === false ||
+          event.target.closest?.('button, .scrollbar')) return;
+      const hit = this.#renderer?.getPositionAtCoordinates?.(
+        event.clientX, event.clientY
+      );
+      if (!hit || !Number.isInteger(hit.offset)) return;
+
+      event.preventDefault();
+      this.#textarea.focus({ preventScroll: true });
+      const position = this.#core.document.getPositionAt(hit.offset);
+      this.#core.selections.setPrimary(Selection.cursor(position), 'pointer');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
+    this.#surface.addEventListener('fold-toggle', event => {
+      const id = event.detail?.id;
+      if (!id || !this.expandFold(id)) return;
+      this.#textarea.focus();
+    });
+    this.#surface.addEventListener('wheel', event => {
+      if (event.ctrlKey || event.deltaY === 0) return;
+      event.preventDefault();
+      this.#setVisualScrollTop(this.#visualScrollTop + event.deltaY);
+    }, { passive: false });
+    this.#scrollbar.addEventListener('pointerdown', event => {
+      const metrics = this.#renderer?.getScrollMetrics?.();
+      if (!metrics || metrics.maxScrollTop <= 0) return;
+      const bounds = this.#scrollbar.getBoundingClientRect();
+      const thumbBounds = this.#scrollbarThumb.getBoundingClientRect();
+      if (event.target !== this.#scrollbarThumb) {
+        this.#setVisualScrollTop(
+          (event.clientY - bounds.top) / Math.max(1, bounds.height) * metrics.maxScrollTop
+        );
+        return;
+      }
+      this.#scrollDrag = {
+        pointerId: event.pointerId, startY: event.clientY,
+        startScroll: this.#visualScrollTop, trackHeight: bounds.height,
+        thumbHeight: thumbBounds.height, maxScroll: metrics.maxScrollTop
+      };
+      this.#scrollbar.classList.add('dragging');
+      this.#scrollbar.setPointerCapture(event.pointerId);
+    });
+    this.#scrollbar.addEventListener('pointermove', event => {
+      if (!this.#scrollDrag || this.#scrollDrag.pointerId !== event.pointerId) return;
+      const drag = this.#scrollDrag;
+      const travel = Math.max(1, drag.trackHeight - drag.thumbHeight);
+      this.#setVisualScrollTop(drag.startScroll +
+        (event.clientY - drag.startY) / travel * drag.maxScroll);
+    });
+    const endScrollDrag = event => {
+      if (!this.#scrollDrag || this.#scrollDrag.pointerId !== event.pointerId) return;
+      this.#scrollDrag = null;
+      this.#scrollbar.classList.remove('dragging');
+    };
+    this.#scrollbar.addEventListener('pointerup', endScrollDrag);
+    this.#scrollbar.addEventListener('pointercancel', endScrollDrag);
+    this.#textarea.addEventListener('keydown', event => {
+      if ((event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') ||
+          event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+          this.#input.isComposing) return;
+
+      const selection = this.#core.selections.primary;
+      if (!selection.isEmpty) return;
+      const caret = this.#core.document.getOffsetAt(selection.active);
+      const source = this.#core.document.getText();
+      let target = -1;
+
+      for (const range of this.#viewModel.collapsedRanges ?? []) {
+        const startLineEnd = this.#viewModel.getLineEnd(range.startLine);
+        const endLineStart = this.#viewModel.getLineStart(range.endLine);
+        const endLineEnd = this.#viewModel.getLineEnd(range.endLine);
+        const closingLine = source.slice(endLineStart, endLineEnd);
+        const closingOffset = endLineStart + closingLine.length - closingLine.trimStart().length;
+
+        if (event.key === 'ArrowRight' && caret === startLineEnd) {
+          target = closingOffset;
+          break;
+        }
+        if (event.key === 'ArrowLeft' && caret === closingOffset) {
+          target = startLineEnd;
+          break;
+        }
+      }
+
+      if (target < 0) return;
+      event.preventDefault();
+      const position = this.#core.document.getPositionAt(target);
+      this.#core.selections.setPrimary(Selection.cursor(position), 'fold-navigation');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
+    this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
+    this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
+
+    this.connect();
+  }
+
+  get core() { return this.#core; }
+  get textarea() { return this.#textarea; }
+  get input() { return this.#input; }
+  get actions() { return this.#actions; }
+  get rendererId() { return this.#rendererId; }
+
+  setRenderer(id = 'canvas') {
+    const key = String(id || 'canvas').trim().toLowerCase();
+    const RendererClass = rendererRegistry.get(key);
+    if (!RendererClass) throw new Error(`Unknown renderer: ${key}`);
+    if (this.#rendererId === key && this.#renderer) return this;
+    if (this.#renderFrame) cancelAnimationFrame(this.#renderFrame);
+    this.#renderFrame = 0;
+    this.#renderPending = false;
+    this.#renderCallback = null;
+    this.#renderer?.dispose();
+    this.#renderer = new RendererClass({ host: this.#root.querySelector('.surface') }).mount();
+    this.#rendererId = key;
+    this.#surface.classList.toggle('canvas-renderer', key === 'canvas');
+    if (this.#renderModel) this.#renderer.render(this.#renderModel);
+    this.syncScroll();
+    debug.log('EditorView', 'renderer:changed', { renderer: key });
+    return this;
+  }
+
+  connect() {
+    debug.log('EditorView', 'connect');
+    if (!this.#selectionListenerAttached) {
+      this.#textarea.addEventListener('selectionchange', this.#handleInputSelectionChange);
+      this.#selectionListenerAttached = true;
+    }
+    if (!this.#unsubscribe) {
+      this.#unsubscribe = this.#core.on('change', () => this.#handleCoreChange());
+    }
+    if (!this.#unsubscribeDecorations) {
+      this.#unsubscribeDecorations = this.#core.on('decoration-change', () => {
+        if (!this.#renderModel) return;
+        this.#renderModel = { ...this.#renderModel, decorations: this.#core.decorations.value.decorations };
+        this.scheduleRender();
+      });
+    }
+    if (!this.#unsubscribeSelection) {
+      this.#unsubscribeSelection = this.#core.on('selection-change', () => {
+        // Document edits map the old selection before the input adapter has
+        // applied the browser's post-edit selection. Wait for its final sync.
+        if (!this.#input.syncing) {
+          this.#syncRenderSelection();
+          this.renderGutter();
+        }
+      });
+    }
+    return this;
+  }
+
+  syncFromTextarea({ deferRender = false } = {}) {
+    this.#input.syncFromInput();
+    this.#syncRenderSelection(deferRender);
+    return this;
+  }
+
+  syncSelectionFromTextarea() {
+    this.#input.syncSelectionFromInput();
+    this.#syncRenderSelection();
+    return this;
+  }
+
+  syncToTextarea() {
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    return this;
+  }
+
+  #syncRenderSelection(deferRender = false) {
+    if (!this.#renderer || !this.#core?.document) return;
+    const selection = this.#core.selections.primary;
+    const anchor = this.#core.document.getOffsetAt(selection.anchor);
+    const active = this.#core.document.getOffsetAt(selection.active);
+    const next = {
+      start: Math.min(anchor, active),
+      end: Math.max(anchor, active),
+      cursor: active,
+      focused: this.#root.activeElement === this.#textarea
+    };
+    const activeLine = this.#core.document.getPositionAt(active).line;
+    const hiddenRange = this.#viewModel.getRangeContainingLine(activeLine);
+    if (hiddenRange && activeLine < hiddenRange.endLine) {
+      this.#viewModel.folding?.expand(hiddenRange.id);
+      this.#onRender();
+    }
+    this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
+    if (!deferRender) {
+      this.#revealActiveLine(active);
+      this.#renderer.setSelection?.(next);
+      this.#syncInputAnchor();
+      this.#syncScrollbar();
+    }
+  }
+
+  setLanguage(value) { this.#language.textContent = String(value ?? ''); }
+  setPlaceholder(value) { this.#textarea.placeholder = String(value ?? ''); }
+  setComposing(value) {
+    this.#surface.classList.toggle('composing', Boolean(value));
+    return this;
+  }
+  setTabSize(value) {
+    this.#textarea.style.setProperty('tab-size', String(value));
+    this.#surface.style.setProperty('--editor-tab-size', String(value));
+  }
+
+  setReadOnly(readOnly, disabled) {
+    this.#textarea.readOnly = Boolean(readOnly);
+    this.#textarea.disabled = Boolean(disabled);
+  }
+
+  setStatusText(value) { this.#status.textContent = String(value ?? ''); }
+
+  expandFold(id) {
+    const folding = this.#viewModel.folding;
+    if (!folding?.expand(id)) return false;
+    this.#viewModel.update({
+      folding,
+      lineCount: this.#core.document.lineCount
+    });
+    if (this.#renderModel) {
+      this.#renderModel = { ...this.#renderModel, viewModel: this.#viewModel };
+      this.#renderer?.render(this.#renderModel);
+      this.renderGutter();
+      this.syncScroll();
+    }
+    return true;
+  }
+
+  render({ source = this.#textarea.value, language = '', tokens = null, styles = {}, diagnostics = [], diagnosticDiff = null, folding = null } = {}) {
+    debug.log('EditorView', 'render', { length: source.length, language, tokenCount: tokens?.length ?? null });
+    this.setLanguage(language);
+    this.renderHighlight(source, tokens, styles, diagnostics, diagnosticDiff, folding);
+    this.renderGutter(source);
+    this.renderStatus(source);
+    return this;
+  }
+
+  renderHighlight(source, tokens, styles = {}, diagnostics = [], diagnosticDiff = null, folding = null) {
+    this.#renderModel = {
+      source,
+      tokens,
+      styles,
+      diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
+      diagnosticDiff,
+      viewModel: this.#viewModel.update({ folding, lineCount: this.#core.document.lineCount, source }),
+      decorations: this.#core.decorations.value.decorations,
+      plain: !Array.isArray(tokens),
+      selection: this.#getRenderSelection()
+    };
+    this.scheduleRender();
+    return this;
+  }
+
+  scheduleRender(callback = null) {
+    if (typeof callback === 'function') this.#renderCallback = callback;
+    this.#renderPending = true;
+    if (this.#renderFrame || this.#rendering) return this;
+
+    this.#renderFrame = requestAnimationFrame(() => {
+      this.#renderFrame = 0;
+      this.#rendering = true;
+      try {
+        const renderCallback = this.#renderCallback;
+        this.#renderCallback = null;
+        renderCallback?.();
+
+        if (this.#renderPending) {
+          this.#renderPending = false;
+          if (this.#renderModel) {
+            this.#renderer?.render(this.#renderModel);
+            this.syncScroll();
+          }
+        }
+      } finally {
+        this.#rendering = false;
+      }
+
+      if (this.#renderPending || this.#renderCallback) this.scheduleRender();
+    });
+    return this;
+  }
+
+  #getRenderSelection() {
+    const selection = this.#core.selections.primary;
+    const anchor = this.#core.document.getOffsetAt(selection.anchor);
+    const active = this.#core.document.getOffsetAt(selection.active);
+    return {
+      start: Math.min(anchor, active),
+      end: Math.max(anchor, active),
+      cursor: active,
+      focused: this.#root.activeElement === this.#textarea
+    };
+  }
+
+  renderGutter(source = this.#textarea.value) {
+    const document = this.#core.document;
+    const lineCount = document.lineCount;
+    const visibleLines = this.#viewModel.getVisibleLines(lineCount);
+    const selectionStart = Math.min(this.#textarea.selectionStart, document.length);
+    const documentLine = document.getPositionAt(selectionStart).line;
+    let activeIndex = visibleLines.indexOf(documentLine);
+    if (activeIndex < 0) {
+      const containing = this.#viewModel.getRangeContainingLine(documentLine);
+      if (containing) activeIndex = visibleLines.indexOf(containing.startLine);
+    }
+    const signature = visibleLines.join(',');
+    if (signature !== this.#gutterLines.join(',')) {
+      const fragment = this.#gutter.ownerDocument.createDocumentFragment();
+      for (const line of visibleLines) {
+        const element = this.#gutter.ownerDocument.createElement('div');
+        element.className = 'gutter-line';
+        element.textContent = line + 1;
+        fragment.append(element);
+      }
+      this.#gutter.replaceChildren(fragment);
+      this.#gutterLines = [...visibleLines];
+    }
+    const nextActive = activeIndex >= 0 ? activeIndex : -1;
+    if (nextActive !== this.#activeLine) {
+      this.#gutter.children[this.#activeLine]?.classList.remove('active');
+      this.#gutter.children[nextActive]?.classList.add('active');
+      this.#activeLine = nextActive;
+    }
+    this.#lineCount = lineCount;
+    return this;
+  }
+
+  renderStatus(source = this.#textarea.value) {
+    this.#status.textContent = `${source.length} characters · ${this.#lineCount} lines`;
+    return this;
+  }
+
+  syncScroll() {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (metrics) this.#visualScrollTop = Math.min(this.#visualScrollTop, metrics.maxScrollTop);
+    this.#renderer?.setViewport({
+      scrollTop: this.#visualScrollTop,
+      scrollLeft: this.#textarea.scrollLeft
+    });
+    this.#syncInputAnchor();
+    this.#syncScrollbar();
+    this.#gutter.scrollTop = this.#visualScrollTop;
+    return this;
+  }
+
+  #setVisualScrollTop(value) {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics) return;
+    this.#visualScrollTop = Math.max(0, Math.min(metrics.maxScrollTop, Number(value) || 0));
+    this.#renderer.setViewport({
+      scrollTop: this.#visualScrollTop,
+      scrollLeft: this.#textarea.scrollLeft
+    });
+    this.#syncInputAnchor();
+    this.#syncScrollbar();
+    this.#gutter.scrollTop = this.#visualScrollTop;
+  }
+
+  #revealActiveLine(offset) {
+    const document = this.#core.document;
+    const viewPosition = this.#viewModel.convertModelOffsetToViewPosition(offset);
+    const visualLine = viewPosition.line;
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics) return;
+    const top = metrics.paddingTop + visualLine * metrics.lineHeight;
+    const bottom = top + metrics.lineHeight;
+    let next = this.#visualScrollTop;
+    if (top < next) next = top;
+    else if (bottom > next + metrics.viewportHeight) next = bottom - metrics.viewportHeight;
+    if (next !== this.#visualScrollTop) this.#setVisualScrollTop(next);
+  }
+  #syncInputAnchor() {
+    const document = this.#core.document;
+    const selection = this.#core.selections.primary;
+    const offset = document.getOffsetAt(selection.active);
+    const docLine = document.getPositionAt(offset).line;
+    const viewPosition = this.#viewModel.convertModelOffsetToViewPosition(offset);
+    const visualLine = viewPosition.line;
+    const lineHeight = this.#renderer?.getScrollMetrics?.().lineHeight ?? 21.7;
+    // The textarea keeps the original document for native editing/IME, but its
+    // internal scroll origin is projected onto the visible row.
+    const inputTop = Math.max(0, (docLine - visualLine) * lineHeight + this.#visualScrollTop);
+    if (Math.abs(this.#textarea.scrollTop - inputTop) > 1) this.#textarea.scrollTop = inputTop;
+  }
+
+  #syncScrollbar() {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics || !this.#scrollbar || !this.#scrollbarThumb) return;
+    const trackHeight = this.#scrollbar.clientHeight;
+    const thumbHeight = Math.min(trackHeight, Math.max(24,
+      trackHeight * trackHeight / Math.max(trackHeight, metrics.totalHeight)));
+    const travel = Math.max(0, trackHeight - thumbHeight);
+    const ratio = metrics.maxScrollTop > 0 ? this.#visualScrollTop / metrics.maxScrollTop : 0;
+    this.#scrollbarThumb.style.height = `${thumbHeight}px`;
+    this.#scrollbarThumb.style.transform = `translateY(${travel * ratio}px)`;
+    this.#scrollbar.hidden = metrics.maxScrollTop <= 0;
+  }
+
+  dispose() {
+    debug.log('EditorView', 'dispose');
+    this.#unsubscribe?.();
+    this.#unsubscribe = null;
+    this.#unsubscribeSelection?.();
+    this.#unsubscribeSelection = null;
+    this.#unsubscribeDecorations?.();
+    this.#unsubscribeDecorations = null;
+    if (this.#selectionListenerAttached) {
+      this.#textarea.removeEventListener('selectionchange', this.#handleInputSelectionChange);
+      this.#selectionListenerAttached = false;
+    }
+    if (this.#selectionFrame) {
+      cancelAnimationFrame(this.#selectionFrame);
+      this.#selectionFrame = 0;
+    }
+    if (this.#renderFrame) {
+      cancelAnimationFrame(this.#renderFrame);
+      this.#renderFrame = 0;
+    }
+    this.#renderPending = false;
+    this.#renderCallback = null;
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+  }
+
+  #handleCoreChange() {
+    if (this.#input.syncing || this.#input.isComposing) return;
+    debug.log('EditorView', 'core-change');
+    this.syncToTextarea();
+    this.#onRender();
+  }
+}
+
+export default EditorView;
