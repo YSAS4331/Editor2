@@ -5,6 +5,7 @@
  * the DOM input control and the language-independent EditorCore.
  */
 import { TextAreaInput } from '../input/textarea-input.js';
+import { Selection } from '../core/selection.js';
 import { EditorViewModel } from '../core/view-model.js';
 import { debug } from '../debug.js';
 import { rendererRegistry } from '../renderers/index.js';
@@ -335,6 +336,22 @@ export class EditorView {
     this.#textarea.addEventListener('scroll', () => {
       this.#renderer?.setViewport({ scrollLeft: this.#textarea.scrollLeft });
     });
+    this.#surface.addEventListener('pointerdown', event => {
+      if (event.button !== 0 || event.isPrimary === false ||
+          event.target.closest?.('button, .scrollbar')) return;
+      const hit = this.#renderer?.getPositionAtCoordinates?.(
+        event.clientX, event.clientY
+      );
+      if (!hit || !Number.isInteger(hit.offset)) return;
+
+      event.preventDefault();
+      this.#textarea.focus({ preventScroll: true });
+      const position = this.#core.document.getPositionAt(hit.offset);
+      this.#core.selections.setPrimary(Selection.cursor(position), 'pointer');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
     this.#surface.addEventListener('fold-toggle', event => {
       const id = event.detail?.id;
       if (!id || !this.expandFold(id)) return;
@@ -381,23 +398,20 @@ export class EditorView {
     this.#textarea.addEventListener('keydown', event => {
       if ((event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') ||
           event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
-          this.#input.isComposing ||
-          this.#textarea.selectionStart !== this.#textarea.selectionEnd) return;
+          this.#input.isComposing) return;
 
-      const source = this.#textarea.value;
-      const caret = this.#textarea.selectionStart;
-      const collapsed = this.#viewModel.collapsedRanges ?? [];
+      const selection = this.#core.selections.primary;
+      if (!selection.isEmpty) return;
+      const caret = this.#core.document.getOffsetAt(selection.active);
+      const source = this.#core.document.getText();
       let target = -1;
 
-      for (const range of collapsed) {
-        const startLineStart = source.lastIndexOf('\n', Math.max(0, range.start - 1)) + 1;
-        const nextLineBreak = source.indexOf('\n', startLineStart);
-        const startLineEnd = nextLineBreak < 0 ? source.length : nextLineBreak;
-        const endLineStart = source.lastIndexOf('\n', Math.max(0, range.end - 1)) + 1;
-        const endLineBreak = source.indexOf('\n', endLineStart);
-        const endLineEnd = endLineBreak < 0 ? source.length : endLineBreak;
+      for (const range of this.#viewModel.collapsedRanges ?? []) {
+        const startLineEnd = this.#viewModel.getLineEnd(range.startLine);
+        const endLineStart = this.#viewModel.getLineStart(range.endLine);
+        const endLineEnd = this.#viewModel.getLineEnd(range.endLine);
         const closingLine = source.slice(endLineStart, endLineEnd);
-        const closingOffset = endLineStart + (closingLine.length - closingLine.trimStart().length);
+        const closingOffset = endLineStart + closingLine.length - closingLine.trimStart().length;
 
         if (event.key === 'ArrowRight' && caret === startLineEnd) {
           target = closingOffset;
@@ -411,8 +425,10 @@ export class EditorView {
 
       if (target < 0) return;
       event.preventDefault();
-      this.#textarea.setSelectionRange(target, target);
-      this.syncSelectionFromTextarea();
+      const position = this.#core.document.getPositionAt(target);
+      this.#core.selections.setPrimary(Selection.cursor(position), 'fold-navigation');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
       this.renderGutter();
     });
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
