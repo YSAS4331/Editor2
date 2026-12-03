@@ -94,7 +94,7 @@ export class CanvasRenderer extends Renderer {
       diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
       decorations: Array.isArray(model.decorations) ? model.decorations : [],
       plain: Boolean(model.plain),
-      folding: model.folding ?? null,
+      viewModel: model.viewModel ?? null,
       selection: model.selection ?? this.#selection
     };
     this.#selection = this.#model.selection;
@@ -110,7 +110,7 @@ export class CanvasRenderer extends Renderer {
     const canRedrawRows = this.#indexedSource === this.#model.source &&
       previousLineCount === this.#lineStarts.length;
 
-    if (canRedrawRows && !this.#model.folding?.collapsedCount) {
+    if (canRedrawRows && !this.#model.viewModel?.collapsedCount) {
       dirtyLines = new Set();
       const nextSignatures = this.#getLineSignatures(
         this.#model.source, this.#lineStarts, this.#lineEnds, this.#lineSegments
@@ -154,7 +154,7 @@ export class CanvasRenderer extends Renderer {
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
     const layout = this.#createLayout();
-    if (this.#model.folding?.collapsedCount) {
+    if (this.#model.viewModel?.collapsedCount) {
       this.#draw(layout);
     } else {
       const dirtyLines = new Set();
@@ -186,7 +186,7 @@ export class CanvasRenderer extends Renderer {
     const style = getComputedStyle(this.host);
     const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
     const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
-    const visibleCount = this.#model.folding?.getVisibleLines?.(this.#lineStarts.length)?.length ??
+    const visibleCount = this.#model.viewModel?.getVisibleLines?.(this.#lineStarts.length)?.length ??
       this.#lineStarts.length;
     const totalHeight = paddingTop * 2 + visibleCount * lineHeight;
     const viewportHeight = Math.max(1, this.host.clientHeight);
@@ -385,7 +385,7 @@ export class CanvasRenderer extends Renderer {
     const glyphHeight = fontMetrics.ascent + fontMetrics.descent;
     const baselineOffset = (lineHeight - glyphHeight) / 2 + fontMetrics.ascent;
     const tabWidth = fontMetrics.tabWidth;
-    const visibleLines = this.#model.folding?.getVisibleLines?.(this.#lineStarts.length) ?? null;
+    const visibleLines = this.#model.viewModel?.getVisibleLines?.(this.#lineStarts.length) ?? null;
     const visibleCount = visibleLines?.length ?? this.#lineStarts.length;
     const firstVisible = Math.max(0,
       Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
@@ -521,7 +521,7 @@ export class CanvasRenderer extends Renderer {
         textOffset = to;
       }
 
-      const foldedRange = this.#model.folding?.collapsedRanges?.find(range => range.startLine === lineIndex);
+      const foldedRange = this.#model.viewModel?.collapsedRanges?.find(range => range.startLine === lineIndex);
       if (foldedRange) {
         const endLine = foldedRange.endLine;
         const closingStart = this.#lineStarts[endLine] ?? foldedRange.end;
@@ -764,8 +764,8 @@ export class CanvasRenderer extends Renderer {
     const documentLine = this.#findLineIndex(cursor);
     let lineIndex = documentLine;
     let visualLine = layout.visibleLines ? layout.visibleLines.indexOf(documentLine) : documentLine;
-    if (visualLine < 0 && this.#model.folding?.collapsedRanges?.length) {
-      const containing = this.#model.folding.collapsedRanges.find(range => documentLine > range.startLine && documentLine <= range.endLine);
+    if (visualLine < 0 && this.#model.viewModel?.collapsedRanges?.length) {
+      const containing = this.#model.viewModel.collapsedRanges.find(range => documentLine > range.startLine && documentLine <= range.endLine);
       if (containing) visualLine = layout.visibleLines.indexOf(containing.startLine);
     }
     if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
