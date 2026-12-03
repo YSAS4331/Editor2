@@ -274,22 +274,17 @@ export class EditorView {
   #unsubscribeSelection = null;
   #unsubscribeDecorations = null;
   #selectionListenerAttached = false;
-  #selectionFrame = 0;
   #renderFrame = 0;
   #renderPending = false;
   #renderCallback = null;
   #rendering = false;
   #handleInputSelectionChange = () => {
-    // Listen to the textarea's own selectionchange event. The document-level
-    // event describes document selection and can be unrelated to the native
-    // text-control caret.
-    if (this.#selectionFrame) cancelAnimationFrame(this.#selectionFrame);
-    this.#selectionFrame = requestAnimationFrame(() => {
-      this.#selectionFrame = 0;
-      if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
-      this.syncSelectionFromTextarea();
-      this.renderGutter();
-    });
+    // The textarea event is already delivered after its caret has moved.
+    // Sync immediately: another animation-frame delay makes the Canvas caret
+    // visibly trail keyboard navigation by one frame.
+    if (this.#root.activeElement !== this.#textarea || this.#input.isComposing) return;
+    this.syncSelectionFromTextarea();
+    this.renderGutter();
   };
   #lineCount = 0;
   #activeLine = 0;
@@ -750,10 +745,6 @@ export class EditorView {
     if (this.#selectionListenerAttached) {
       this.#textarea.removeEventListener('selectionchange', this.#handleInputSelectionChange);
       this.#selectionListenerAttached = false;
-    }
-    if (this.#selectionFrame) {
-      cancelAnimationFrame(this.#selectionFrame);
-      this.#selectionFrame = 0;
     }
     if (this.#renderFrame) {
       cancelAnimationFrame(this.#renderFrame);
