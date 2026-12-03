@@ -535,12 +535,26 @@ export class CanvasRenderer extends Renderer {
         const closingEnd = this.#lineEnds[endLine] ?? closingStart;
         const closingLine = source.slice(closingStart, closingEnd);
         const closing = closingLine.trimStart();
+        const indentLength = closingLine.length - closing.length;
+        const visibleClosingStart = closingStart + indentLength;
         const x = this.#xAt(context, lineIndex, lineEnd, layout);
         const spaceWidth = this.#measure(context, ' ', layout.font);
         const buttonWidth = this.#measure(context, '[…]', layout.font);
-        context.fillStyle = layout.defaultColor;
-        if (closing) context.fillText(closing, x + spaceWidth + buttonWidth, baseline);
-        this.#positionFoldControl(foldedRange, x + spaceWidth, top, layout, buttonWidth);
+        let closingX = x + spaceWidth + buttonWidth;
+        for (const segment of this.#lineSegments[endLine] ?? []) {
+          const from = Math.max(visibleClosingStart, segment.from);
+          const to = Math.min(closingEnd, segment.to);
+          if (to <= from) continue;
+          if (from > visibleClosingStart) {
+            closingX = this.#advanceTextX(
+              context, source.slice(visibleClosingStart, from), closingX, layout
+            );
+          }
+          closingX = this.#drawStyledSegment(
+            context, source.slice(from, to), this.#resolveColor(segment.type, layout),
+            closingX, from, baseline, layout
+          );
+        }
       }
     }
   }
@@ -555,9 +569,10 @@ export class CanvasRenderer extends Renderer {
       button.setAttribute('aria-label', 'Expand folded code');
       button.title = 'Expand';
       Object.assign(button.style, {
-        position: 'absolute', zIndex: '3', margin: '0', padding: '0',
-        border: '0', borderRadius: '3px', background: 'transparent',
-        color: 'var(--one-muted)', font: 'inherit', lineHeight: 'inherit',
+        position: 'absolute', display: 'inline-flex', alignItems: 'center',
+        justifyContent: 'center', boxSizing: 'border-box', zIndex: '3',
+        margin: '0', padding: '0', border: '0', borderRadius: '3px',
+        background: 'transparent', color: 'var(--one-muted)',
         cursor: 'pointer', pointerEvents: 'auto', whiteSpace: 'pre'
       });
       button.addEventListener('click', () => {
@@ -568,10 +583,12 @@ export class CanvasRenderer extends Renderer {
       this.#foldControls.set(range.id, button);
       this.host.append(button);
     }
-    button.style.left = `${x}px`;
-    button.style.top = `${top}px`;
+    button.style.left = `${Math.round(x * 100) / 100}px`;
+    button.style.top = `${Math.round(top * 100) / 100}px`;
     button.style.height = `${layout.lineHeight}px`;
-    button.style.width = `${Math.max(width, button.offsetWidth || width)}px`;
+    button.style.width = `${width}px`;
+    button.style.font = layout.font;
+    button.style.lineHeight = `${layout.lineHeight}px`;
   }
 
   #syncFoldControls(layout) {
