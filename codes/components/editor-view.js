@@ -39,6 +39,7 @@ const STYLE = `
       --one-selection: rgba(75,145,220,.28);
       --one-muted: #858991;
       --one-placeholder: #999da5;
+      --one-fold-placeholder-bg: rgba(127,127,127,.12);
       display: block;
       width: 100%;
       height: 100%;
