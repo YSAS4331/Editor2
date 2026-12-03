@@ -208,7 +208,7 @@ export class CanvasRenderer extends Renderer {
         return;
       }
       if (!this.#cursorLastBlink) this.#cursorLastBlink = timestamp;
-      if (timestamp - this.#cursorLastBlink >= 530) {
+      if (timestamp - this.#cursorLastBlink >= 600) {
         this.#cursorVisible = !this.#cursorVisible;
         this.#cursorLastBlink = timestamp;
         this.#drawCursor(this.#createLayout());
@@ -927,6 +927,84 @@ export class CanvasRenderer extends Renderer {
     }
 
     return x;
+  }
+
+  /**
+   * Resolve a pointer location in Canvas CSS pixels to a source offset.
+   * Fold placeholders are treated as one virtual cell and snap to either edge.
+   */
+  getPositionAtCoordinates(clientX, clientY) {
+    const canvas = this.#element;
+    const viewModel = this.#model.viewModel;
+    const viewLines = viewModel?.viewLines;
+    if (!canvas || !viewLines?.length) return null;
+
+    const bounds = this.host.getBoundingClientRect();
+    const layout = this.#createLayout();
+    const x = Number(clientX) - bounds.left;
+    const y = Number(clientY) - bounds.top;
+    const visualLine = Math.max(0, Math.min(viewLines.length - 1,
+      Math.floor((y + this.#scrollTop - layout.paddingTop) / layout.lineHeight)));
+    const viewLine = viewLines[visualLine];
+    const context = canvas.getContext('2d');
+    if (!context || !viewLine) return null;
+    context.font = layout.font;
+
+    let currentX = layout.paddingLeft - this.#scrollLeft;
+    let column = 0;
+    for (const element of viewLine.elements) {
+      if (element.type === 'fold-placeholder') {
+        const gap = this.#measure(context, ' ', layout.font);
+        const labelWidth = this.#measure(context, element.label ?? '[…]', layout.font);
+        const left = currentX + gap;
+        const right = left + labelWidth;
+        if (x <= right) {
+          column = x < (left + right) / 2
+            ? element.viewStartColumn
+            : element.viewEndColumn;
+          const affinity = column === element.viewStartColumn ? 'before' : 'after';
+          return {
+            offset: viewModel.viewToModel({ line: visualLine, column }, affinity),
+            line: visualLine, column, affinity, hidden: true
+          };
+        }
+        currentX = right;
+        column = element.viewEndColumn;
+        continue;
+      }
+
+      if (element.type !== 'text') continue;
+      const text = this.#model.source.slice(element.modelStart, element.modelEnd);
+      const startColumn = element.viewStartColumn ?? column;
+      let beforeX = currentX;
+      for (let index = 0; index < text.length; index++) {
+        const afterX = this.#advanceTextX(
+          context, text[index], beforeX, layout
+        );
+        if (x <= (beforeX + afterX) / 2) {
+          column = startColumn + index;
+          return {
+            offset: viewModel.viewToModel({ line: visualLine, column }, 'before'),
+            line: visualLine, column, affinity: 'before', hidden: false
+          };
+        }
+        if (x <= afterX) {
+          column = startColumn + index + 1;
+          return {
+            offset: viewModel.viewToModel({ line: visualLine, column }, 'after'),
+            line: visualLine, column, affinity: 'after', hidden: false
+          };
+        }
+        beforeX = afterX;
+      }
+      currentX = beforeX;
+      column = element.viewEndColumn ?? (startColumn + text.length);
+    }
+
+    return {
+      offset: viewModel.viewToModel({ line: visualLine, column }, 'after'),
+      line: visualLine, column, affinity: 'after', hidden: false
+    };
   }
 
   #drawCursor(layout) {
