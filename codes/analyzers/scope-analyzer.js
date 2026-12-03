@@ -463,7 +463,7 @@ export class ScopeAnalyzer {
     const hasNestedFragment = node => {
       const stack = [];
       for (const [childKey, value] of Object.entries(node ?? {})) {
-        if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+        if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method','embedded'].includes(childKey)) continue;
         if (Array.isArray(value)) stack.push(...value);
         else if (value && typeof value === 'object') stack.push(value);
       }
@@ -472,7 +472,7 @@ export class ScopeAnalyzer {
         if (!child || typeof child !== 'object' || typeof child.type !== 'string') continue;
         if (isFragmentNode(child)) return true;
         for (const [childKey, value] of Object.entries(child)) {
-          if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+          if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method','embedded'].includes(childKey)) continue;
           if (Array.isArray(value)) stack.push(...value);
           else if (value && typeof value === 'object') stack.push(value);
         }
@@ -650,7 +650,7 @@ export class ScopeAnalyzer {
         }
       }
       for (const [key, value] of Object.entries(node)) {
-        if (['type','start','end'].includes(key)) continue;
+        if (['type','start','end','embedded'].includes(key)) continue;
         if (Array.isArray(value)) value.forEach(child => collectThisMembers(child, members, functions));
         else if (value && typeof value === 'object') collectThisMembers(value, members, functions);
       }
@@ -705,7 +705,7 @@ export class ScopeAnalyzer {
         }
       }
       for (const [key, value] of Object.entries(node)) {
-        if (['type','start','end'].includes(key)) continue;
+        if (['type','start','end','embedded'].includes(key)) continue;
         if (Array.isArray(value)) value.forEach(child => indexNode(child, classes, instances, objects));
         else if (value && typeof value === 'object') indexNode(value, classes, instances, objects);
       }
