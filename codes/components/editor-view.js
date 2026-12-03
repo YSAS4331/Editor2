@@ -123,12 +123,12 @@ const STYLE = `
     }
     .gutter-line.active { color: var(--one-fg); }
     .gutter-fold {
-      flex: 0 0 12px;
-      width: 12px;
-      height: 18px;
+      flex: 0 0 16px;
+      width: 16px;
+      height: 20px;
       padding: 0;
       color: var(--one-gutter);
-      font: 11px/1 ui-monospace, monospace;
+      font: 15px/1 ui-monospace, monospace;
       opacity: .8;
     }
     .gutter-fold:hover { color: var(--one-fg); }
