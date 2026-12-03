@@ -10,7 +10,7 @@ export class EditorViewModel {
   #source = '';
   #lineStarts = [0];
   #lineEnds = [0];
-  #visibleLines = null;
+  #visibleLines = null;\n  #viewLines = Object.freeze([]);
 
   constructor({ folding = null, lineCount = 1, source = '' } = {}) {
     this.update({ folding, lineCount, source });
@@ -47,6 +47,151 @@ export class EditorViewModel {
   }
 
   get folding() { return this.#folding; }
+  /**
+   * Immutable display projection. Each ViewLine contains model-backed text
+   * elements and, where applicable, one atomic virtual fold placeholder.
+   * Pixel geometry deliberately remains the renderer's responsibility.
+   */
+  get viewLines() { return this.#viewLines; }
+
+  getViewLines() { return this.#viewLines; }
+
+  getViewLine(visualLine) {
+    if (!Number.isInteger(visualLine) || visualLine < 0) return null;
+    return this.#viewLines[visualLine] ?? null;
+  }
+
+  /** Map a UTF-16 model offset into an abstract ViewLine column. */
+  modelToView(offset, affinity = 'after') {
+    const target = Math.max(0, Math.min(this.#source.length, Number(offset) || 0));
+    const model = this.getPositionAtOffset(target);
+    const containing = this.getRangeContainingLine(model.line);
+    if (containing) {
+      const visualLine = this.getVisualLine(containing.startLine);
+      const viewLine = this.getViewLine(visualLine);
+      const placeholder = viewLine?.elements.find(element =>
+        element.type === 'fold-placeholder'
+      );
+      if (placeholder) {
+        const side = target <= placeholder.modelStart || affinity === 'before'
+          ? 'before'
+          : 'after';
+        return {
+          line: visualLine,
+          column: side === 'before' ? placeholder.viewStartColumn : placeholder.viewEndColumn,
+          affinity: side,
+          hidden: true,
+          element: placeholder
+        };
+      }
+    }
+
+    const visualLine = this.getVisualLine(model.line);
+    const viewLine = this.getViewLine(visualLine);
+    if (!viewLine) return { line: -1, column: 0, affinity, hidden: false, element: null };
+    const element = viewLine.elements.find(item =>
+      item.type === 'text' && target >= item.modelStart && target <= item.modelEnd
+    ) ?? viewLine.elements.at(-1) ?? null;
+    const column = element?.type === 'text'
+      ? element.viewStartColumn + Math.max(0, Math.min(element.modelEnd, target) - element.modelStart)
+      : 0;
+    return { line: visualLine, column, affinity, hidden: false, element };
+  }
+
+  /** Map an abstract ViewLine column to a UTF-16 model offset. */
+  viewToModel(position, affinity = 'after') {
+    const visualLine = Math.max(0, Number(position?.line) || 0);
+    const viewLine = this.getViewLine(visualLine);
+    if (!viewLine) return this.#source.length;
+    const column = Math.max(0, Number(position?.column) || 0);
+    for (const element of viewLine.elements) {
+      if (element.type === 'fold-placeholder' &&
+          column >= element.viewStartColumn && column <= element.viewEndColumn) {
+        return affinity === 'before' || column < element.viewEndColumn
+          ? element.modelStart
+          : element.modelEnd;
+      }
+      if (element.type === 'text' &&
+          column >= element.viewStartColumn && column <= element.viewEndColumn) {
+        return Math.min(element.modelEnd,
+          element.modelStart + column - element.viewStartColumn);
+      }
+    }
+    const last = viewLine.elements.at(-1);
+    return last?.type === 'text' ? last.modelEnd : viewLine.modelEnd;
+  }
+
+  #buildViewLines() {
+    const visibleLines = this.getVisibleLines();
+    const collapsedAtLine = new Map(
+      this.collapsedRanges.map(range => [range.startLine, range])
+    );
+    const lines = [];
+
+    for (let visualLine = 0; visualLine < visibleLines.length; visualLine++) {
+      const documentLine = visibleLines[visualLine];
+      const lineStart = this.#lineStarts[documentLine] ?? 0;
+      const lineEnd = this.#lineEnds[documentLine] ?? lineStart;
+      const range = collapsedAtLine.get(documentLine);
+      const elements = [];
+
+      if (!range) {
+        elements.push(Object.freeze({
+          type: 'text',
+          modelStart: lineStart,
+          modelEnd: lineEnd,
+          viewStartColumn: 0,
+          viewEndColumn: lineEnd - lineStart
+        }));
+      } else {
+        const closingStart = this.#lineStarts[range.endLine] ?? range.end;
+        const closingEnd = this.#lineEnds[range.endLine] ?? closingStart;
+        const closingText = this.#source.slice(closingStart, closingEnd);
+        const indentLength = closingText.length - closingText.trimStart().length;
+        const closingOffset = closingStart + indentLength;
+        const lineLength = lineEnd - lineStart;
+
+        if (lineLength) {
+          elements.push(Object.freeze({
+            type: 'text',
+            modelStart: lineStart,
+            modelEnd: lineEnd,
+            viewStartColumn: 0,
+            viewEndColumn: lineLength
+          }));
+        }
+        elements.push(Object.freeze({
+          type: 'fold-placeholder',
+          rangeId: range.id,
+          modelStart: lineEnd,
+          modelEnd: closingOffset,
+          viewStartColumn: lineLength + 1,
+          viewEndColumn: lineLength + 2,
+          label: '[…]'
+        }));
+        if (closingOffset < closingEnd) {
+          elements.push(Object.freeze({
+            type: 'text',
+            modelStart: closingOffset,
+            modelEnd: closingEnd,
+            viewStartColumn: lineLength + 2,
+            viewEndColumn: lineLength + 2 + closingEnd - closingOffset,
+            sourceLine: range.endLine
+          }));
+        }
+      }
+
+      lines.push(Object.freeze({
+        visualLine,
+        documentLine,
+        modelStart: lineStart,
+        modelEnd: lineEnd,
+        elements: Object.freeze(elements)
+      }));
+    }
+
+    this.#viewLines = Object.freeze(lines);
+  }
   get lineCount() { return this.#lineCount; }
   get source() { return this.#source; }
   get visibleLineCount() { return this.getVisibleLines().length; }
