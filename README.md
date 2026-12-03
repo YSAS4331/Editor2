@@ -61,8 +61,6 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 ```js
 const editor = document.querySelector('com-editor');
 
-const editor = document.querySelector('com-editor');
-
 // External code injects colors through CSS custom properties.
 editor.style.setProperty('--one-bg', '#171923');
 editor.style.setProperty('--one-fg', '#e6e6e6');
@@ -119,7 +117,26 @@ await editor.Extensions.enable('MyExtension', { enabled: true });
 
 拡張機能のモジュールは `default` export で定義を公開します。`activate` に渡される context から `editor` / `core` / `commands` / `keybindings` / `decorations` にアクセスできます。イベントやコマンドなどの解除処理は `subscriptions.add(disposer)` に登録すると、無効化時にまとめて破棄されます。
 
-装飾は `context.addDecoration({ from, to, kind, options })` で追加できます。Canvas Renderer は現在、`options.background` / `options.underlineColor` / `options.borderColor` を描画します。装飾の範囲は UTF-16 オフセットです。Emmet と TabStops は互いの実装を直接 import しません。Emmet は挿入テキストと選択位置を返し、TabStops は共通 API から選択位置を受け取って移動します。TabStops が無効でも、Emmet の展開自体は通常のテキスト挿入として動作します。
+装飾は `context.addDecoration({ from, to, kind, options })` で追加できます。Canvas Renderer は現在、`options.background` / `options.underlineColor` / `options.borderColor` を描画します。装飾の範囲は UTF-16 オフセットです。
+
+折りたたみプレースホルダー `[…]` の背景色は `--one-fold-placeholder-bg` で指定できます。拡張機能からは `context.editor.setStyleProperty()` を利用できます。CSS カスタムプロパティ名と値を渡し、戻り値として変更前のインライン値を受け取ります。
+
+```js
+export default {
+  activate(context) {
+    const previous = context.editor.setStyleProperty(
+      '--one-fold-placeholder-bg', 'rgba(80, 160, 110, .22)'
+    );
+    return { previous };
+  },
+  deactivate(context, api) {
+    context.editor.setStyleProperty(
+      '--one-fold-placeholder-bg', api.previous || null
+    );
+  }
+};
+```
+Emmet と TabStops は互いの実装を直接 import しません。Emmet は挿入テキストと選択位置を返し、TabStops は共通 API から選択位置を受け取って移動します。TabStops が無効でも、Emmet の展開自体は通常のテキスト挿入として動作します。
 
 `codes/languages/index.js` は言語 ID と動的 import 関数の対応だけを保持します。言語を選択した時点で対象の定義を `import()` し、`extends` があれば親定義を先に解決してから `LanguageRegistry`・`LexerRegistry`・`ParserRegistry` に登録します。
 
