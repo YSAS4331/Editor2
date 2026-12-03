@@ -154,10 +154,14 @@ export class CanvasRenderer extends Renderer {
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
     const layout = this.#createLayout();
-    const dirtyLines = new Set();
-    this.#addSelectionLines(dirtyLines, previous);
-    this.#addSelectionLines(dirtyLines, this.#selection);
-    this.#draw(layout, dirtyLines);
+    if (this.#model.folding?.collapsedCount) {
+      this.#draw(layout);
+    } else {
+      const dirtyLines = new Set();
+      this.#addSelectionLines(dirtyLines, previous);
+      this.#addSelectionLines(dirtyLines, this.#selection);
+      this.#draw(layout, dirtyLines);
+    }
     this.#drawCursor(layout);
     if (previous.cursor !== this.#selection.cursor ||
         previous.focused !== this.#selection.focused ||
