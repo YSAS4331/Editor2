@@ -32,6 +32,7 @@ export const JavaScriptLanguage = Object.freeze({
       enabled: true,
       getRanges: ({ ast, source }) => {
         const branchBlocks = new Set();
+        const chainedIfStatements = new Set();
         const visited = new Set();
         const visit = value => {
           if (!value || typeof value !== 'object' || visited.has(value)) return;
@@ -46,6 +47,16 @@ export const JavaScriptLanguage = Object.freeze({
                 branchBlocks.add(`${branch.start}:${branch.end}`);
               }
             }
+            // "else if" is represented as an IfStatement nested in the
+            // previous statement's alternate. It belongs to the same
+            // conditional chain, so only the chain's first IfStatement
+            // should create a fold range. A normal nested if in a branch
+            // remains an independent foldable range.
+            if (value.alternate?.type === 'IfStatement') {
+              chainedIfStatements.add(
+                `${value.alternate.start}:${value.alternate.end}`
+              );
+            }
           }
           for (const [key, child] of Object.entries(value)) {
             if (key === 'parent' || key === 'scope' || key === 'analysis') continue;
@@ -54,7 +65,11 @@ export const JavaScriptLanguage = Object.freeze({
         };
         visit(ast);
         return collectFoldingRanges(ast, source, FOLDABLE_NODES)
-          .filter(range => !branchBlocks.has(`${range.start}:${range.end}`));
+          .filter(range =>
+            !branchBlocks.has(`${range.start}:${range.end}`) &&
+            !(range.kind === 'IfStatement' &&
+              chainedIfStatements.has(`${range.start}:${range.end}`))
+          );
       }
     }),
     indent: Object.freeze({
