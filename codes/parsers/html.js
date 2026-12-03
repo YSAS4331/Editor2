@@ -49,8 +49,12 @@ export class HTMLParser extends Parser {
         typeof context.getLanguageServices !== 'function') return parsed;
 
     const diagnostics = [...(parsed.diagnostics ?? [])];
-    const visit = node => {
-      if (!node || typeof node !== 'object') return;
+    let hasEmbeddedAst = false;
+
+    const attach = node => {
+      if (!node || typeof node !== 'object') return node;
+
+      let embedded = null;
       if (node.type === 'Element') {
         const bodyStart = Number.isFinite(node.openEnd) ? node.openEnd : node.start;
         const bodyEnd = Number.isFinite(node.endTagStart)
@@ -102,6 +106,7 @@ export class HTMLParser extends Parser {
                 );
               }
 
+              const embeddedDiagnostics = [];
               for (const diagnostic of embeddedResult?.diagnostics ?? []) {
                 const start = diagnostic?.start;
                 const end = diagnostic?.end;
@@ -110,11 +115,24 @@ export class HTMLParser extends Parser {
                     start > embeddedSource.length || end > embeddedSource.length) {
                   continue;
                 }
-                diagnostics.push(Object.freeze({
+                const mapped = Object.freeze({
                   ...diagnostic,
                   start: bodyStart + start,
                   end: bodyStart + end
-                }));
+                });
+                diagnostics.push(mapped);
+                embeddedDiagnostics.push(mapped);
+              }
+
+              if (embeddedResult?.ast) {
+                hasEmbeddedAst = true;
+                embedded = Object.freeze({
+                  language: languageId,
+                  start: bodyStart,
+                  end: bodyEnd,
+                  ast: embeddedResult.ast,
+                  diagnostics: Object.freeze(embeddedDiagnostics)
+                });
               }
             } catch (error) {
               context.onEmbeddedError?.(languageId, error);
@@ -122,14 +140,29 @@ export class HTMLParser extends Parser {
           }
         }
       }
-      for (const child of node.children ?? []) visit(child);
+
+      const children = Array.isArray(node.children)
+        ? node.children.map(attach)
+        : node.children;
+      if (!embedded && children === node.children) return node;
+      return {
+        ...node,
+        ...(children !== node.children ? { children } : {}),
+        ...(embedded ? { embedded } : {})
+      };
     };
-    visit(parsed.ast);
 
-    if (diagnostics.length === (parsed.diagnostics ?? []).length) return parsed;
-    return Object.freeze({ ...parsed, diagnostics: Object.freeze(diagnostics) });
+    const ast = attach(parsed.ast);
+    if (!hasEmbeddedAst && diagnostics.length === (parsed.diagnostics ?? []).length) {
+      return parsed;
+    }
+
+    return Object.freeze({
+      ...parsed,
+      ast: freezeTree(ast),
+      diagnostics: Object.freeze(diagnostics)
+    });
   }
-
   static parse(tokens = [], source = '') {
     if (typeof source !== 'string') throw new TypeError('source must be a string');
     if (!Array.isArray(tokens)) throw new TypeError('tokens must be an array');
