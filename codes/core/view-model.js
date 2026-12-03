@@ -10,7 +10,8 @@ export class EditorViewModel {
   #source = '';
   #lineStarts = [0];
   #lineEnds = [0];
-  #visibleLines = null;\n  #viewLines = Object.freeze([]);
+  #visibleLines = null;
+  #viewLines = Object.freeze([]);
 
   constructor({ folding = null, lineCount = 1, source = '' } = {}) {
     this.update({ folding, lineCount, source });
@@ -43,6 +44,7 @@ export class EditorViewModel {
     this.#lineStarts = starts;
     this.#lineEnds = ends;
     this.#visibleLines = null;
+    this.#buildViewLines();
     return this;
   }
 
