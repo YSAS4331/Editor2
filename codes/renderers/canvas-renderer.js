@@ -763,11 +763,7 @@ export class CanvasRenderer extends Renderer {
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
     const documentLine = this.#findLineIndex(cursor);
     let lineIndex = documentLine;
-    let visualLine = layout.visibleLines ? layout.visibleLines.indexOf(documentLine) : documentLine;
-    if (visualLine < 0 && this.#model.viewModel?.collapsedRanges?.length) {
-      const containing = this.#model.viewModel.collapsedRanges.find(range => documentLine > range.startLine && documentLine <= range.endLine);
-      if (containing) visualLine = layout.visibleLines.indexOf(containing.startLine);
-    }
+    const visualLine = this.#model.viewModel?.getVisualLineForDocumentLine(documentLine) ?? documentLine;
     if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
       element.style.display = 'none';
       return;
