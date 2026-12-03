@@ -33,7 +33,7 @@ export class HTMLCompletionProvider {
 
       const filtered = prefix
         ? candidates.filter(item =>
-            String(item.label ?? '').toLowerCase().startsWith(prefix.toLowerCase())
+            (item.extension || String(item.label ?? '').toLowerCase().startsWith(prefix.toLowerCase()))
           )
         : candidates.filter(item => rule.showWithoutPrefix !== false);
       if (!filtered.length) continue;
