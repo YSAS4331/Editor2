@@ -378,7 +378,7 @@ export class EditorView {
       this.renderGutter();
     });
     this.#surface.addEventListener('click', event => {
-      if (event.button !== 0 || event.detail !== 3 ||
+      if (event.button !== 0 || event.detail < 3 ||
           event.target.closest?.('button, .scrollbar')) return;
       const hit = this.#renderer?.getPositionAtCoordinates?.(
         event.clientX, event.clientY
