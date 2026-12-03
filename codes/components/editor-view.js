@@ -342,7 +342,10 @@ export class EditorView {
     this.#actions = root.querySelector('.actions');
     this.setRenderer(renderer);
     if (typeof ResizeObserver === 'function') {
-      this.#resizeObserver = new ResizeObserver(() => this.#renderer?.resize());
+      this.#resizeObserver = new ResizeObserver(() => {
+        this.#renderer?.resize();
+        this.syncScroll();
+      });
       this.#resizeObserver.observe(root.querySelector('.surface'));
     }
     this.#scrollbar = root.querySelector('.scrollbar');
@@ -478,10 +481,12 @@ export class EditorView {
       focused: this.#root.activeElement === this.#textarea
     };
     this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
-    // The input handler schedules a full highlight render on the next frame.
-    // Updating the canvas selection here would draw the previous source once
-    // unnecessarily before that render replaces it.
-    if (!deferRender) this.#renderer.setSelection?.(next);
+    if (!deferRender) {
+      this.#revealActiveLine(active);
+      this.#renderer.setSelection?.(next);
+      this.#syncInputAnchor();
+      this.#syncScrollbar();
+    }
   }
 
   setLanguage(value) { this.#language.textContent = String(value ?? ''); }
@@ -575,7 +580,12 @@ export class EditorView {
       Array.from({ length: lineCount }, (_, index) => index);
     const selectionStart = Math.min(this.#textarea.selectionStart, document.length);
     const documentLine = document.getPositionAt(selectionStart).line;
-    const activeIndex = visibleLines.indexOf(documentLine);
+    let activeIndex = visibleLines.indexOf(documentLine);
+    if (activeIndex < 0) {
+      const containing = this.#renderModel?.folding?.collapsedRanges?.find(range =>
+        documentLine > range.startLine && documentLine <= range.endLine);
+      if (containing) activeIndex = visibleLines.indexOf(containing.startLine);
+    }
     const signature = visibleLines.join(',');
     if (signature !== this.#gutterLines.join(',')) {
       const fragment = this.#gutter.ownerDocument.createDocumentFragment();
@@ -604,6 +614,8 @@ export class EditorView {
   }
 
   syncScroll() {
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (metrics) this.#visualScrollTop = Math.min(this.#visualScrollTop, metrics.maxScrollTop);
     this.#renderer?.setViewport({
       scrollTop: this.#visualScrollTop,
       scrollLeft: this.#textarea.scrollLeft
@@ -623,9 +635,28 @@ export class EditorView {
     });
     this.#syncInputAnchor();
     this.#syncScrollbar();
-    this.#gutter.style.transform = `translateY(${-this.#visualScrollTop}px)`;
+    this.#gutter.scrollTop = this.#visualScrollTop;
   }
 
+  #revealActiveLine(offset) {
+    const document = this.#core.document;
+    const docLine = document.getPositionAt(offset).line;
+    const folding = this.#renderModel?.folding;
+    let visualLine = folding?.getVisualLine?.(docLine) ?? docLine;
+    if (visualLine < 0) {
+      const containing = folding?.collapsedRanges?.find(range =>
+        docLine > range.startLine && docLine <= range.endLine);
+      visualLine = containing ? folding.getVisualLine(containing.startLine) : docLine;
+    }
+    const metrics = this.#renderer?.getScrollMetrics?.();
+    if (!metrics) return;
+    const top = metrics.paddingTop + visualLine * metrics.lineHeight;
+    const bottom = top + metrics.lineHeight;
+    let next = this.#visualScrollTop;
+    if (top < next) next = top;
+    else if (bottom > next + metrics.viewportHeight) next = bottom - metrics.viewportHeight;
+    if (next !== this.#visualScrollTop) this.#setVisualScrollTop(next);
+  }
   #syncInputAnchor() {
     const document = this.#core.document;
     const selection = this.#core.selections.primary;
