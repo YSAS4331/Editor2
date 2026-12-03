@@ -933,6 +933,7 @@ class Editor extends HTMLElement {
         end += point.length;
       }
       if (end > start) return { start: token.start + start, end: token.start + end };
+      return null;
     }
 
     return { start: token.start, end: token.end };
