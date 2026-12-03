@@ -178,8 +178,23 @@ export class CanvasRenderer extends Renderer {
     }
   }
 
+  getScrollMetrics() {
+    const style = getComputedStyle(this.host);
+    const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
+    const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
+    const visibleCount = this.#model.folding?.getVisibleLines?.(this.#lineStarts.length)?.length ??
+      this.#lineStarts.length;
+    const totalHeight = paddingTop * 2 + visibleCount * lineHeight;
+    const viewportHeight = Math.max(1, this.host.clientHeight);
+    return {
+      lineHeight, paddingTop, visibleCount, totalHeight, viewportHeight,
+      maxScrollTop: Math.max(0, totalHeight - viewportHeight)
+    };
+  }
+
   setViewport({ scrollTop = this.#scrollTop, scrollLeft = this.#scrollLeft } = {}) {
-    const nextScrollTop = Math.max(0, Number(scrollTop) || 0);
+    const metrics = this.getScrollMetrics();
+    const nextScrollTop = Math.max(0, Math.min(metrics.maxScrollTop, Number(scrollTop) || 0));
     const nextScrollLeft = Math.max(0, Number(scrollLeft) || 0);
     if (nextScrollTop === this.#scrollTop && nextScrollLeft === this.#scrollLeft) {
       return this;
