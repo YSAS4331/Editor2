@@ -196,10 +196,10 @@ export class CanvasRenderer extends Renderer {
     this.#cursorFrame = 0;
     this.#cursorVisible = true;
     this.#cursorLastBlink = 0;
-    if (!this.#selection.focused) {
-      this.#drawCursor(this.#createLayout());
-      return;
-    }
+    // A previous blink may have hidden the caret. Redraw immediately after
+    // restoring visibility instead of waiting for the next 600ms blink tick.
+    this.#drawCursor(this.#createLayout());
+    if (!this.#selection.focused) return;
 
     const tick = timestamp => {
       if (!this.#selection.focused) {
