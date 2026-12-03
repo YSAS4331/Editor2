@@ -935,6 +935,7 @@ class Editor extends HTMLElement {
   #renderHighlight() {
     const source = this.#input.value;
     const tokens = this.#getTokens(source);
+    this.#updateFolding(source);
     this.#renderedHighlight = Object.freeze({ source, tokens });
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
