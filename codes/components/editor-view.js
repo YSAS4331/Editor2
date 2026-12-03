@@ -296,18 +296,20 @@ export class EditorView {
   #scrollDrag = null;
   #pointerSelection = null;
   #onRender;
+  #getWordRange;
 
-  constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
+  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
-    if (typeof onRender !== 'function') {
-      throw new TypeError('onRender must be a function');
+    if (typeof onRender !== 'function' || typeof getWordRange !== 'function') {
+      throw new TypeError('EditorView callbacks must be functions');
     }
 
     this.#root = root;
     this.#core = core;
     this.#onRender = onRender;
+    this.#getWordRange = getWordRange;
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
@@ -349,6 +351,26 @@ export class EditorView {
       this.#surface.setPointerCapture?.(event.pointerId);
       const position = this.#core.document.getPositionAt(hit.offset);
       this.#core.selections.setPrimary(Selection.cursor(position), 'pointer');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
+    this.#surface.addEventListener('dblclick', event => {
+      if (event.button !== 0 || event.target.closest?.('button, .scrollbar')) return;
+      const hit = this.#renderer?.getPositionAtCoordinates?.(
+        event.clientX, event.clientY
+      );
+      if (!hit || !Number.isInteger(hit.offset)) return;
+      const range = this.#getWordRange(hit.offset);
+      if (!range || !Number.isInteger(range.start) ||
+          !Number.isInteger(range.end) || range.end <= range.start) return;
+
+      event.preventDefault();
+      this.#pointerSelection = null;
+      this.#textarea.focus({ preventScroll: true });
+      const anchor = this.#core.document.getPositionAt(range.start);
+      const active = this.#core.document.getPositionAt(range.end);
+      this.#core.selections.setPrimary(new Selection(anchor, active), 'pointer-word-selection');
       this.#input.syncToInput();
       this.#syncRenderSelection();
       this.renderGutter();
