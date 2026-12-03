@@ -250,9 +250,28 @@ class Editor extends HTMLElement {
   get foldingRanges() { return this.#folding.ranges; }
   get collapsedFoldingRanges() { return this.#folding.collapsedRanges; }
 
+  #moveCursorToFoldClosing(range, previousOffset) {
+    if (!range || previousOffset <= range.start || previousOffset >= range.end) return false;
+    const lineStart = this.#view.viewModel?.getLineStart?.(range.endLine);
+    const lineEnd = this.#view.viewModel?.getLineEnd?.(range.endLine);
+    if (!Number.isInteger(lineStart) || !Number.isInteger(lineEnd)) return false;
+    const closingLine = this.#input.value.slice(lineStart, lineEnd);
+    const indent = closingLine.length - closingLine.trimStart().length;
+    const offset = lineStart + indent;
+    this.setSelectionRange(offset, offset);
+    return true;
+  }
+
   fold(rangeOrId) {
+    const range = typeof rangeOrId === 'string'
+      ? this.#folding.ranges.find(item => item.id === rangeOrId)
+      : rangeOrId;
+    const previousOffset = this.#input.selectionEnd;
     const changed = this.#folding.collapse(rangeOrId);
-    if (changed) this.#render();
+    if (changed) {
+      this.#moveCursorToFoldClosing(range, previousOffset);
+      this.#render();
+    }
     return changed;
   }
 
@@ -265,14 +284,26 @@ class Editor extends HTMLElement {
   toggleFoldAt(line) {
     const range = this.#folding.getRangeAtLine(line);
     if (!range) return false;
+    const previousOffset = this.#input.selectionEnd;
+    const collapsing = !this.#folding.isCollapsed(range);
     const changed = this.#folding.toggle(range);
-    if (changed) this.#render();
+    if (changed) {
+      if (collapsing) this.#moveCursorToFoldClosing(range, previousOffset);
+      this.#render();
+    }
     return changed;
   }
 
   foldAll() {
+    const previousOffset = this.#input.selectionEnd;
     const changed = this.#folding.collapseAll();
-    if (changed) this.#render();
+    if (changed) {
+      const containing = this.#folding.collapsedRanges
+        .filter(range => previousOffset > range.start && previousOffset < range.end)
+        .sort((a, b) => (a.end - a.start) - (b.end - b.start))[0];
+      if (containing) this.#moveCursorToFoldClosing(containing, previousOffset);
+      this.#render();
+    }
     return changed;
   }
 
