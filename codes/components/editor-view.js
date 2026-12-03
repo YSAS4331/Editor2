@@ -441,22 +441,23 @@ export class EditorView {
 
   setStatusText(value) { this.#status.textContent = String(value ?? ''); }
 
-  render({ source = this.#textarea.value, language = '', tokens = null, styles = {}, diagnostics = [], diagnosticDiff = null } = {}) {
+  render({ source = this.#textarea.value, language = '', tokens = null, styles = {}, diagnostics = [], diagnosticDiff = null, folding = null } = {}) {
     debug.log('EditorView', 'render', { length: source.length, language, tokenCount: tokens?.length ?? null });
     this.setLanguage(language);
-    this.renderHighlight(source, tokens, styles, diagnostics, diagnosticDiff);
+    this.renderHighlight(source, tokens, styles, diagnostics, diagnosticDiff, folding);
     this.renderGutter(source);
     this.renderStatus(source);
     return this;
   }
 
-  renderHighlight(source, tokens, styles = {}, diagnostics = [], diagnosticDiff = null) {
+  renderHighlight(source, tokens, styles = {}, diagnostics = [], diagnosticDiff = null, folding = null) {
     this.#renderModel = {
       source,
       tokens,
       styles,
       diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
       diagnosticDiff,
+      folding,
       decorations: this.#core.decorations.value.decorations,
       plain: !Array.isArray(tokens),
       selection: this.#getRenderSelection()
