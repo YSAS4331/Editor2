@@ -533,7 +533,14 @@ export class EditorView {
       this.renderGutter();
     });
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
-    this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
+    this.#textarea.addEventListener('blur', () => {
+      // Blur updates caret visibility only. It must not expand a folded range
+      // or move the viewport to a caret that is no longer being edited.
+      this.#syncRenderSelection(false, {
+        revealActiveLine: false,
+        expandHiddenRange: false
+      });
+    });
 
     this.connect();
   }
@@ -613,7 +620,10 @@ export class EditorView {
     return this;
   }
 
-  #syncRenderSelection(deferRender = false) {
+  #syncRenderSelection(deferRender = false, {
+    revealActiveLine = true,
+    expandHiddenRange = true
+  } = {}) {
     if (!this.#renderer || !this.#core?.document) return;
     const selection = this.#core.selections.primary;
     const anchor = this.#core.document.getOffsetAt(selection.anchor);
@@ -626,7 +636,7 @@ export class EditorView {
     };
     const activeLine = this.#core.document.getPositionAt(active).line;
     const hiddenRange = this.#viewModel.getRangeContainingLine(activeLine);
-    if (hiddenRange && activeLine < hiddenRange.endLine) {
+    if (expandHiddenRange && hiddenRange && activeLine < hiddenRange.endLine) {
       this.#viewModel.folding?.expand(hiddenRange.id);
       this.#onRender();
     }
@@ -636,7 +646,7 @@ export class EditorView {
       // the active endpoint at EOF; preserve the user's current view.
       const selectsWholeDocument = next.start === 0 &&
         next.end >= this.#core.document.length;
-      if (!selectsWholeDocument) this.#revealActiveLine(active);
+      if (revealActiveLine && !selectsWholeDocument) this.#revealActiveLine(active);
       this.#renderer.setSelection?.(next);
       this.#syncInputAnchor();
       this.#syncScrollbar();
