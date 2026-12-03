@@ -397,6 +397,43 @@ export class EditorView {
     };
     this.#scrollbar.addEventListener('pointerup', endScrollDrag);
     this.#scrollbar.addEventListener('pointercancel', endScrollDrag);
+    this.#textarea.addEventListener('keydown', event => {
+      if ((event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') ||
+          event.shiftKey || event.ctrlKey || event.altKey || event.metaKey ||
+          this.#input.isComposing ||
+          this.#textarea.selectionStart !== this.#textarea.selectionEnd) return;
+
+      const source = this.#textarea.value;
+      const caret = this.#textarea.selectionStart;
+      const collapsed = this.#viewModel.collapsedRanges ?? [];
+      let target = -1;
+
+      for (const range of collapsed) {
+        const startLineStart = source.lastIndexOf('\\n', Math.max(0, range.start - 1)) + 1;
+        const nextLineBreak = source.indexOf('\\n', startLineStart);
+        const startLineEnd = nextLineBreak < 0 ? source.length : nextLineBreak;
+        const endLineStart = source.lastIndexOf('\\n', Math.max(0, range.end - 1)) + 1;
+        const endLineBreak = source.indexOf('\\n', endLineStart);
+        const endLineEnd = endLineBreak < 0 ? source.length : endLineBreak;
+        const closingLine = source.slice(endLineStart, endLineEnd);
+        const closingOffset = endLineStart + (closingLine.length - closingLine.trimStart().length);
+
+        if (event.key === 'ArrowRight' && caret === startLineEnd) {
+          target = closingOffset;
+          break;
+        }
+        if (event.key === 'ArrowLeft' && caret === closingOffset) {
+          target = startLineEnd;
+          break;
+        }
+      }
+
+      if (target < 0) return;
+      event.preventDefault();
+      this.#textarea.setSelectionRange(target, target);
+      this.syncSelectionFromTextarea();
+      this.renderGutter();
+    });
     this.#textarea.addEventListener('focus', () => this.#syncRenderSelection());
     this.#textarea.addEventListener('blur', () => this.#syncRenderSelection());
 
