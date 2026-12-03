@@ -940,7 +940,7 @@ class Editor extends HTMLElement {
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
       this.#getVisibleDiagnostics(source),
-      this.#diagnosticManager.getDiff());
+      this.#diagnosticManager.getDiff(), this.#folding);
     this.#recordPerformance('canvasRenderer', performance.now() - renderStartedAt, {
       sourceLength: source.length,
       tokenCount: tokens?.length ?? 0
@@ -967,7 +967,8 @@ class Editor extends HTMLElement {
       tokens,
       styles: this.#language?.styles ?? {},
       diagnostics: this.#getVisibleDiagnostics(source),
-      diagnosticDiff: this.#diagnosticManager.getDiff()
+      diagnosticDiff: this.#diagnosticManager.getDiff(),
+      folding: this.#folding
     });
   }
 
