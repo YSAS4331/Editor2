@@ -83,8 +83,6 @@ class Editor extends HTMLElement {
   #analysisSourceText = null;
   #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
-  #analysisTimer = 0;
-  #completionTimer = 0;
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
@@ -137,14 +135,6 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
-    if (this.#analysisTimer) {
-      clearTimeout(this.#analysisTimer);
-      this.#analysisTimer = 0;
-    }
-    if (this.#completionTimer) {
-      clearTimeout(this.#completionTimer);
-      this.#completionTimer = 0;
-    }
     this.#loadId++;
   }
 
@@ -447,14 +437,9 @@ class Editor extends HTMLElement {
   }
 
   #scheduleCompletions(force = false) {
-    if (this.#completionTimer) clearTimeout(this.#completionTimer);
-    this.#completionTimer = 0;
     this.#hideCompletions();
     if (this.#input.isComposing || this.#input.readOnly || this.#input.disabled) return;
-    this.#completionTimer = setTimeout(() => {
-      this.#completionTimer = 0;
-      this.#updateCompletions(force);
-    }, force ? 0 : 180);
+    this.#updateCompletions(force);
   }
 
   async #updateCompletions(force = false) {
@@ -865,38 +850,27 @@ class Editor extends HTMLElement {
 
 
   #scheduleSemanticAnalysis(source, parsed, tokens) {
-    if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
-    this.#analysisTimer = 0;
-    if (!parsed?.ast || !this.#connected) return;
+    if (!parsed?.ast || !this.#connected || this.value !== source) return;
 
-    // Scope analysis is intentionally kept off the input/render critical path.
-    // Wait briefly for a typing pause, then publish only if this source is still
-    // current. Parsing and syntax highlighting remain synchronous/incremental.
-    this.#analysisTimer = setTimeout(() => {
-      this.#analysisTimer = 0;
-      if (!this.#connected || this.value !== source) return;
+    // Run semantic analysis immediately; Canvas rendering is already coalesced.
+    try {
+      const analysis = this.#getAnalysis(parsed, source);
+      if (this.value !== source) return;
 
-      try {
-        const analysis = this.#getAnalysis(parsed, source);
-        if (this.value !== source) return;
-
-        this.#diagnosticManager.update(source, analysis?.diagnostics ?? parsed.diagnostics ?? []);
-        this.#diagnosticSource = source;
-        const highlighted = applyAstHighlights(tokens, parsed.ast, analysis?.analysis?.memberIndex);
-        this.#renderedHighlight = Object.freeze({ source, tokens: highlighted });
-        this.#view.renderHighlight(source, highlighted, this.#language?.styles ?? {},
-          this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff());
-      } catch (error) {
-        debug.error('Editor', 'semantic-analysis:failed', error);
-      }
-    }, 120);
+      this.#diagnosticManager.update(source, analysis?.diagnostics ?? parsed.diagnostics ?? []);
+      this.#diagnosticSource = source;
+      const highlighted = applyAstHighlights(tokens, parsed.ast, analysis?.analysis?.memberIndex);
+      this.#renderedHighlight = Object.freeze({ source, tokens: highlighted });
+      this.#view.renderHighlight(source, highlighted, this.#language?.styles ?? {},
+        this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff());
+    } catch (error) {
+      debug.error('Editor', 'semantic-analysis:failed', error);
+    }
   }
 
   #getTokens(source) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) {
-      if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
-      this.#analysisTimer = 0;
       this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return null;
@@ -906,15 +880,12 @@ class Editor extends HTMLElement {
       const tokens = this.#tokenizeSource(source);
       if (this.#parser?.parse) {
         const parsed = this.#getParsedSource(tokens, source);
-        // Parser diagnostics and syntax highlighting are immediately available.
-        // The more expensive scope/member analysis runs after typing settles.
+        // Parser and scope/member analysis are available in the same render pass.
         this.#diagnosticManager.update(source, parsed?.diagnostics ?? []);
         this.#diagnosticSource = source;
         this.#scheduleSemanticAnalysis(source, parsed, tokens);
         return applyAstHighlights(tokens, parsed?.ast, null);
       }
-      if (this.#analysisTimer) clearTimeout(this.#analysisTimer);
-      this.#analysisTimer = 0;
       this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       return tokens;
