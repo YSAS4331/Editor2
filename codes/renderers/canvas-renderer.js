@@ -637,7 +637,11 @@ export class CanvasRenderer extends Renderer {
       font: layout.font,
       lineHeight: layout.lineHeight,
       paddingTop: layout.paddingTop,
+      paddingLeft: layout.paddingLeft,
+      tabSize: layout.tabSize,
+      tabWidth: layout.tabWidth,
       scrollTop: this.#scrollTop,
+      scrollLeft: this.#scrollLeft,
       firstVisible: layout.firstVisible,
       lastVisible: layout.lastVisible,
       errorColor
