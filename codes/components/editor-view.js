@@ -164,25 +164,6 @@ const STYLE = `
     }
     .scrollbar.dragging .scrollbar-thumb { cursor: grabbing; opacity: .9; }
     .surface.composing .highlight { visibility: visible; }
-    .surface.composing .highlight-cursor { visibility: hidden; }
-    .highlight-cursor {
-      position: absolute;
-      top: 0;
-      left: 0;
-      width: 1.25px;
-      background: var(--one-fg);
-      pointer-events: none;
-      z-index: 2;
-      animation: editor-cursor-blink 1s steps(1, end) infinite;
-      will-change: opacity, transform;
-    }
-    @keyframes editor-cursor-blink {
-      0%, 49.9% { opacity: 1; }
-      50%, 100% { opacity: 0; }
-    }
-    @media (prefers-reduced-motion: reduce) {
-      .highlight-cursor { animation: none; }
-    }
     .surface.composing textarea {
       color: transparent;
       -webkit-text-fill-color: transparent;
