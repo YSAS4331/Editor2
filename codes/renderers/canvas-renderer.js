@@ -540,17 +540,6 @@ export class CanvasRenderer extends Renderer {
 
       this.#drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout);
 
-      if (selectionStart !== selectionEnd) {
-        const from = Math.max(selectionStart, lineStart);
-        const to = Math.min(selectionEnd, lineEnd);
-        if (to > from) {
-          const x1 = this.#xAt(context, lineIndex, from, layout);
-          const x2 = this.#xAt(context, lineIndex, to, layout);
-          context.fillStyle = selectionColor;
-          context.fillRect(x1, top, Math.max(1, x2 - x1), layout.lineHeight);
-        }
-      }
-
       const elements = viewLine?.elements ?? [{
         type: 'text', modelStart: lineStart, modelEnd: lineEnd,
         sourceLine: lineIndex
@@ -560,10 +549,19 @@ export class CanvasRenderer extends Renderer {
       for (const element of elements) {
         if (element.type === 'fold-placeholder') {
           textX += this.#measure(context, ' ', layout.font);
+          const label = element.label ?? '[…]';
+          const placeholderWidth = this.#measure(context, label, layout.font);
+          // The placeholder represents the entire hidden model interval. A
+          // selection crossing any part of that interval highlights it as one
+          // atomic view element.
+          if (selectionStart < element.modelEnd && selectionEnd > element.modelStart) {
+            context.fillStyle = selectionColor;
+            context.fillRect(textX, top, Math.max(1, placeholderWidth), layout.lineHeight);
+          }
           context.fillStyle = layout.style.getPropertyValue('--one-muted').trim() ||
             layout.defaultColor;
-          context.fillText(element.label ?? '[…]', textX, baseline);
-          textX += this.#measure(context, element.label ?? '[…]', layout.font);
+          context.fillText(label, textX, baseline);
+          textX += placeholderWidth;
           continue;
         }
 
@@ -572,6 +570,23 @@ export class CanvasRenderer extends Renderer {
         const elementStart = Math.max(0, element.modelStart);
         const elementEnd = Math.min(source.length, element.modelEnd);
         if (elementEnd <= elementStart) continue;
+
+        // Text elements can come from a different document line (the visible
+        // closing suffix after a fold). Project their selection using the
+        // element's current visual x, not the original document line's x.
+        const selectedFrom = Math.max(selectionStart, elementStart);
+        const selectedTo = Math.min(selectionEnd, elementEnd);
+        if (selectedTo > selectedFrom) {
+          const selectedX = this.#advanceTextX(
+            context, source.slice(elementStart, selectedFrom), textX, layout
+          );
+          const selectedEndX = this.#advanceTextX(
+            context, source.slice(elementStart, selectedTo), textX, layout
+          );
+          context.fillStyle = selectionColor;
+          context.fillRect(selectedX, top, Math.max(1, selectedEndX - selectedX), layout.lineHeight);
+        }
+
         const segments = this.#lineSegments[sourceLine] ?? [];
         let offset = elementStart;
 
