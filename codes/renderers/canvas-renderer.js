@@ -548,18 +548,25 @@ export class CanvasRenderer extends Renderer {
         const spaceWidth = this.#measure(context, ' ', layout.font);
         const buttonWidth = this.#measure(context, '[…]', layout.font);
         let closingX = x + spaceWidth + buttonWidth;
+        let closingTextOffset = visibleClosingStart;
         for (const segment of this.#lineSegments[endLine] ?? []) {
           const from = Math.max(visibleClosingStart, segment.from);
           const to = Math.min(closingEnd, segment.to);
           if (to <= from) continue;
-          if (from > visibleClosingStart) {
+          if (from > closingTextOffset) {
             closingX = this.#advanceTextX(
-              context, source.slice(visibleClosingStart, from), closingX, layout
+              context, source.slice(closingTextOffset, from), closingX, layout
             );
           }
           closingX = this.#drawStyledSegment(
             context, source.slice(from, to), this.#resolveColor(segment.type, layout),
             closingX, from, baseline, layout
+          );
+          closingTextOffset = to;
+        }
+        if (closingTextOffset < closingEnd) {
+          closingX = this.#advanceTextX(
+            context, source.slice(closingTextOffset, closingEnd), closingX, layout
           );
         }
       }
