@@ -661,6 +661,7 @@ export class CanvasRenderer extends Renderer {
       scrollLeft: this.#scrollLeft,
       firstVisible: layout.firstVisible,
       lastVisible: layout.lastVisible,
+      visibleLines: layout.visibleLines?.join(',') ?? '',
       errorColor
     };
     const previousState = this.#diagnosticsRenderState;
