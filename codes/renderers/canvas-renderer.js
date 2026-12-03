@@ -493,13 +493,14 @@ export class CanvasRenderer extends Renderer {
     const selectionEnd = Math.max(selection.start, selection.end);
     const selectionColor = layout.style.getPropertyValue('--one-selection').trim() ||
       'rgba(75,145,220,.28)';
+    const viewLines = this.#model.viewModel?.viewLines ?? null;
 
     for (let visualLine = layout.firstVisible; visualLine <= layout.lastVisible; visualLine++) {
-      const lineIndex = layout.visibleLines?.[visualLine] ?? visualLine;
+      const viewLine = viewLines?.[visualLine] ?? null;
+      const lineIndex = viewLine?.documentLine ?? layout.visibleLines?.[visualLine] ?? visualLine;
       if (dirtyLines && !dirtyLines.has(lineIndex)) continue;
-      const lineStart = this.#lineStarts[lineIndex];
-      const lineEnd = this.#lineEnds[lineIndex];
-      const line = source.slice(lineStart, lineEnd);
+      const lineStart = this.#lineStarts[lineIndex] ?? 0;
+      const lineEnd = this.#lineEnds[lineIndex] ?? lineStart;
       const top = this.#lineTop(visualLine, layout);
       const baseline = top + layout.baselineOffset;
 
@@ -516,57 +517,48 @@ export class CanvasRenderer extends Renderer {
         }
       }
 
-      const segments = this.#lineSegments[lineIndex] ?? [];
+      const elements = viewLine?.elements ?? [{
+        type: 'text', modelStart: lineStart, modelEnd: lineEnd,
+        sourceLine: lineIndex
+      }];
       let textX = layout.paddingLeft - this.#scrollLeft;
-      let textOffset = lineStart;
-      for (const segment of segments) {
-        const from = Math.max(lineStart, segment.from);
-        const to = Math.min(lineEnd, segment.to);
-        if (to <= from) continue;
-        if (from > textOffset) {
-          textX = this.#advanceTextX(
-            context, source.slice(textOffset, from), textX, layout
-          );
-        }
-        textX = this.#drawStyledSegment(
-          context, source.slice(from, to), this.#resolveColor(segment.type, layout),
-          textX, from, baseline, layout
-        );
-        textOffset = to;
-      }
 
-      const foldedRange = this.#model.viewModel?.collapsedRanges?.find(range => range.startLine === lineIndex);
-      if (foldedRange) {
-        const endLine = foldedRange.endLine;
-        const closingStart = this.#lineStarts[endLine] ?? foldedRange.end;
-        const closingEnd = this.#lineEnds[endLine] ?? closingStart;
-        const closingLine = source.slice(closingStart, closingEnd);
-        const closing = closingLine.trimStart();
-        const indentLength = closingLine.length - closing.length;
-        const visibleClosingStart = closingStart + indentLength;
-        const x = this.#xAt(context, lineIndex, lineEnd, layout);
-        const spaceWidth = this.#measure(context, ' ', layout.font);
-        const buttonWidth = this.#measure(context, '[…]', layout.font);
-        let closingX = x + spaceWidth + buttonWidth;
-        let closingTextOffset = visibleClosingStart;
-        for (const segment of this.#lineSegments[endLine] ?? []) {
-          const from = Math.max(visibleClosingStart, segment.from);
-          const to = Math.min(closingEnd, segment.to);
+      for (const element of elements) {
+        if (element.type === 'fold-placeholder') {
+          textX += this.#measure(context, ' ', layout.font);
+          context.fillStyle = layout.style.getPropertyValue('--one-muted').trim() ||
+            layout.defaultColor;
+          context.fillText(element.label ?? '[…]', textX, baseline);
+          textX += this.#measure(context, element.label ?? '[…]', layout.font);
+          continue;
+        }
+
+        if (element.type !== 'text') continue;
+        const sourceLine = element.sourceLine ?? viewLine?.documentLine ?? lineIndex;
+        const elementStart = Math.max(0, element.modelStart);
+        const elementEnd = Math.min(source.length, element.modelEnd);
+        if (elementEnd <= elementStart) continue;
+        const segments = this.#lineSegments[sourceLine] ?? [];
+        let offset = elementStart;
+
+        for (const segment of segments) {
+          const from = Math.max(elementStart, segment.from);
+          const to = Math.min(elementEnd, segment.to);
           if (to <= from) continue;
-          if (from > closingTextOffset) {
-            closingX = this.#advanceTextX(
-              context, source.slice(closingTextOffset, from), closingX, layout
+          if (from > offset) {
+            textX = this.#advanceTextX(
+              context, source.slice(offset, from), textX, layout
             );
           }
-          closingX = this.#drawStyledSegment(
+          textX = this.#drawStyledSegment(
             context, source.slice(from, to), this.#resolveColor(segment.type, layout),
-            closingX, from, baseline, layout
+            textX, from, baseline, layout
           );
-          closingTextOffset = to;
+          offset = to;
         }
-        if (closingTextOffset < closingEnd) {
-          closingX = this.#advanceTextX(
-            context, source.slice(closingTextOffset, closingEnd), closingX, layout
+        if (offset < elementEnd) {
+          textX = this.#advanceTextX(
+            context, source.slice(offset, elementEnd), textX, layout
           );
         }
       }
