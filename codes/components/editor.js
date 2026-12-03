@@ -252,10 +252,11 @@ class Editor extends HTMLElement {
 
   #moveCursorToFoldClosing(range, previousOffset) {
     if (!range || previousOffset <= range.start || previousOffset >= range.end) return false;
-    const lineStart = this.#view.viewModel?.getLineStart?.(range.endLine);
-    const lineEnd = this.#view.viewModel?.getLineEnd?.(range.endLine);
-    if (!Number.isInteger(lineStart) || !Number.isInteger(lineEnd)) return false;
-    const closingLine = this.#input.value.slice(lineStart, lineEnd);
+    const source = this.#input.value;
+    const lineStart = this.#core.document.getOffsetAt({ line: range.endLine, column: 0 });
+    const nextBreak = source.indexOf('\n', lineStart);
+    const lineEnd = nextBreak < 0 ? source.length : nextBreak;
+    const closingLine = source.slice(lineStart, lineEnd);
     const indent = closingLine.length - closingLine.trimStart().length;
     const offset = lineStart + indent;
     this.setSelectionRange(offset, offset);
