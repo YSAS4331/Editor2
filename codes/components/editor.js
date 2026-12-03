@@ -897,7 +897,7 @@ class Editor extends HTMLElement {
       const highlighted = applyAstHighlights(tokens, parsed.ast, analysis?.analysis?.memberIndex);
       this.#renderedHighlight = Object.freeze({ source, tokens: highlighted });
       this.#view.renderHighlight(source, highlighted, this.#language?.styles ?? {},
-        this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff());
+        this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff(), this.#folding);
     } catch (error) {
       debug.error('Editor', 'semantic-analysis:failed', error);
     }
