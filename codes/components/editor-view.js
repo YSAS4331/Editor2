@@ -279,6 +279,10 @@ export class EditorView {
   #unsubscribeDecorations = null;
   #selectionListenerAttached = false;
   #selectionFrame = 0;
+  #renderFrame = 0;
+  #renderPending = false;
+  #renderCallback = null;
+  #rendering = false;
   #handleInputSelectionChange = () => {
     // Listen to the textarea's own selectionchange event. The document-level
     // event describes document selection and can be unrelated to the native
@@ -340,6 +344,10 @@ export class EditorView {
     const RendererClass = rendererRegistry.get(key);
     if (!RendererClass) throw new Error(`Unknown renderer: ${key}`);
     if (this.#rendererId === key && this.#renderer) return this;
+    if (this.#renderFrame) cancelAnimationFrame(this.#renderFrame);
+    this.#renderFrame = 0;
+    this.#renderPending = false;
+    this.#renderCallback = null;
     this.#renderer?.dispose();
     this.#renderer = new RendererClass({ host: this.#root.querySelector('.surface') }).mount();
     this.#rendererId = key;
@@ -363,7 +371,7 @@ export class EditorView {
       this.#unsubscribeDecorations = this.#core.on('decoration-change', () => {
         if (!this.#renderModel) return;
         this.#renderModel = { ...this.#renderModel, decorations: this.#core.decorations.value.decorations };
-        this.#renderer?.render(this.#renderModel);
+        this.scheduleRender();
       });
     }
     if (!this.#unsubscribeSelection) {
@@ -453,8 +461,36 @@ export class EditorView {
       plain: !Array.isArray(tokens),
       selection: this.#getRenderSelection()
     };
-    this.#renderer.render(this.#renderModel);
-    this.syncScroll();
+    this.scheduleRender();
+    return this;
+  }
+
+  scheduleRender(callback = null) {
+    if (typeof callback === 'function') this.#renderCallback = callback;
+    this.#renderPending = true;
+    if (this.#renderFrame || this.#rendering) return this;
+
+    this.#renderFrame = requestAnimationFrame(() => {
+      this.#renderFrame = 0;
+      this.#rendering = true;
+      try {
+        const renderCallback = this.#renderCallback;
+        this.#renderCallback = null;
+        renderCallback?.();
+
+        if (this.#renderPending) {
+          this.#renderPending = false;
+          if (this.#renderModel) {
+            this.#renderer?.render(this.#renderModel);
+            this.syncScroll();
+          }
+        }
+      } finally {
+        this.#rendering = false;
+      }
+
+      if (this.#renderPending || this.#renderCallback) this.scheduleRender();
+    });
     return this;
   }
 
@@ -529,6 +565,12 @@ export class EditorView {
       cancelAnimationFrame(this.#selectionFrame);
       this.#selectionFrame = 0;
     }
+    if (this.#renderFrame) {
+      cancelAnimationFrame(this.#renderFrame);
+      this.#renderFrame = 0;
+    }
+    this.#renderPending = false;
+    this.#renderCallback = null;
     this.#resizeObserver?.disconnect();
     this.#resizeObserver = null;
   }
