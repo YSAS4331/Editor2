@@ -114,7 +114,25 @@ const STYLE = `
       user-select: none;
       white-space: pre;
     }
+    .gutter-line {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 3px;
+      min-height: 1.55em;
+    }
     .gutter-line.active { color: var(--one-fg); }
+    .gutter-fold {
+      flex: 0 0 12px;
+      width: 12px;
+      height: 18px;
+      padding: 0;
+      color: var(--one-gutter);
+      font: 11px/1 ui-monospace, monospace;
+      opacity: .8;
+    }
+    .gutter-fold:hover { color: var(--one-fg); }
+    .gutter-fold[hidden] { display: none; }
     .surface {
       --editor-padding-top: 9px;
       --editor-padding-left: 12px;
@@ -298,12 +316,13 @@ export class EditorView {
   #onRender;
   #getWordRange;
   #getLineRange;
+  #onFoldToggle;
 
-  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null } = {}) {
+  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null, onFoldToggle = () => {} } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
-    if (typeof onRender !== 'function' || typeof getWordRange !== 'function' || typeof getLineRange !== 'function') {
+    if (typeof onRender !== 'function' || typeof getWordRange !== 'function' || typeof getLineRange !== 'function' || typeof onFoldToggle !== 'function') {
       throw new TypeError('EditorView callbacks must be functions');
     }
 
@@ -312,6 +331,7 @@ export class EditorView {
     this.#onRender = onRender;
     this.#getWordRange = getWordRange;
     this.#getLineRange = getLineRange;
+    this.#onFoldToggle = onFoldToggle;
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
@@ -320,6 +340,13 @@ export class EditorView {
     this.#input = new TextAreaInput({ element: this.#textarea, core: this.#core });
     this.#surface = root.querySelector('.surface');
     this.#gutter = root.querySelector('.gutter');
+    this.#gutter.addEventListener('click', event => {
+      const button = event.target.closest?.('button[data-fold-line]');
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.#onFoldToggle(Number(button.dataset.foldLine));
+    });
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
     this.#actions = root.querySelector('.actions');
@@ -717,16 +744,40 @@ export class EditorView {
       const containing = this.#viewModel.getRangeContainingLine(documentLine);
       if (containing) activeIndex = visibleLines.indexOf(containing.startLine);
     }
-    const signature = visibleLines.join(',');
-    if (signature !== this.#gutterLines.join(',')) {
+    const folding = this.#viewModel.folding;
+    const signature = visibleLines.map(line => {
+      const range = folding?.getRangeAtLine(line);
+      return range ? `${line}:${range.id}:${folding.isCollapsed(range.id) ? 1 : 0}` : String(line);
+    }).join(',');
+    if (signature !== this.#gutter.dataset.signature) {
       const fragment = this.#gutter.ownerDocument.createDocumentFragment();
       for (const line of visibleLines) {
         const element = this.#gutter.ownerDocument.createElement('div');
         element.className = 'gutter-line';
-        element.textContent = line + 1;
+        const range = folding?.getRangeAtLine(line);
+        if (range) {
+          const button = this.#gutter.ownerDocument.createElement('button');
+          const collapsed = folding.isCollapsed(range.id);
+          button.type = 'button';
+          button.className = 'gutter-fold';
+          button.dataset.foldLine = String(line);
+          button.textContent = collapsed ? '▸' : '▾';
+          button.title = collapsed ? 'Expand' : 'Fold';
+          button.setAttribute('aria-label', collapsed ? 'Expand folded region' : 'Fold region');
+          element.append(button);
+        } else {
+          const spacer = this.#gutter.ownerDocument.createElement('span');
+          spacer.className = 'gutter-fold';
+          spacer.setAttribute('aria-hidden', 'true');
+          element.append(spacer);
+        }
+        const number = this.#gutter.ownerDocument.createElement('span');
+        number.textContent = line + 1;
+        element.append(number);
         fragment.append(element);
       }
       this.#gutter.replaceChildren(fragment);
+      this.#gutter.dataset.signature = signature;
       this.#gutterLines = [...visibleLines];
     }
     const nextActive = activeIndex >= 0 ? activeIndex : -1;
