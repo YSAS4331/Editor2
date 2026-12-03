@@ -142,15 +142,16 @@ export const HTMLLanguage = Object.freeze({
     Emmet: Object.freeze({
       enabled: true,
       options: (() => {
-        const documentText = '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title></title>\n  </head>\n  <body>\n    \n  </body>\n</html>';
+        const documentText = '<!DOCTYPE html>\n<html lang="en">\n  <head>\n    <meta charset="UTF-8">\n    <meta name="viewport" content="width=device-width, initial-scale=1.0">\n    <title>Document</title>\n  </head>\n  <body>\n    \n  </body>\n</html>';
         const titleStart = documentText.indexOf('<title>') + '<title>'.length;
+        const titleEnd = titleStart + 'Document'.length;
         const bodyMarker = '    \n  </body>';
         const bodyContentStart = documentText.indexOf(bodyMarker) + 4;
         const documentTemplate = Object.freeze({
           text: documentText,
           cursorOffset: titleStart,
           selections: Object.freeze([
-            Object.freeze({ start: titleStart, end: titleStart }),
+            Object.freeze({ start: titleStart, end: titleEnd }),
             Object.freeze({ start: bodyContentStart, end: bodyContentStart }),
             Object.freeze({ start: documentText.length, end: documentText.length })
           ])
