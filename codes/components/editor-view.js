@@ -263,7 +263,7 @@ const MARKUP = `
           </div>
         </header>
         <div class="workspace">
-          <div class="gutter" aria-hidden="true"></div>
+          <div class="gutter"></div>
           <div class="surface">
             <textarea spellcheck="false" autocapitalize="off" autocomplete="off"
               autocorrect="off" wrap="off" part="input"></textarea>
