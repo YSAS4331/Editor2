@@ -540,6 +540,9 @@ export class EditorView {
   get input() { return this.#input; }
   get actions() { return this.#actions; }
   get rendererId() { return this.#rendererId; }
+  getCursorCoordinates(offset = this.#textarea.selectionStart) {
+    return this.#renderer?.getCursorCoordinates?.(offset) ?? null;
+  }
 
   setRenderer(id = 'canvas') {
     const key = String(id || 'canvas').trim().toLowerCase();
