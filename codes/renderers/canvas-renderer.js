@@ -601,21 +601,37 @@ export class CanvasRenderer extends Renderer {
   }
 
   #syncFoldControls(layout) {
-    const ranges = this.#model.viewModel?.collapsedRanges ?? [];
+    const viewLines = this.#model.viewModel?.viewLines ?? [];
     const visible = new Set();
     const context = this.#element?.getContext('2d');
     if (!context) return;
     context.font = layout.font;
-    for (const range of ranges) {
-      const visualLine = this.#model.viewModel?.getVisualLine(range.startLine) ?? -1;
-      if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) continue;
-      const lineEnd = this.#lineEnds[range.startLine] ?? this.#lineStarts[range.startLine] ?? 0;
-      const x = this.#xAt(context, range.startLine, lineEnd, layout);
-      const top = this.#lineTop(visualLine, layout);
-      const width = this.#measure(context, '[…]', layout.font);
-      this.#positionFoldControl(range, x + this.#measure(context, ' ', layout.font), top, layout, width);
-      visible.add(range.id);
+
+    for (let visualLine = layout.firstVisible; visualLine <= layout.lastVisible; visualLine++) {
+      const viewLine = viewLines[visualLine];
+      if (!viewLine) continue;
+      let x = layout.paddingLeft - this.#scrollLeft;
+
+      for (const element of viewLine.elements) {
+        if (element.type === 'fold-placeholder') {
+          const rangeId = element.rangeId;
+          if (!rangeId) continue;
+          const left = x + this.#measure(context, ' ', layout.font);
+          const top = this.#lineTop(visualLine, layout);
+          const width = this.#measure(context, element.label ?? '[…]', layout.font);
+          this.#positionFoldControl({ id: rangeId }, left, top, layout, width);
+          visible.add(rangeId);
+          x = left + width;
+          continue;
+        }
+
+        if (element.type === 'text') {
+          const text = this.#model.source.slice(element.modelStart, element.modelEnd);
+          x = this.#advanceTextX(context, text, x, layout);
+        }
+      }
     }
+
     for (const [id, button] of this.#foldControls) {
       if (!visible.has(id)) {
         button.remove();
