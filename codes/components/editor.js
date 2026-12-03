@@ -12,7 +12,7 @@
  * The editor resolves language services without embedding language grammar.
  */
 
-import { EditorCore } from '../core/index.js';
+import { EditorCore, FoldingModel } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { languageRegistry } from '../languages/registry.js';
 import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
@@ -56,6 +56,7 @@ class Editor extends HTMLElement {
   #internals;
   #core;
   #view;
+  #folding = new FoldingModel();
   #input;
   #completionPopup;
   #completionItems = [];
@@ -243,6 +244,40 @@ class Editor extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  get foldingRanges() { return this.#folding.ranges; }
+  get collapsedFoldingRanges() { return this.#folding.collapsedRanges; }
+
+  fold(rangeOrId) {
+    const changed = this.#folding.collapse(rangeOrId);
+    if (changed) this.#render();
+    return changed;
+  }
+
+  unfold(rangeOrId) {
+    const changed = this.#folding.expand(rangeOrId);
+    if (changed) this.#render();
+    return changed;
+  }
+
+  toggleFoldAt(line) {
+    const range = this.#folding.getRangeAtLine(line);
+    if (!range) return false;
+    const changed = this.#folding.toggle(range);
+    if (changed) this.#render();
+    return changed;
+  }
+
+  foldAll() {
+    const changed = this.#folding.collapseAll();
+    if (changed) this.#render();
+    return changed;
+  }
+
+  unfoldAll() {
+    const changed = this.#folding.expandAll();
+    if (changed) this.#render();
+    return changed;
+  }
   get Extensions() { return this.#extensions; }
   get EnabledExtensions() { return this.#extensions.EnabledExtensions; }
   /**
@@ -923,6 +958,7 @@ class Editor extends HTMLElement {
     const source = this.#core.document.getText();
     debug.log('Editor', 'render', { length: source.length, language: this.#lang });
     const tokens = this.#getTokens(source);
+    this.#updateFolding(source);
     this.#renderedHighlight = Object.freeze({ source, tokens });
     this.#view.render({
       source,
@@ -932,6 +968,32 @@ class Editor extends HTMLElement {
       diagnostics: this.#getVisibleDiagnostics(source),
       diagnosticDiff: this.#diagnosticManager.getDiff()
     });
+  }
+
+  #updateFolding(source) {
+    const configuration = this.#language?.editor?.folding;
+    if (configuration?.enabled === false ||
+        typeof configuration?.getRanges !== 'function' ||
+        source.length > this.#maxHighlightLength) {
+      this.#folding.setRanges([], source);
+      return;
+    }
+
+    try {
+      const tokens = this.#tokenizeSource(source);
+      const parsed = this.#getParsedSource(tokens, source);
+      const ranges = configuration.getRanges({
+        ast: parsed?.ast ?? null,
+        source,
+        tokens,
+        language: this.#language,
+        editor: this
+      });
+      this.#folding.setRanges(Array.isArray(ranges) ? ranges : [], source);
+    } catch (error) {
+      this.#folding.setRanges([], source);
+      debug.error('Editor', 'folding:ranges-failed', error);
+    }
   }
 
   #getVisibleDiagnostics(source) {
