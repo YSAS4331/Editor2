@@ -30,8 +30,32 @@ export const JavaScriptLanguage = Object.freeze({
   editor: Object.freeze({
     folding: Object.freeze({
       enabled: true,
-      getRanges: ({ ast, source }) =>
-        collectFoldingRanges(ast, source, FOLDABLE_NODES)
+      getRanges: ({ ast, source }) => {
+        const branchBlocks = new Set();
+        const visited = new Set();
+        const visit = value => {
+          if (!value || typeof value !== 'object' || visited.has(value)) return;
+          visited.add(value);
+          if (Array.isArray(value)) {
+            for (const item of value) visit(item);
+            return;
+          }
+          if (value.type === 'IfStatement') {
+            for (const branch of [value.consequent, value.alternate]) {
+              if (branch?.type === 'BlockStatement') {
+                branchBlocks.add(`${branch.start}:${branch.end}`);
+              }
+            }
+          }
+          for (const [key, child] of Object.entries(value)) {
+            if (key === 'parent' || key === 'scope' || key === 'analysis') continue;
+            if (child && typeof child === 'object') visit(child);
+          }
+        };
+        visit(ast);
+        return collectFoldingRanges(ast, source, FOLDABLE_NODES)
+          .filter(range => !branchBlocks.has(`${range.start}:${range.end}`));
+      }
     }),
     indent: Object.freeze({
       enabled: true,
