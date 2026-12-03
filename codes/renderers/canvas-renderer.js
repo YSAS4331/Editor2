@@ -11,6 +11,7 @@ export class CanvasRenderer extends Renderer {
   #diagnosticElement = null;
   #cursorElement = null;
   #foldControls = new Map();
+  #foldingSignature = '';
   #model = {
     source: '',
     tokens: null,
@@ -101,6 +102,11 @@ export class CanvasRenderer extends Renderer {
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
 
+    const foldingSignature = (this.#model.viewModel?.collapsedRanges ?? [])
+      .map(range => range.id).join('|');
+    const foldingChanged = foldingSignature !== this.#foldingSignature;
+    this.#foldingSignature = foldingSignature;
+
     const indexChanged = previousSource !== this.#model.source ||
       previousModel.tokens !== this.#model.tokens ||
       this.#indexedSource !== this.#model.source;
@@ -108,7 +114,8 @@ export class CanvasRenderer extends Renderer {
 
     const layout = this.#createLayout();
     let dirtyLines = null;
-    const canRedrawRows = this.#indexedSource === this.#model.source &&
+    const canRedrawRows = !foldingChanged &&
+      this.#indexedSource === this.#model.source &&
       previousLineCount === this.#lineStarts.length;
 
     if (canRedrawRows && !this.#model.viewModel?.collapsedCount) {
@@ -583,8 +590,12 @@ export class CanvasRenderer extends Renderer {
       this.#foldControls.set(range.id, button);
       this.host.append(button);
     }
-    button.style.left = `${Math.round(x * 100) / 100}px`;
-    button.style.top = `${Math.round(top * 100) / 100}px`;
+    const hostRect = this.host.getBoundingClientRect();
+    const canvasRect = this.#element.getBoundingClientRect();
+    const localX = x + canvasRect.left - hostRect.left;
+    const localY = top + canvasRect.top - hostRect.top;
+    button.style.left = `${Math.round(localX * 100) / 100}px`;
+    button.style.top = `${Math.round(localY * 100) / 100}px`;
     button.style.height = `${layout.lineHeight}px`;
     button.style.width = `${width}px`;
     button.style.font = layout.font;
