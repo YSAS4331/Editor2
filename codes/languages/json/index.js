@@ -1,5 +1,8 @@
 import { JSONLexer } from '../../lexers/json.js';
 import { JSONParser } from '../../parsers/json.js';
+import { collectFoldingRanges } from '../folding.js';
+
+const FOLDABLE_NODES = new Set(['Object', 'Array']);
 
 export const JSONLanguage = Object.freeze({
   id: 'json',
@@ -15,6 +18,11 @@ export const JSONLanguage = Object.freeze({
     punctuation: 'var(--one-punc)', comment: 'var(--one-comment)'
   }),
   editor: Object.freeze({
+    folding: Object.freeze({
+      enabled: true,
+      getRanges: ({ ast, source }) =>
+        collectFoldingRanges(ast, source, FOLDABLE_NODES)
+    }),
     indent: Object.freeze({
       enabled: true, tabSize: 2, insertSpaces: true,
       rules: Object.freeze(['{', '[', '('].map(open => Object.freeze({
