@@ -294,6 +294,7 @@ export class EditorView {
   #scrollbarThumb;
   #visualScrollTop = 0;
   #scrollDrag = null;
+  #pointerSelection = null;
   #onRender;
 
   constructor({ root, core, renderer = 'canvas', onRender = () => {} } = {}) {
@@ -341,12 +342,42 @@ export class EditorView {
 
       event.preventDefault();
       this.#textarea.focus({ preventScroll: true });
+      this.#pointerSelection = {
+        pointerId: event.pointerId,
+        anchor: hit.offset
+      };
+      this.#surface.setPointerCapture?.(event.pointerId);
       const position = this.#core.document.getPositionAt(hit.offset);
       this.#core.selections.setPrimary(Selection.cursor(position), 'pointer');
       this.#input.syncToInput();
       this.#syncRenderSelection();
       this.renderGutter();
     });
+    this.#surface.addEventListener('pointermove', event => {
+      const drag = this.#pointerSelection;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const hit = this.#renderer?.getPositionAtCoordinates?.(
+        event.clientX, event.clientY
+      );
+      if (!hit || !Number.isInteger(hit.offset)) return;
+      event.preventDefault();
+      const anchor = this.#core.document.getPositionAt(drag.anchor);
+      const active = this.#core.document.getPositionAt(hit.offset);
+      this.#core.selections.setPrimary(new Selection(anchor, active), 'pointer-selection');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
+    const finishPointerSelection = event => {
+      if (!this.#pointerSelection ||
+          this.#pointerSelection.pointerId !== event.pointerId) return;
+      this.#pointerSelection = null;
+      if (this.#surface.hasPointerCapture?.(event.pointerId)) {
+        this.#surface.releasePointerCapture(event.pointerId);
+      }
+    };
+    this.#surface.addEventListener('pointerup', finishPointerSelection);
+    this.#surface.addEventListener('pointercancel', finishPointerSelection);
     this.#surface.addEventListener('fold-toggle', event => {
       const id = event.detail?.id;
       if (!id || !this.expandFold(id)) return;
