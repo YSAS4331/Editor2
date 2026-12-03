@@ -380,7 +380,7 @@ export class ScopeAnalyzer {
           return;
         default:
           for (const [childKey, value] of Object.entries(node)) {
-            if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method'].includes(childKey)) continue;
+            if (['type','start','end','name','raw','operator','kind','sourceType','computed','optional','prefix','async','generator','static','shorthand','method','embedded'].includes(childKey)) continue;
             if (Array.isArray(value)) value.forEach(child => visit(child, scope, node, childKey));
             else if (value && typeof value === 'object') visit(value, scope, node, childKey);
           }
