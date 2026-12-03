@@ -111,7 +111,7 @@ class Editor extends HTMLElement {
       onRender: () => this.#render(),
       getWordRange: offset => this.#getDoubleClickRange(offset),
       getLineRange: offset => this.#getTripleClickRange(offset),
-      onFoldToggle: line => this.toggleFoldAt(line)
+      onFoldToggle: id => this.toggleFold(id)
     });
     this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
@@ -282,17 +282,24 @@ class Editor extends HTMLElement {
     return changed;
   }
 
-  toggleFoldAt(line) {
-    const range = this.#folding.getRangeAtLine(line);
+  toggleFold(rangeOrId) {
+    const range = typeof rangeOrId === 'string'
+      ? this.#folding.ranges.find(item => item.id === rangeOrId)
+      : rangeOrId;
     if (!range) return false;
     const previousOffset = this.#input.selectionEnd;
     const collapsing = !this.#folding.isCollapsed(range);
-    const changed = this.#folding.toggle(range);
+    const changed = this.#folding.toggle(range.id);
     if (changed) {
       if (collapsing) this.#moveCursorToFoldClosing(range, previousOffset);
       this.#render();
     }
     return changed;
+  }
+
+  toggleFoldAt(line) {
+    const range = this.#folding.getRangeAtLine(line);
+    return range ? this.toggleFold(range.id) : false;
   }
 
   foldAll() {
