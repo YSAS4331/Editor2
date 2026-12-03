@@ -39,6 +39,9 @@ export class FoldingModel {
     };
 
     const previousCollapsed = this.#collapsed;
+    const previousSignatures = this.#ranges
+      .filter(range => previousCollapsed.has(range.id))
+      .map(range => this.#signature(range, this.#source, this.#lineStarts));
     const next = [];
     const ids = new Set();
     for (const candidate of ranges) {
@@ -67,9 +70,18 @@ export class FoldingModel {
     this.#source = source;
     this.#lineStarts = starts;
     this.#ranges = Object.freeze(next);
-    this.#collapsed = new Set(next
+    const preserved = new Set(next
       .filter(range => previousCollapsed.has(range.id))
       .map(range => range.id));
+    for (const range of next) {
+      if (preserved.has(range.id)) continue;
+      const signature = this.#signature(range, source, starts);
+      const match = previousSignatures.indexOf(signature);
+      if (match < 0) continue;
+      preserved.add(range.id);
+      previousSignatures.splice(match, 1);
+    }
+    this.#collapsed = preserved;
     this.#visibleLines = null;
     return this;
   }
@@ -163,6 +175,15 @@ export class FoldingModel {
   getRangeAtLine(line) {
     if (!Number.isInteger(line) || line < 0) return null;
     return this.#ranges.find(range => range.startLine === line) ?? null;
+  }
+
+  #signature(range, source, starts) {
+    const lineStart = starts[range.startLine] ?? 0;
+    const nextLineStart = starts[range.startLine + 1] ?? source.length;
+    const lineEnd = nextLineStart > lineStart && source.charCodeAt(nextLineStart - 1) === 10
+      ? nextLineStart - 1
+      : nextLineStart;
+    return `${range.kind}\\u0000${source.slice(lineStart, lineEnd).trim()}`;
   }
 
   #resolve(rangeOrId) {
