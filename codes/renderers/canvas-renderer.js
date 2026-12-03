@@ -590,12 +590,11 @@ export class CanvasRenderer extends Renderer {
       this.#foldControls.set(range.id, button);
       this.host.append(button);
     }
-    const hostRect = this.host.getBoundingClientRect();
-    const canvasRect = this.#element.getBoundingClientRect();
-    const localX = x + canvasRect.left - hostRect.left;
-    const localY = top + canvasRect.top - hostRect.top;
-    button.style.left = `${Math.round(localX * 100) / 100}px`;
-    button.style.top = `${Math.round(localY * 100) / 100}px`;
+    // Canvas is absolutely inset at (0, 0) in the same positioned host.
+    // Keep overlay controls in the renderer's CSS-pixel coordinate space;
+    // adding bounding-rect offsets shifts them down/right.
+    button.style.left = `${Math.round(x * 100) / 100}px`;
+    button.style.top = `${Math.round(top * 100) / 100}px`;
     button.style.height = `${layout.lineHeight}px`;
     button.style.width = `${width}px`;
     button.style.font = layout.font;
