@@ -297,12 +297,13 @@ export class EditorView {
   #pointerSelection = null;
   #onRender;
   #getWordRange;
+  #getLineRange;
 
-  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null } = {}) {
+  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
-    if (typeof onRender !== 'function' || typeof getWordRange !== 'function') {
+    if (typeof onRender !== 'function' || typeof getWordRange !== 'function' || typeof getLineRange !== 'function') {
       throw new TypeError('EditorView callbacks must be functions');
     }
 
@@ -310,6 +311,7 @@ export class EditorView {
     this.#core = core;
     this.#onRender = onRender;
     this.#getWordRange = getWordRange;
+    this.#getLineRange = getLineRange;
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
