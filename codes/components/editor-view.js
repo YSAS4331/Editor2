@@ -356,8 +356,7 @@ export class EditorView {
     });
     this.#surface.addEventListener('fold-toggle', event => {
       const id = event.detail?.id;
-      if (!id || !this.#viewModel.folding?.expand(id)) return;
-      this.#onRender();
+      if (!id || !this.expandFold(id)) return;
       this.#textarea.focus();
     });
     this.#surface.addEventListener('wheel', event => {
@@ -519,6 +518,22 @@ export class EditorView {
   }
 
   setStatusText(value) { this.#status.textContent = String(value ?? ''); }
+
+  expandFold(id) {
+    const folding = this.#viewModel.folding;
+    if (!folding?.expand(id)) return false;
+    this.#viewModel.update({
+      folding,
+      lineCount: this.#core.document.lineCount
+    });
+    if (this.#renderModel) {
+      this.#renderModel = { ...this.#renderModel, viewModel: this.#viewModel };
+      this.#renderer?.render(this.#renderModel);
+      this.renderGutter();
+      this.syncScroll();
+    }
+    return true;
+  }
 
   render({ source = this.#textarea.value, language = '', tokens = null, styles = {}, diagnostics = [], diagnosticDiff = null, folding = null } = {}) {
     debug.log('EditorView', 'render', { length: source.length, language, tokenCount: tokens?.length ?? null });
