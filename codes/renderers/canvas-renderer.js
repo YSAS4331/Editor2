@@ -10,6 +10,7 @@ export class CanvasRenderer extends Renderer {
   #element = null;
   #diagnosticElement = null;
   #cursorElement = null;
+  #foldControls = new Map();
   #model = {
     source: '',
     tokens: null,
@@ -141,6 +142,7 @@ export class CanvasRenderer extends Renderer {
     this.#draw(layout, dirtyLines);
     this.#drawDiagnostics(layout);
     this.#drawCursor(layout);
+    this.#syncFoldControls(layout);
 
     if (previousSource !== this.#model.source ||
         previousCursor !== this.#selection.cursor) {
@@ -163,6 +165,7 @@ export class CanvasRenderer extends Renderer {
       this.#draw(layout, dirtyLines);
     }
     this.#drawCursor(layout);
+    this.#syncFoldControls(layout);
     if (previous.cursor !== this.#selection.cursor ||
         previous.focused !== this.#selection.focused ||
         previous.start !== this.#selection.start ||
@@ -209,6 +212,7 @@ export class CanvasRenderer extends Renderer {
     this.#draw(layout);
     this.#drawDiagnostics(layout);
     this.#drawCursor(layout);
+    this.#syncFoldControls(layout);
     return this;
   }
 
@@ -230,6 +234,7 @@ export class CanvasRenderer extends Renderer {
     this.#draw(layout);
     this.#drawDiagnostics(layout);
     this.#drawCursor(layout);
+    this.#syncFoldControls(layout);
     return this;
   }
 
@@ -261,6 +266,8 @@ export class CanvasRenderer extends Renderer {
     this.#element?.remove();
     this.#diagnosticElement?.remove();
     this.#cursorElement?.remove();
+    for (const button of this.#foldControls.values()) button.remove();
+    this.#foldControls.clear();
     this.#element = null;
     this.#diagnosticElement = null;
     this.#cursorElement = null;
@@ -526,10 +533,67 @@ export class CanvasRenderer extends Renderer {
         const endLine = foldedRange.endLine;
         const closingStart = this.#lineStarts[endLine] ?? foldedRange.end;
         const closingEnd = this.#lineEnds[endLine] ?? closingStart;
-        const closing = source.slice(closingStart, closingEnd).trimStart();
-        const placeholder = ' […]' + closing;
-        context.fillStyle = layout.style.getPropertyValue('--one-muted').trim() || '#858991';
-        context.fillText(placeholder, this.#xAt(context, lineIndex, lineEnd, layout), baseline);
+        const closingLine = source.slice(closingStart, closingEnd);
+        const closing = closingLine.trimStart();
+        const x = this.#xAt(context, lineIndex, lineEnd, layout);
+        const spaceWidth = this.#measure(context, ' ', layout.font);
+        const buttonWidth = this.#measure(context, '[…]', layout.font);
+        context.fillStyle = layout.defaultColor;
+        if (closing) context.fillText(closing, x + spaceWidth + buttonWidth, baseline);
+        this.#positionFoldControl(foldedRange, x + spaceWidth, top, layout, buttonWidth);
+      }
+    }
+  }
+
+  #positionFoldControl(range, x, top, layout, width) {
+    let button = this.#foldControls.get(range.id);
+    if (!button) {
+      button = this.host.ownerDocument.createElement('button');
+      button.type = 'button';
+      button.className = 'editor-fold-placeholder';
+      button.textContent = '[…]';
+      button.setAttribute('aria-label', 'Expand folded code');
+      button.title = 'Expand';
+      Object.assign(button.style, {
+        position: 'absolute', zIndex: '3', margin: '0', padding: '0',
+        border: '0', borderRadius: '3px', background: 'transparent',
+        color: 'var(--one-muted)', font: 'inherit', lineHeight: 'inherit',
+        cursor: 'pointer', pointerEvents: 'auto', whiteSpace: 'pre'
+      });
+      button.addEventListener('click', () => {
+        this.host.dispatchEvent(new CustomEvent('fold-toggle', {
+          bubbles: true, composed: true, detail: { id: range.id }
+        }));
+      });
+      this.#foldControls.set(range.id, button);
+      this.host.append(button);
+    }
+    button.style.left = `${x}px`;
+    button.style.top = `${top}px`;
+    button.style.height = `${layout.lineHeight}px`;
+    button.style.width = `${Math.max(width, button.offsetWidth || width)}px`;
+  }
+
+  #syncFoldControls(layout) {
+    const ranges = this.#model.viewModel?.collapsedRanges ?? [];
+    const visible = new Set();
+    const context = this.#element?.getContext('2d');
+    if (!context) return;
+    context.font = layout.font;
+    for (const range of ranges) {
+      const visualLine = this.#model.viewModel?.getVisualLine(range.startLine) ?? -1;
+      if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) continue;
+      const lineEnd = this.#lineEnds[range.startLine] ?? this.#lineStarts[range.startLine] ?? 0;
+      const x = this.#xAt(context, range.startLine, lineEnd, layout);
+      const top = this.#lineTop(visualLine, layout);
+      const width = this.#measure(context, '[…]', layout.font);
+      this.#positionFoldControl(range, x + this.#measure(context, ' ', layout.font), top, layout, width);
+      visible.add(range.id);
+    }
+    for (const [id, button] of this.#foldControls) {
+      if (!visible.has(id)) {
+        button.remove();
+        this.#foldControls.delete(id);
       }
     }
   }
@@ -763,7 +827,28 @@ export class CanvasRenderer extends Renderer {
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
     const documentLine = this.#findLineIndex(cursor);
     let lineIndex = documentLine;
-    const visualLine = this.#model.viewModel?.getVisualLineForDocumentLine(documentLine) ?? documentLine;
+    let visualLine = this.#model.viewModel?.getVisualLineForDocumentLine(documentLine) ?? documentLine;
+    let cursorX = null;
+    const closingFold = this.#model.viewModel?.collapsedRanges?.find(range =>
+      documentLine === range.endLine && cursor >= (this.#lineStarts[documentLine] ?? 0));
+    if (closingFold) {
+      const startLine = closingFold.startLine;
+      const endStart = this.#lineStarts[documentLine] ?? closingFold.end;
+      const endText = this.#model.source.slice(endStart, this.#lineEnds[documentLine] ?? endStart);
+      const closing = endText.trimStart();
+      const indent = endText.length - closing.length;
+      const relative = Math.max(0, Math.min(closing.length, cursor - endStart - indent));
+      const context = this.#element?.getContext('2d');
+      if (context) {
+        context.font = layout.font;
+        const lineEnd = this.#lineEnds[startLine] ?? this.#lineStarts[startLine] ?? 0;
+        const baseX = this.#xAt(context, startLine, lineEnd, layout);
+        cursorX = baseX + this.#measure(context, ' […]', layout.font) +
+          this.#measure(context, closing.slice(0, relative), layout.font);
+        lineIndex = startLine;
+        visualLine = this.#model.viewModel?.getVisualLine(startLine) ?? startLine;
+      }
+    }
     if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
       element.style.display = 'none';
       return;
@@ -775,7 +860,7 @@ export class CanvasRenderer extends Renderer {
       return;
     }
     context.font = layout.font;
-    const x = this.#xAt(context, lineIndex, cursor, layout);
+    const x = cursorX ?? this.#xAt(context, lineIndex, cursor, layout);
     const y = this.#lineTop(visualLine, layout);
 
     if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
