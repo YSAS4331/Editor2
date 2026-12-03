@@ -1,5 +1,6 @@
 import { JavaScriptLexer } from '../../lexers/javascript.js';
 import { JavaScriptParser } from '../../parsers/javascript.js';
+import { JavaScriptCompletionProvider } from './completion.js';
 
 export const JavaScriptLanguage = Object.freeze({
   id: 'javascript',
@@ -64,6 +65,20 @@ export const JavaScriptLanguage = Object.freeze({
     formatting: Object.freeze({})
   }),
   completion: Object.freeze({
+    provider: JavaScriptCompletionProvider,
+    memberAccess: Object.freeze(['.', '?.']),
+    priorities: Object.freeze({
+      member: 120,
+      local: 110,
+      outerScope: 95,
+      scopeDistancePenalty: 3,
+      keyword: 70,
+      contextualKeyword: 65,
+      literal: 55,
+      snippet: 45,
+      global: 20
+    }),
+    sort: (a, b) => (b.priority - a.priority) || a.label.localeCompare(b.label),
     getContext: JavaScriptLexer.getCompletionContext,
     rules: JavaScriptLexer.completionRules,
     keywords: JavaScriptLexer.keywords,
