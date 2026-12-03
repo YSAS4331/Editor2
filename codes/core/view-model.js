@@ -124,9 +124,9 @@ export class EditorViewModel {
     for (const element of viewLine.elements) {
       if (element.type === 'fold-placeholder' &&
           column >= element.viewStartColumn && column <= element.viewEndColumn) {
-        return affinity === 'before' || column < element.viewEndColumn
-          ? element.modelStart
-          : element.modelEnd;
+        if (column <= element.viewStartColumn) return element.modelStart;
+        if (column >= element.viewEndColumn) return element.modelEnd;
+        return affinity === 'before' ? element.modelStart : element.modelEnd;
       }
       if (element.type === 'text' &&
           column >= element.viewStartColumn && column <= element.viewEndColumn) {
