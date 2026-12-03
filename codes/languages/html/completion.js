@@ -1,39 +1,58 @@
 /**
  * HTML completion provider.
  *
- * Adapts the HTML language's declarative completion rules to the current
- * language completion-provider interface.
+ * Combines language-owned HTML rules with active extension rules (such as
+ * Emmet), then normalizes candidate filtering and replacement ranges.
  */
 export class HTMLCompletionProvider {
   static complete({
     language = null,
+    extensions = null,
+    tokens = [],
     source = '',
     position = source.length,
     limit = 30,
     ast = null
   } = {}) {
     const before = source.slice(0, position);
-    const rules = [...(language?.completion?.rules ?? [])]
-      .filter(rule => typeof rule.match === 'function' && rule.match({ before, source, position, ast }))
+    const context = { before, source, position, ast, tokens, language, extensions };
+    const extensionRules = extensions?.getCompletionRules?.(context) ?? [];
+    const rules = [
+      ...(language?.completion?.rules ?? []),
+      ...extensionRules
+    ]
+      .filter(rule => typeof rule.match === 'function' && rule.match(context))
       .sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0));
 
     for (const rule of rules) {
-      const prefix = before.match(/[A-Za-z_:][\\w:.-]*$/)?.[0] ?? '';
-      const items = typeof rule.items === 'function'
-        ? rule.items({ ast, position, before, source, prefix })
+      const prefix = before.match(/[A-Za-z_:][\w:.-]*$/)?.[0] ?? '';
+      const candidates = typeof rule.items === 'function'
+        ? rule.items({ ...context, prefix })
         : [];
-      if (!items.length) continue;
+      if (!Array.isArray(candidates) || !candidates.length) continue;
+
+      const filtered = prefix
+        ? candidates.filter(item =>
+            String(item.label ?? '').toLowerCase().startsWith(prefix.toLowerCase())
+          )
+        : candidates.filter(item => rule.showWithoutPrefix !== false);
+      if (!filtered.length) continue;
+
+      const items = filtered.slice(0, Math.max(1, limit)).map(item => {
+        const replaceFrom = Number.isInteger(item.replaceFrom)
+          ? item.replaceFrom
+          : position - prefix.length;
+        const replaceTo = Number.isInteger(item.replaceTo)
+          ? item.replaceTo
+          : position;
+        return Object.freeze({ ...item, replaceFrom, replaceTo });
+      });
+
       return Object.freeze({
-        items: Object.freeze(items.slice(0, Math.max(1, limit)).map(item =>
-          Object.freeze({
-            ...item,
-            replaceFrom: position - prefix.length,
-            replaceTo: position
-          })
-        )),
+        items: Object.freeze(items),
         prefix,
-        from: position - prefix.length,
-        to: position,
+        from: items[0].replaceFrom,
+        to: items[0].replaceTo,
         shouldShow: true
       });
     }
