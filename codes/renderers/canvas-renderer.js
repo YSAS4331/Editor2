@@ -218,6 +218,25 @@ export class CanvasRenderer extends Renderer {
     this.#cursorFrame = requestAnimationFrame(tick);
   }
 
+  getCursorCoordinates(offset = this.#selection.cursor) {
+    const viewModel = this.#model.viewModel;
+    const position = viewModel?.modelToView?.(offset) ??
+      viewModel?.convertModelOffsetToViewPosition?.(offset);
+    if (!position) return null;
+
+    const layout = this.#createLayout();
+    const x = this.#xAtViewPosition(position, layout);
+    if (x === null) return null;
+    const y = this.#lineTop(position.line, layout);
+    return {
+      left: x,
+      top: y,
+      height: layout.lineHeight,
+      line: position.line,
+      column: position.column
+    };
+  }
+
   getScrollMetrics() {
     const style = getComputedStyle(this.host);
     const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
