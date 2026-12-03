@@ -9,7 +9,10 @@ export class CanvasRenderer extends Renderer {
 
   #element = null;
   #diagnosticElement = null;
-  #cursorElement = null;
+  #cursorCanvas = null;
+  #cursorFrame = 0;
+  #cursorLastBlink = 0;
+  #cursorVisible = true;
   #foldControls = new Map();
   #foldingSignature = '';
   #model = {
@@ -67,11 +70,15 @@ export class CanvasRenderer extends Renderer {
       });
       this.#element.after(this.#diagnosticElement);
     }
-    if (!this.#cursorElement) {
-      this.#cursorElement = this.host.ownerDocument.createElement('div');
-      this.#cursorElement.className = 'highlight-cursor';
-      this.#cursorElement.setAttribute('aria-hidden', 'true');
-      this.host.append(this.#cursorElement);
+    if (!this.#cursorCanvas) {
+      this.#cursorCanvas = this.host.ownerDocument.createElement('canvas');
+      this.#cursorCanvas.className = 'highlight-cursor-canvas';
+      this.#cursorCanvas.setAttribute('aria-hidden', 'true');
+      Object.assign(this.#cursorCanvas.style, {
+        position: 'absolute', inset: '0', width: '100%', height: '100%',
+        pointerEvents: 'none', zIndex: '2'
+      });
+      this.#diagnosticElement.after(this.#cursorCanvas);
     }
     this.resize();
     return this;
@@ -185,13 +192,30 @@ export class CanvasRenderer extends Renderer {
   }
 
   #resetCursorBlink() {
-    const element = this.#cursorElement;
-    if (!element || !this.#selection.focused ||
-        this.#selection.start !== this.#selection.end) return;
-    for (const animation of element.getAnimations()) {
-      animation.currentTime = 0;
-      animation.play();
+    if (this.#cursorFrame) cancelAnimationFrame(this.#cursorFrame);
+    this.#cursorFrame = 0;
+    this.#cursorVisible = true;
+    this.#cursorLastBlink = 0;
+    if (!this.#selection.focused || this.#selection.start !== this.#selection.end) {
+      this.#drawCursor(this.#createLayout());
+      return;
     }
+
+    const tick = timestamp => {
+      if (!this.#selection.focused || this.#selection.start !== this.#selection.end) {
+        this.#cursorFrame = 0;
+        this.#drawCursor(this.#createLayout());
+        return;
+      }
+      if (!this.#cursorLastBlink) this.#cursorLastBlink = timestamp;
+      if (timestamp - this.#cursorLastBlink >= 530) {
+        this.#cursorVisible = !this.#cursorVisible;
+        this.#cursorLastBlink = timestamp;
+        this.#drawCursor(this.#createLayout());
+      }
+      this.#cursorFrame = requestAnimationFrame(tick);
+    };
+    this.#cursorFrame = requestAnimationFrame(tick);
   }
 
   getScrollMetrics() {
@@ -239,6 +263,7 @@ export class CanvasRenderer extends Renderer {
     if (!changed) return this;
     this.#resizeCanvas(this.#element);
     this.#resizeCanvas(this.#diagnosticElement);
+    this.#resizeCanvas(this.#cursorCanvas);
     const layout = this.#createLayout();
     this.#draw(layout);
     this.#drawDiagnostics(layout);
@@ -266,7 +291,10 @@ export class CanvasRenderer extends Renderer {
       const context = element?.getContext('2d');
       context?.clearRect(0, 0, element.width, element.height);
     }
-    this.#cursorElement?.style.setProperty('display', 'none');
+    const cursorContext = this.#cursorCanvas?.getContext('2d');
+    if (cursorContext && this.#cursorCanvas) {
+      cursorContext.clearRect(0, 0, this.#cursorCanvas.width, this.#cursorCanvas.height);
+    }
     return this;
   }
 
@@ -274,12 +302,14 @@ export class CanvasRenderer extends Renderer {
     if (this.disposed) return;
     this.#element?.remove();
     this.#diagnosticElement?.remove();
-    this.#cursorElement?.remove();
+    if (this.#cursorFrame) cancelAnimationFrame(this.#cursorFrame);
+    this.#cursorFrame = 0;
+    this.#cursorCanvas?.remove();
     for (const button of this.#foldControls.values()) button.remove();
     this.#foldControls.clear();
     this.#element = null;
     this.#diagnosticElement = null;
-    this.#cursorElement = null;
+    this.#cursorCanvas = null;
     this.#measureCache.clear();
     this.#diagnosticsRenderState = null;
     super.dispose();
@@ -900,44 +930,31 @@ export class CanvasRenderer extends Renderer {
   }
 
   #drawCursor(layout) {
-    const element = this.#cursorElement;
-    if (!element) return;
+    const canvas = this.#cursorCanvas;
+    const context = canvas?.getContext('2d');
+    if (!canvas || !context) return;
+
+    const { ratio, width, height, lineHeight } = layout;
+    context.setTransform(ratio, 0, 0, ratio, 0, 0);
+    context.clearRect(0, 0, width, height);
 
     const selection = this.#selection;
-    if (!selection.focused || selection.start !== selection.end) {
-      element.style.display = 'none';
-      return;
-    }
+    if (!this.#cursorVisible || !selection.focused || selection.start !== selection.end) return;
 
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
     const position = this.#model.viewModel?.modelToView?.(cursor) ??
       this.#model.viewModel?.convertModelOffsetToViewPosition?.(cursor);
-    if (!position) {
-      element.style.display = 'none';
-      return;
-    }
+    if (!position) return;
+
     const visualLine = position.line;
-    if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
-      element.style.display = 'none';
-      return;
-    }
-
+    if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) return;
     const x = this.#xAtViewPosition(position, layout);
-    if (x === null) {
-      element.style.display = 'none';
-      return;
-    }
+    if (x === null) return;
     const y = this.#lineTop(visualLine, layout);
+    if (x < -2 || x > width + 2 || y + lineHeight < 0 || y > height) return;
 
-    if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
-      element.style.display = 'none';
-      return;
-    }
-
-    element.style.display = 'block';
-    element.style.height = `${layout.lineHeight}px`;
-    element.style.backgroundColor = layout.style.color || '#383a42';
-    element.style.transform = `translate3d(${Math.round(x) + 0.5}px, ${y}px, 0)`;
+    context.fillStyle = layout.style.color || '#383a42';
+    context.fillRect(Math.round(x * ratio) / ratio + 0.5, y, 1.25, lineHeight);
   }
 }
 
