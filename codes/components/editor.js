@@ -108,7 +108,8 @@ class Editor extends HTMLElement {
     this.#view = new EditorView({
       root: this.#root,
       core: this.#core,
-      onRender: () => this.#render()
+      onRender: () => this.#render(),
+      getWordRange: offset => this.#getDoubleClickRange(offset)
     });
     this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
@@ -901,6 +902,40 @@ class Editor extends HTMLElement {
     } catch (error) {
       debug.error('Editor', 'semantic-analysis:failed', error);
     }
+  }
+
+  #getDoubleClickRange(offset) {
+    const source = this.#core.document.getText();
+    if (!source.length) return null;
+    const index = Math.max(0, Math.min(source.length - 1,
+      offset === source.length ? offset - 1 : offset));
+    const tokens = this.#tokenizeSource(source);
+    const token = tokens.find(item => item.start <= index && index < item.end);
+    if (!token) return null;
+
+    // Plain-text, string, template, and comment tokens are subdivided into
+    // word-like spans; code identifiers and literals use their lexer token.
+    if (['plain', 'string', 'template', 'comment'].includes(token.type)) {
+      const local = index - token.start;
+      const text = token.value;
+      const isWord = character => !!character &&
+        /[\p{L}\p{N}\p{M}_$]/u.test(character);
+      let start = local;
+      let end = local;
+      while (start > 0) {
+        const point = [...text.slice(0, start)].at(-1);
+        if (!isWord(point)) break;
+        start -= point.length;
+      }
+      while (end < text.length) {
+        const point = String.fromCodePoint(text.codePointAt(end));
+        if (!isWord(point)) break;
+        end += point.length;
+      }
+      if (end > start) return { start: token.start + start, end: token.start + end };
+    }
+
+    return { start: token.start, end: token.end };
   }
 
   #getTokens(source) {
