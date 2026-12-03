@@ -318,6 +318,7 @@ export class EditorView {
   #getWordRange;
   #getLineRange;
   #onFoldToggle;
+  #preserveViewportDuringFold = false;
 
   constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null, onFoldToggle = () => {} } = {}) {
     if (!root || !core?.document || !core?.selections) {
@@ -349,7 +350,12 @@ export class EditorView {
       if (!button) return;
       event.preventDefault();
       event.stopPropagation();
-      this.#onFoldToggle(button.dataset.foldId);
+      this.#preserveViewportDuringFold = true;
+      try {
+        this.#onFoldToggle(button.dataset.foldId);
+      } finally {
+        this.#preserveViewportDuringFold = false;
+      }
     });
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
@@ -637,7 +643,9 @@ export class EditorView {
       // the active endpoint at EOF; preserve the user's current view.
       const selectsWholeDocument = next.start === 0 &&
         next.end >= this.#core.document.length;
-      if (!selectsWholeDocument) this.#revealActiveLine(active);
+      if (!selectsWholeDocument && !this.#preserveViewportDuringFold) {
+        this.#revealActiveLine(active);
+      }
       this.#renderer.setSelection?.(next);
       this.#syncInputAnchor();
       this.#syncScrollbar();
