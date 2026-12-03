@@ -1,7 +1,6 @@
 # Canvas rendering
 
 Editor2 currently uses `CanvasRenderer` as its only rendering backend.
-There is no DOMRenderer implementation or alternate DOM-based text renderer.
 
 ## Responsibilities
 
@@ -21,8 +20,7 @@ The surrounding responsibilities are separated as follows:
 
 `EditorView` creates and manages the renderer through the renderer registry.
 The renderer receives the current view model and viewport / selection updates
-from `EditorView`. Renderer methods are internal implementation details; the
-public editor API does not expose an `editor.render()` method.
+from `EditorView`.
 
 Use the editor's documented public API, such as `editor.refresh()`, when an
 explicit refresh is needed.
