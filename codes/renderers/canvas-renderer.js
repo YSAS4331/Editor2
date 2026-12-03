@@ -16,7 +16,8 @@ export class CanvasRenderer extends Renderer {
     styles: {},
     diagnostics: [],
     decorations: [],
-    plain: false
+    plain: false,
+    folding: null
   };
   #scrollTop = 0;
   #scrollLeft = 0;
@@ -93,6 +94,7 @@ export class CanvasRenderer extends Renderer {
       diagnostics: Array.isArray(model.diagnostics) ? model.diagnostics : [],
       decorations: Array.isArray(model.decorations) ? model.decorations : [],
       plain: Boolean(model.plain),
+      folding: model.folding ?? null,
       selection: model.selection ?? this.#selection
     };
     this.#selection = this.#model.selection;
@@ -108,7 +110,7 @@ export class CanvasRenderer extends Renderer {
     const canRedrawRows = this.#indexedSource === this.#model.source &&
       previousLineCount === this.#lineStarts.length;
 
-    if (canRedrawRows) {
+    if (canRedrawRows && !this.#model.folding?.collapsedCount) {
       dirtyLines = new Set();
       const nextSignatures = this.#getLineSignatures(
         this.#model.source, this.#lineStarts, this.#lineEnds, this.#lineSegments
@@ -364,9 +366,11 @@ export class CanvasRenderer extends Renderer {
     const glyphHeight = fontMetrics.ascent + fontMetrics.descent;
     const baselineOffset = (lineHeight - glyphHeight) / 2 + fontMetrics.ascent;
     const tabWidth = fontMetrics.tabWidth;
+    const visibleLines = this.#model.folding?.getVisibleLines?.(this.#lineStarts.length) ?? null;
+    const visibleCount = visibleLines?.length ?? this.#lineStarts.length;
     const firstVisible = Math.max(0,
       Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
-    const lastVisible = Math.min(this.#lineStarts.length - 1,
+    const lastVisible = Math.min(visibleCount - 1,
       Math.ceil((this.#scrollTop + height - paddingTop) / lineHeight) + 2);
 
     return {
@@ -376,6 +380,7 @@ export class CanvasRenderer extends Renderer {
       colorCache: new Map(),
       firstVisible,
       lastVisible,
+      visibleLines,
       selection: this.#model.selection ?? this.#selection
     };
   }
@@ -456,12 +461,13 @@ export class CanvasRenderer extends Renderer {
     const selectionColor = layout.style.getPropertyValue('--one-selection').trim() ||
       'rgba(75,145,220,.28)';
 
-    for (let lineIndex = layout.firstVisible; lineIndex <= layout.lastVisible; lineIndex++) {
+    for (let visualLine = layout.firstVisible; visualLine <= layout.lastVisible; visualLine++) {
+      const lineIndex = layout.visibleLines?.[visualLine] ?? visualLine;
       if (dirtyLines && !dirtyLines.has(lineIndex)) continue;
       const lineStart = this.#lineStarts[lineIndex];
       const lineEnd = this.#lineEnds[lineIndex];
       const line = source.slice(lineStart, lineEnd);
-      const top = this.#lineTop(lineIndex, layout);
+      const top = this.#lineTop(visualLine, layout);
       const baseline = top + layout.baselineOffset;
 
       this.#drawLineDecorations(context, lineIndex, lineStart, lineEnd, top, layout);
@@ -494,6 +500,17 @@ export class CanvasRenderer extends Renderer {
           textX, from, baseline, layout
         );
         textOffset = to;
+      }
+
+      const foldedRange = this.#model.folding?.collapsedRanges?.find(range => range.startLine === lineIndex);
+      if (foldedRange) {
+        const endLine = foldedRange.endLine;
+        const closingStart = this.#lineStarts[endLine] ?? foldedRange.end;
+        const closingEnd = this.#lineEnds[endLine] ?? closingStart;
+        const closing = source.slice(closingStart, closingEnd).trimStart();
+        const placeholder = ' […]' + closing;
+        context.fillStyle = layout.style.getPropertyValue('--one-muted').trim() || '#858991';
+        context.fillText(placeholder, this.#xAt(context, lineIndex, lineEnd, layout), baseline);
       }
     }
   }
@@ -666,10 +683,12 @@ export class CanvasRenderer extends Renderer {
           start < 0 || end < start || start > source.length) continue;
 
       const rangeEnd = Math.min(source.length, end);
-      const firstLine = Math.max(layout.firstVisible, this.#findLineIndex(start));
-      const lastLine = Math.min(layout.lastVisible, this.#findLineIndex(rangeEnd));
+      const firstDocumentLine = this.#findLineIndex(start);
+      const lastDocumentLine = this.#findLineIndex(rangeEnd);
 
-      for (let lineIndex = firstLine; lineIndex <= lastLine; lineIndex++) {
+      for (let visualLine = layout.firstVisible; visualLine <= layout.lastVisible; visualLine++) {
+        const lineIndex = layout.visibleLines?.[visualLine] ?? visualLine;
+        if (lineIndex < firstDocumentLine || lineIndex > lastDocumentLine) continue;
         const lineStart = this.#lineStarts[lineIndex];
         const lineEnd = this.#lineEnds[lineIndex];
         const from = Math.max(start, lineStart);
@@ -683,7 +702,7 @@ export class CanvasRenderer extends Renderer {
           x2 = x1 + Math.max(7, this.#measure(context, ' ', layout.font) * 1.5);
         }
 
-        const underlineY = this.#lineTop(lineIndex, layout) +
+        const underlineY = this.#lineTop(visualLine, layout) +
           Math.min(layout.lineHeight - 2, 15);
         if (underlineY < -layout.lineHeight || underlineY > layout.height + layout.lineHeight) continue;
 
@@ -722,8 +741,14 @@ export class CanvasRenderer extends Renderer {
     }
 
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
-    const lineIndex = this.#findLineIndex(cursor);
-    if (lineIndex < layout.firstVisible || lineIndex > layout.lastVisible) {
+    const documentLine = this.#findLineIndex(cursor);
+    let lineIndex = documentLine;
+    let visualLine = layout.visibleLines ? layout.visibleLines.indexOf(documentLine) : documentLine;
+    if (visualLine < 0 && this.#model.folding?.collapsedRanges?.length) {
+      const containing = this.#model.folding.collapsedRanges.find(range => documentLine > range.startLine && documentLine <= range.endLine);
+      if (containing) visualLine = layout.visibleLines.indexOf(containing.startLine);
+    }
+    if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
       element.style.display = 'none';
       return;
     }
@@ -735,7 +760,7 @@ export class CanvasRenderer extends Renderer {
     }
     context.font = layout.font;
     const x = this.#xAt(context, lineIndex, cursor, layout);
-    const y = this.#lineTop(lineIndex, layout);
+    const y = this.#lineTop(visualLine, layout);
 
     if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
       element.style.display = 'none';
