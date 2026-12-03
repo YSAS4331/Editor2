@@ -152,7 +152,7 @@ export function applyAstHighlights(tokens, ast, memberIndex = null) {
     }
 
     for (const [key, child] of Object.entries(value)) {
-      if (key === 'start' || key === 'end' || key === 'type') continue;
+      if (key === 'start' || key === 'end' || key === 'type' || key === 'embedded') continue;
       if (child && typeof child === 'object') visit(child);
     }
   };
