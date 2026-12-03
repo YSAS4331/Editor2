@@ -463,7 +463,7 @@ export class EditorView {
     this.#surface.addEventListener('fold-toggle', event => {
       const id = event.detail?.id;
       if (!id || !this.expandFold(id)) return;
-      this.#textarea.focus();
+      this.#textarea.focus({ preventScroll: true });
     });
     this.#surface.addEventListener('wheel', event => {
       if (event.ctrlKey || event.deltaY === 0) return;
