@@ -75,6 +75,21 @@ export class EditorViewModel {
         element.type === 'fold-placeholder'
       );
       if (placeholder) {
+        const closingText = viewLine.elements.find(element =>
+          element.type === 'text' && element.sourceLine === containing.endLine
+        );
+        if (model.line === containing.endLine &&
+            closingText && target >= closingText.modelStart) {
+          return {
+            line: visualLine,
+            column: closingText.viewStartColumn +
+              Math.min(closingText.modelEnd, target) - closingText.modelStart,
+            affinity,
+            hidden: false,
+            closing: true,
+            element: closingText
+          };
+        }
         const side = target <= placeholder.modelStart || affinity === 'before'
           ? 'before'
           : 'after';
