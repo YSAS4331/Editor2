@@ -110,7 +110,8 @@ class Editor extends HTMLElement {
       core: this.#core,
       onRender: () => this.#render(),
       getWordRange: offset => this.#getDoubleClickRange(offset),
-      getLineRange: offset => this.#getTripleClickRange(offset)
+      getLineRange: offset => this.#getTripleClickRange(offset),
+      onFoldToggle: line => this.toggleFoldAt(line)
     });
     this.#input = this.#view.input;
     this.#completionPopup = document.createElement('div');
