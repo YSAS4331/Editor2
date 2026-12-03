@@ -856,6 +856,45 @@ export class CanvasRenderer extends Renderer {
     this.#diagnosticsRenderState = renderState;
   }
 
+  #xAtViewPosition(position, layout) {
+    const context = this.#element?.getContext('2d');
+    if (!context) return null;
+    context.font = layout.font;
+    const viewLine = this.#model.viewModel?.getViewLine?.(position.line);
+    if (!viewLine) return null;
+
+    const targetColumn = Math.max(0, Number(position.column) || 0);
+    let x = layout.paddingLeft - this.#scrollLeft;
+
+    for (const element of viewLine.elements) {
+      if (element.type === 'fold-placeholder') {
+        const start = element.viewStartColumn;
+        const end = element.viewEndColumn;
+        const spaceWidth = this.#measure(context, ' ', layout.font);
+        const label = element.label ?? '[…]';
+        const labelWidth = this.#measure(context, label, layout.font);
+        if (targetColumn <= start) return x + spaceWidth;
+        x += spaceWidth + labelWidth;
+        if (targetColumn < end) {
+          return position.affinity === 'before' ? x - labelWidth : x;
+        }
+        continue;
+      }
+
+      if (element.type !== 'text') continue;
+      const start = element.viewStartColumn ?? 0;
+      const end = element.viewEndColumn ?? start;
+      const text = this.#model.source.slice(element.modelStart, element.modelEnd);
+      if (targetColumn <= end) {
+        const length = Math.max(0, Math.min(text.length, targetColumn - start));
+        return this.#advanceTextX(context, text.slice(0, length), x, layout);
+      }
+      x = this.#advanceTextX(context, text, x, layout);
+    }
+
+    return x;
+  }
+
   #drawCursor(layout) {
     const element = this.#cursorElement;
     if (!element) return;
@@ -867,43 +906,23 @@ export class CanvasRenderer extends Renderer {
     }
 
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
-    const documentLine = this.#findLineIndex(cursor);
-    const projectedPosition = this.#model.viewModel?.convertModelOffsetToViewPosition(cursor);
-    let lineIndex = documentLine;
-    let visualLine = projectedPosition?.line ?? documentLine;
-    let cursorX = null;
-    const closingFold = this.#model.viewModel?.collapsedRanges?.find(range =>
-      documentLine === range.endLine && cursor >= (this.#lineStarts[documentLine] ?? 0));
-    if (closingFold) {
-      const startLine = closingFold.startLine;
-      const endStart = this.#lineStarts[documentLine] ?? closingFold.end;
-      const endText = this.#model.source.slice(endStart, this.#lineEnds[documentLine] ?? endStart);
-      const closing = endText.trimStart();
-      const indent = endText.length - closing.length;
-      const relative = Math.max(0, Math.min(closing.length, cursor - endStart - indent));
-      const context = this.#element?.getContext('2d');
-      if (context) {
-        context.font = layout.font;
-        const lineEnd = this.#lineEnds[startLine] ?? this.#lineStarts[startLine] ?? 0;
-        const baseX = this.#xAt(context, startLine, lineEnd, layout);
-        cursorX = baseX + this.#measure(context, ' […]', layout.font) +
-          this.#measure(context, closing.slice(0, relative), layout.font);
-        lineIndex = startLine;
-        visualLine = this.#model.viewModel?.getVisualLine(startLine) ?? startLine;
-      }
+    const position = this.#model.viewModel?.modelToView?.(cursor) ??
+      this.#model.viewModel?.convertModelOffsetToViewPosition?.(cursor);
+    if (!position) {
+      element.style.display = 'none';
+      return;
     }
+    const visualLine = position.line;
     if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) {
       element.style.display = 'none';
       return;
     }
 
-    const context = this.#element?.getContext('2d');
-    if (!context) {
+    const x = this.#xAtViewPosition(position, layout);
+    if (x === null) {
       element.style.display = 'none';
       return;
     }
-    context.font = layout.font;
-    const x = cursorX ?? this.#xAt(context, lineIndex, cursor, layout);
     const y = this.#lineTop(visualLine, layout);
 
     if (x < -2 || x > layout.width + 2 || y + layout.lineHeight < 0 || y > layout.height) {
