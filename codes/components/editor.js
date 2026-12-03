@@ -83,7 +83,6 @@ class Editor extends HTMLElement {
   #analysisSourceText = null;
   #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
-  #highlightFrame = 0;
   #analysisTimer = 0;
   #completionTimer = 0;
   #loadId = 0;
@@ -138,10 +137,6 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
-    if (this.#highlightFrame) {
-      cancelAnimationFrame(this.#highlightFrame);
-      this.#highlightFrame = 0;
-    }
     if (this.#analysisTimer) {
       clearTimeout(this.#analysisTimer);
       this.#analysisTimer = 0;
@@ -995,9 +990,7 @@ class Editor extends HTMLElement {
       this.#renderStatus();
       return;
     }
-    if (this.#highlightFrame) return;
-    this.#highlightFrame = requestAnimationFrame(() => {
-      this.#highlightFrame = 0;
+    this.#view.scheduleRender(() => {
       if (!this.#connected) return;
       this.#renderHighlight();
       this.#renderStatus();
