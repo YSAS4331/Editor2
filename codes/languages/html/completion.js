@@ -4,6 +4,8 @@
  * Combines language-owned HTML rules with active extension rules (such as
  * Emmet), then normalizes candidate filtering and replacement ranges.
  */
+import { JavaScriptCompletionProvider } from '../javascript/completion.js';
+
 export class HTMLCompletionProvider {
   static complete({
     language = null,
@@ -14,6 +16,23 @@ export class HTMLCompletionProvider {
     limit = 30,
     ast = null
   } = {}) {
+    // Delegate script bodies to the JavaScript provider. It resolves the
+    // embedded region, parses only its contents, and translates replacement
+    // offsets back into the host HTML document.
+    const embeddedLanguage = language?.lexer?.getEmbeddedLanguageAt?.(source, position);
+    if (embeddedLanguage === 'javascript') {
+      return JavaScriptCompletionProvider.complete({
+        lexer: language.lexer,
+        language,
+        tokens,
+        source,
+        position,
+        limit,
+        ast,
+        extensions
+      });
+    }
+
     const before = source.slice(0, position);
     const context = { before, source, position, ast, tokens, language, extensions };
     const extensionRules = extensions?.getCompletionRules?.(context) ?? [];
