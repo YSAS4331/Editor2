@@ -188,8 +188,8 @@ export class EditorViewModel {
           rangeId: range.id,
           modelStart: lineEnd,
           modelEnd: closingOffset,
-          viewStartColumn: lineLength + 1,
-          viewEndColumn: lineLength + 2,
+          viewStartColumn: lineLength,
+          viewEndColumn: lineLength + 1,
           label: '[…]'
         }));
         if (closingOffset < closingEnd) {
@@ -197,8 +197,8 @@ export class EditorViewModel {
             type: 'text',
             modelStart: closingOffset,
             modelEnd: closingEnd,
-            viewStartColumn: lineLength + 2,
-            viewEndColumn: lineLength + 2 + closingEnd - closingOffset,
+            viewStartColumn: lineLength + 1,
+            viewEndColumn: lineLength + 1 + closingEnd - closingOffset,
             sourceLine: range.endLine
           }));
         }
