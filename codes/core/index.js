@@ -27,3 +27,4 @@ export { Scheduler } from './scheduler.js';
 export { EditorCore } from './editor-core.js';
 export { ScopeEngine } from './scope-engine.js';
 export { VariableManager } from './variable-manager.js';
+export { FoldingModel } from './folding-model.js';
