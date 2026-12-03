@@ -102,8 +102,10 @@ export class CanvasRenderer extends Renderer {
     this.#selection = this.#model.selection;
     this.host.classList.toggle('plain', this.#model.plain);
 
-    const foldingSignature = (this.#model.viewModel?.collapsedRanges ?? [])
-      .map(range => range.id).join('|');
+    const foldingSignature = (this.#model.viewModel?.viewLines ?? [])
+      .flatMap(line => line.elements
+        .filter(element => element.type === 'fold-placeholder')
+        .map(element => element.rangeId)).join('|');
     const foldingChanged = foldingSignature !== this.#foldingSignature;
     this.#foldingSignature = foldingSignature;
 
@@ -196,7 +198,7 @@ export class CanvasRenderer extends Renderer {
     const style = getComputedStyle(this.host);
     const lineHeight = Number.parseFloat(style.lineHeight) || 21.7;
     const paddingTop = Number.parseFloat(style.getPropertyValue('--editor-padding-top')) || 9;
-    const visibleCount = this.#model.viewModel?.getVisibleLines?.(this.#lineStarts.length)?.length ??
+    const visibleCount = this.#model.viewModel?.viewLines?.length ??
       this.#lineStarts.length;
     const totalHeight = paddingTop * 2 + visibleCount * lineHeight;
     const viewportHeight = Math.max(1, this.host.clientHeight);
@@ -399,8 +401,9 @@ export class CanvasRenderer extends Renderer {
     const glyphHeight = fontMetrics.ascent + fontMetrics.descent;
     const baselineOffset = (lineHeight - glyphHeight) / 2 + fontMetrics.ascent;
     const tabWidth = fontMetrics.tabWidth;
-    const visibleLines = this.#model.viewModel?.getVisibleLines?.(this.#lineStarts.length) ?? null;
-    const visibleCount = visibleLines?.length ?? this.#lineStarts.length;
+    const viewLines = this.#model.viewModel?.viewLines ?? null;
+    const visibleLines = viewLines?.map(line => line.documentLine) ?? null;
+    const visibleCount = viewLines?.length ?? this.#lineStarts.length;
     const firstVisible = Math.max(0,
       Math.floor((this.#scrollTop - paddingTop) / lineHeight) - 2);
     const lastVisible = Math.min(visibleCount - 1,
@@ -414,6 +417,7 @@ export class CanvasRenderer extends Renderer {
       firstVisible,
       lastVisible,
       visibleLines,
+      viewLines,
       selection: this.#model.selection ?? this.#selection
     };
   }
@@ -578,7 +582,7 @@ export class CanvasRenderer extends Renderer {
         position: 'absolute', display: 'inline-flex', alignItems: 'center',
         justifyContent: 'center', boxSizing: 'border-box', zIndex: '3',
         margin: '0', padding: '0', border: '0', borderRadius: '3px',
-        background: 'transparent', color: 'var(--one-muted)',
+        background: 'transparent', color: 'transparent', textShadow: 'none',
         cursor: 'pointer', pointerEvents: 'auto', whiteSpace: 'pre'
       });
       button.addEventListener('click', () => {
