@@ -588,7 +588,7 @@ export class EditorView {
       styles,
       diagnostics: Array.isArray(diagnostics) ? diagnostics : [],
       diagnosticDiff,
-      viewModel: this.#viewModel.update({ folding, lineCount: this.#core.document.lineCount }),
+      viewModel: this.#viewModel.update({ folding, lineCount: this.#core.document.lineCount, source }),
       decorations: this.#core.decorations.value.decorations,
       plain: !Array.isArray(tokens),
       selection: this.#getRenderSelection()
@@ -704,8 +704,8 @@ export class EditorView {
 
   #revealActiveLine(offset) {
     const document = this.#core.document;
-    const docLine = document.getPositionAt(offset).line;
-    const visualLine = this.#viewModel.getVisualLineForDocumentLine(docLine);
+    const viewPosition = this.#viewModel.convertModelOffsetToViewPosition(offset);
+    const visualLine = viewPosition.line;
     const metrics = this.#renderer?.getScrollMetrics?.();
     if (!metrics) return;
     const top = metrics.paddingTop + visualLine * metrics.lineHeight;
@@ -720,8 +720,11 @@ export class EditorView {
     const selection = this.#core.selections.primary;
     const offset = document.getOffsetAt(selection.active);
     const docLine = document.getPositionAt(offset).line;
-    const visualLine = this.#viewModel.getVisualLineForDocumentLine(docLine);
+    const viewPosition = this.#viewModel.convertModelOffsetToViewPosition(offset);
+    const visualLine = viewPosition.line;
     const lineHeight = this.#renderer?.getScrollMetrics?.().lineHeight ?? 21.7;
+    // The textarea keeps the original document for native editing/IME, but its
+    // internal scroll origin is projected onto the visible row.
     const inputTop = Math.max(0, (docLine - visualLine) * lineHeight + this.#visualScrollTop);
     if (Math.abs(this.#textarea.scrollTop - inputTop) > 1) this.#textarea.scrollTop = inputTop;
   }
