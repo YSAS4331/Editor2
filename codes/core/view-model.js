@@ -9,7 +9,7 @@ export class EditorViewModel {
   constructor({ folding = null, lineCount = 1 } = {}) { this.update({ folding, lineCount }); }
   update({ folding = this.#folding, lineCount = this.#lineCount } = {}) {
     const count = Math.max(1, Number.isInteger(lineCount) ? lineCount : 1);
-    if (folding !== this.#folding || count !== this.#lineCount) this.#visibleLines = null;
+    this.#visibleLines = null;
     this.#folding = folding;
     this.#lineCount = count;
     return this;
