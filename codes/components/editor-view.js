@@ -409,11 +409,11 @@ export class EditorView {
       let target = -1;
 
       for (const range of collapsed) {
-        const startLineStart = source.lastIndexOf('\\n', Math.max(0, range.start - 1)) + 1;
-        const nextLineBreak = source.indexOf('\\n', startLineStart);
+        const startLineStart = source.lastIndexOf('\n', Math.max(0, range.start - 1)) + 1;
+        const nextLineBreak = source.indexOf('\n', startLineStart);
         const startLineEnd = nextLineBreak < 0 ? source.length : nextLineBreak;
-        const endLineStart = source.lastIndexOf('\\n', Math.max(0, range.end - 1)) + 1;
-        const endLineBreak = source.indexOf('\\n', endLineStart);
+        const endLineStart = source.lastIndexOf('\n', Math.max(0, range.end - 1)) + 1;
+        const endLineBreak = source.indexOf('\n', endLineStart);
         const endLineEnd = endLineBreak < 0 ? source.length : endLineBreak;
         const closingLine = source.slice(endLineStart, endLineEnd);
         const closingOffset = endLineStart + (closingLine.length - closingLine.trimStart().length);
