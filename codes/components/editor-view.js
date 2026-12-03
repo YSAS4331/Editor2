@@ -375,6 +375,27 @@ export class EditorView {
       this.#syncRenderSelection();
       this.renderGutter();
     });
+    this.#surface.addEventListener('click', event => {
+      if (event.button !== 0 || event.detail !== 3 ||
+          event.target.closest?.('button, .scrollbar')) return;
+      const hit = this.#renderer?.getPositionAtCoordinates?.(
+        event.clientX, event.clientY
+      );
+      if (!hit || !Number.isInteger(hit.offset)) return;
+      const range = this.#getLineRange(hit.offset);
+      if (!range || !Number.isInteger(range.start) ||
+          !Number.isInteger(range.end) || range.end < range.start) return;
+
+      event.preventDefault();
+      this.#pointerSelection = null;
+      this.#textarea.focus({ preventScroll: true });
+      const anchor = this.#core.document.getPositionAt(range.start);
+      const active = this.#core.document.getPositionAt(range.end);
+      this.#core.selections.setPrimary(new Selection(anchor, active), 'pointer-line-selection');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+    });
     this.#surface.addEventListener('pointermove', event => {
       const drag = this.#pointerSelection;
       if (!drag || drag.pointerId !== event.pointerId) return;
