@@ -340,12 +340,15 @@ export class EditorView {
     this.#input = new TextAreaInput({ element: this.#textarea, core: this.#core });
     this.#surface = root.querySelector('.surface');
     this.#gutter = root.querySelector('.gutter');
+    this.#gutter.addEventListener('pointerdown', event => {
+      if (event.target.closest?.('button[data-fold-id]')) event.preventDefault();
+    });
     this.#gutter.addEventListener('click', event => {
-      const button = event.target.closest?.('button[data-fold-line]');
+      const button = event.target.closest?.('button[data-fold-id]');
       if (!button) return;
       event.preventDefault();
       event.stopPropagation();
-      this.#onFoldToggle(Number(button.dataset.foldLine));
+      this.#onFoldToggle(button.dataset.foldId);
     });
     this.#status = root.querySelector('.status');
     this.#language = root.querySelector('.language');
@@ -629,7 +632,11 @@ export class EditorView {
     }
     this.#renderModel = { ...(this.#renderModel ?? {}), selection: next };
     if (!deferRender) {
-      this.#revealActiveLine(active);
+      // Selecting the whole document should not scroll the viewport to
+      // the active endpoint at EOF; preserve the user's current view.
+      const selectsWholeDocument = next.start === 0 &&
+        next.end >= this.#core.document.length;
+      if (!selectsWholeDocument) this.#revealActiveLine(active);
       this.#renderer.setSelection?.(next);
       this.#syncInputAnchor();
       this.#syncScrollbar();
@@ -763,7 +770,7 @@ export class EditorView {
           const collapsed = folding.isCollapsed(range.id);
           button.type = 'button';
           button.className = 'gutter-fold';
-          button.dataset.foldLine = String(line);
+          button.dataset.foldId = range.id;
           button.textContent = collapsed ? '▸' : '▾';
           button.title = collapsed ? 'Expand' : 'Fold';
           button.setAttribute('aria-label', collapsed ? 'Expand folded region' : 'Fold region');
