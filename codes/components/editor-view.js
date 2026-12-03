@@ -5,6 +5,7 @@
  * the DOM input control and the language-independent EditorCore.
  */
 import { TextAreaInput } from '../input/textarea-input.js';
+import { EditorViewModel } from '../core/view-model.js';
 import { debug } from '../debug.js';
 import { rendererRegistry } from '../renderers/index.js';
 
