@@ -431,7 +431,7 @@ class Editor extends HTMLElement {
     const tokens = this.#tokenizeSource(source);
     return CompletionProvider.complete({
       lexer: this.#lexer, language: this.#language, extensions: this.#extensions,
-      tokens, symbols, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      tokens, symbols, scopeDistance, memberIndex: analysis?.analysis?.memberIndex ?? null,
       ast: analysis?.ast ?? null, source, position, limit, force
     });
   }
