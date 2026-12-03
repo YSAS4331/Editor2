@@ -656,6 +656,11 @@ export class CanvasRenderer extends Renderer {
         background: 'transparent', color: 'transparent', textShadow: 'none',
         cursor: 'pointer', pointerEvents: 'auto', whiteSpace: 'pre'
       });
+      // Keep the editor textarea focused when expanding with the mouse.
+      // Otherwise blur synchronization can expand this range before click.
+      button.addEventListener('pointerdown', event => {
+        if (event.button === 0 && event.isPrimary !== false) event.preventDefault();
+      });
       button.addEventListener('click', () => {
         this.host.dispatchEvent(new CustomEvent('fold-toggle', {
           bubbles: true, composed: true, detail: { id: range.id }
