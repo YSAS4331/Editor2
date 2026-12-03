@@ -622,6 +622,7 @@ export class EditorView {
     });
     this.#syncInputAnchor();
     this.#syncScrollbar();
+    this.#gutter.scrollTop = this.#visualScrollTop;
     return this;
   }
 
