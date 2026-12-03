@@ -860,8 +860,9 @@ export class CanvasRenderer extends Renderer {
 
     const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
     const documentLine = this.#findLineIndex(cursor);
+    const projectedPosition = this.#model.viewModel?.convertModelOffsetToViewPosition(cursor);
     let lineIndex = documentLine;
-    let visualLine = this.#model.viewModel?.getVisualLineForDocumentLine(documentLine) ?? documentLine;
+    let visualLine = projectedPosition?.line ?? documentLine;
     let cursorX = null;
     const closingFold = this.#model.viewModel?.collapsedRanges?.find(range =>
       documentLine === range.endLine && cursor >= (this.#lineStarts[documentLine] ?? 0));
