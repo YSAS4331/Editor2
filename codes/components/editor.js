@@ -346,6 +346,7 @@ class Editor extends HTMLElement {
   get renderer() { return this.#view.rendererId; }
   set renderer(value) { this.setAttribute('renderer', String(value || 'canvas')); }
   get parser() { return this.#parser; }
+  get completions() { return this.#extensions.completions; }
   get performanceStats() { return this.#performanceStats; }
   // Exact source/token result most recently handed to EditorView for highlighting.
   get renderedHighlight() { return this.#renderedHighlight; }
@@ -506,11 +507,14 @@ class Editor extends HTMLElement {
     // matching source and reuse the editor's token cache after that await.
     source = this.value;
     const tokens = this.#tokenizeSource(source);
-    return CompletionProvider.complete({
-      lexer: this.#lexer, language: this.#language, extensions: this.#extensions,
-      tokens, symbols, scopeDistance, memberIndex: analysis?.analysis?.memberIndex ?? null,
-      ast: analysis?.ast ?? null, source, position, limit, force
-    });
+    const context = {
+      editor: this, lexer: this.#lexer, language: this.#language, extensions: this.#extensions,
+      tokens, symbols, scopes, scopeDistance, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      analysis: analysis?.analysis ?? null, ast: analysis?.ast ?? null,
+      source, position, limit, force
+    };
+    const result = CompletionProvider.complete(context);
+    return this.#extensions.provideCompletions(context, result);
   }
 
   #scheduleCompletions(force = false) {
