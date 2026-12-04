@@ -174,7 +174,21 @@ export class FoldingModel {
 
   getRangeAtLine(line) {
     if (!Number.isInteger(line) || line < 0) return null;
-    return this.#ranges.find(range => range.startLine === line) ?? null;
+
+    // The view currently exposes one gutter control per source line. When
+    // multiple nested regions start on the same line, prefer the innermost
+    // range so folding a nested construct does not accidentally fold its
+    // parent block as well.
+    let match = null;
+    for (const range of this.#ranges) {
+      if (range.startLine !== line) continue;
+      if (!match ||
+          range.start > match.start ||
+          (range.start === match.start && range.end < match.end)) {
+        match = range;
+      }
+    }
+    return match;
   }
 
   #signature(range, source, starts) {
