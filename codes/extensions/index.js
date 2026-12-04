@@ -21,10 +21,90 @@ export class Extensions {
 
   #editor;
   #active = new Map();
+  #completionProviders = new Map();
+  #completionSequence = 0;
+  #completionApi;
+
   #loading = new Map();
   #configuration = Promise.resolve();
 
-  constructor(editor) { this.#editor = editor; }
+  constructor(editor) {
+    this.#editor = editor;
+    this.#completionApi = Object.freeze({
+      add: provider => this.addCompletionProvider(provider),
+      remove: id => this.removeCompletionProvider(id),
+      list: () => this.listCompletionProviders()
+    });
+  }
+  get completions() { return this.#completionApi; }
+
+  addCompletionProvider(provider) {
+    if (!provider || typeof provider !== 'object' ||
+        typeof provider.id !== 'string' || !provider.id.trim() ||
+        typeof provider.provide !== 'function') {
+      throw new TypeError('A completion provider requires a non-empty id and provide(context) function');
+    }
+    const id = provider.id.trim();
+    if (this.#completionProviders.has(id)) {
+      throw new Error(`Completion provider "${id}" is already registered`);
+    }
+    const entry = Object.freeze({
+      id,
+      priority: Number.isFinite(provider.priority) ? provider.priority : 0,
+      provide: provider.provide,
+      sequence: this.#completionSequence++
+    });
+    this.#completionProviders.set(id, entry);
+    let active = true;
+    return () => {
+      if (!active) return false;
+      active = false;
+      return this.removeCompletionProvider(id);
+    };
+  }
+
+  removeCompletionProvider(id) {
+    return this.#completionProviders.delete(String(id));
+  }
+
+  listCompletionProviders() {
+    return [...this.#completionProviders.values()]
+      .sort((a, b) => b.priority - a.priority || a.sequence - b.sequence)
+      .map(({ id, priority }) => Object.freeze({ id, priority }));
+  }
+
+  async provideCompletions(context, baseResult) {
+    const providers = [...this.#completionProviders.values()]
+      .sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
+    const items = [...(baseResult?.items ?? [])];
+    let metadata = null;
+    for (const provider of providers) {
+      try {
+        const result = await provider.provide(context);
+        if (Array.isArray(result)) {
+          items.push(...result);
+        } else if (result && typeof result === 'object') {
+          if (Array.isArray(result.items)) items.push(...result.items);
+          if (!metadata && ['prefix', 'from', 'to', 'shouldShow'].some(key => result[key] !== undefined)) {
+            metadata = result;
+          }
+        }
+      } catch (error) {
+        this.#editor?.dispatchEvent?.(new CustomEvent('completionprovidererror', {
+          bubbles: true, composed: true, detail: { id: provider.id, error }
+        }));
+      }
+    }
+    const limit = Number.isInteger(context.limit) ? Math.max(1, context.limit) : 30;
+    return Object.freeze({
+      ...baseResult,
+      ...(metadata ?? {}),
+      items: Object.freeze(items.slice(0, limit).map(item =>
+        Object.isFrozen(item) ? item : Object.freeze({ ...item })
+      )),
+      shouldShow: Boolean((metadata?.shouldShow ?? baseResult?.shouldShow) && items.length)
+    });
+  }
   register(id, loaderOrDefinition) { return Extensions.register(id, loaderOrDefinition); }
   unregister(id) {
     const name = String(id);
