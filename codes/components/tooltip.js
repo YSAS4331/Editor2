@@ -239,7 +239,7 @@ export class Tooltip {
   }
 
   show({ content, signature = null, x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
-    if (content == null) throw new TypeError('Tooltip content is required');
+    if (content == null && signature == null) throw new TypeError('Tooltip content or signature is required');
 
     let pointX = x;
     let pointY = y;
@@ -265,6 +265,8 @@ export class Tooltip {
           const span = document.createElement('span');
           span.className = `token-${String(token.type || 'plain')}`;
           span.textContent = String(token.value ?? '');
+          const tokenStyle = highlighted.styles?.[token.type];
+          if (typeof tokenStyle === 'string' && tokenStyle) span.style.color = tokenStyle;
           code.append(span);
         }
       } else {
