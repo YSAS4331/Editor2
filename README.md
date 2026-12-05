@@ -53,9 +53,12 @@ editor.refresh({ mode: 'render' });     // 描画のみ
 editor.refresh({ mode: 'layout' });     // レイアウトを再計算して描画
 editor.refresh({ mode: 'analysis' });   // Lexer / Parser / Analyzer を再実行
 editor.refresh({ mode: 'all' });        // 解析・レイアウト・描画をすべて更新
+
+const result = editor.refresh({ mode: 'all' });
+if (!result.success) console.error(result.errors);
 ```
 
-いずれも `editor` 自身を返します。テーマ変更には `render`、Lexer / Parser の設定変更には `analysis`、表示領域やレイアウト条件の変更には `layout`、すべてを更新する場合は `all` を指定します。
+戻り値は `{ success, mode, errors }` の結果オブジェクトです。`success` は処理全体の成否、`mode` は指定されたモード、`errors` は発生した例外の配列です。不正な `mode` は `TypeError` を投げます。テーマ変更には `render`、Lexer / Parser の設定変更には `analysis`、表示領域やレイアウト条件の変更には `layout`、すべてを更新する場合は `all` を指定します。
 
 主な属性:
 
