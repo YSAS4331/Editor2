@@ -1252,6 +1252,58 @@ class Editor extends HTMLElement {
     });
   }
 
+  async #showSelectionTooltip() {
+    const start = this.#input.selectionStart;
+    const end = this.#input.selectionEnd;
+    const source = this.value;
+    if (start === end || this.#input.isComposing) {
+      this.#hideHoverTooltip();
+      return;
+    }
+    const selected = source.slice(start, end);
+    if (!/^[\\p{L}_$][\\p{L}\\p{N}_$]*$/u.test(selected)) {
+      this.#hideHoverTooltip();
+      return;
+    }
+
+    const request = ++this.#hoverTooltipRequest;
+    let analysis;
+    try { analysis = await this.analyze(); }
+    catch { this.#hideHoverTooltip(); return; }
+    if (request !== this.#hoverTooltipRequest ||
+        this.value !== source ||
+        this.#input.selectionStart !== start ||
+        this.#input.selectionEnd !== end) return;
+
+    const symbol = analysis?.symbols?.find(item =>
+      item.name === selected && (
+        (item.declaration?.start === start && item.declaration?.end === end) ||
+        item.references?.some(node => node.start === start && node.end === end) ||
+        item.writes?.some(node => node.start === start && node.end === end)
+      )
+    );
+    if (!symbol) {
+      this.#tooltip.hide();
+      return;
+    }
+
+    const details = [
+      String(symbol.kind || 'identifier'),
+      symbol.scope ? `Scope: ${symbol.scope}` : '',
+      `References: ${symbol.references?.length ?? 0}`,
+      symbol.mutable === false ? 'Immutable' : ''
+    ].filter(Boolean);
+    this.#hoverTooltipKey = `selection:${start}:${end}:${symbol.scopeId}`;
+    this.#hoverTooltipText = details.join(' · ');
+    this.#tooltip.show({
+      content: this.#hoverTooltipText,
+      anchor: this.#input,
+      placement: 'bottom',
+      offset: 8,
+      maxWidth: 420
+    });
+  }
+
   #bindEvents() {
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
@@ -1292,6 +1344,7 @@ class Editor extends HTMLElement {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       this.#hideCompletions();
+      this.#showSelectionTooltip();
     });
 
     this.#input.addEventListener('compositionstart', () => {
