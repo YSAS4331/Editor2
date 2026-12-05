@@ -8,7 +8,6 @@ function freezeNode(node) {
   return Object.freeze(node);
 }
 
-/** MarkdownParser — tolerant block parser for the Editor2 Markdown language family. */
 export class MarkdownParser extends Parser {
   static langMap = ['markdown', 'md'];
 
@@ -19,11 +18,29 @@ export class MarkdownParser extends Parser {
     const children = [];
     const diagnostics = [];
     let lineTokens = [];
+    const toInlineNode = token => {
+      const raw = token.value;
+      if (token.type === 'strong' || token.type === 'emphasis' || token.type === 'code') {
+        const delimiter = token.type === 'strong' ? 2 : 1;
+        return {
+          type: token.type === 'code' ? 'CodeSpan' : token.type === 'strong' ? 'Strong' : 'Emphasis',
+          start: token.start, end: token.end,
+          value: token.type === 'code' ? raw.replace(/^\`+|\`+$/g, '') : raw.slice(delimiter, -delimiter)
+        };
+      }
+      if (token.type === 'link' || token.type === 'image') {
+        const match = raw.match(/^!?\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)$/);
+        return {
+          type: token.type === 'link' ? 'Link' : 'Image',
+          start: token.start, end: token.end,
+          label: match?.[1] ?? raw, destination: match?.[2] ?? '', title: match?.[3] ?? null
+        };
+      }
+      return { type: 'Text', start: token.start, end: token.end, value: raw };
+    };
     const flush = () => {
       if (!lineTokens.length) return;
-      const first = lineTokens[0];
-      const last = lineTokens.at(-1);
-      const marker = first.type;
+      const first = lineTokens[0], last = lineTokens.at(-1), marker = first.type;
       if (marker === 'thematic-break') {
         children.push({ type: 'ThematicBreak', start: first.start, end: last.end });
       } else {
@@ -31,43 +48,28 @@ export class MarkdownParser extends Parser {
         const listItem = marker === 'list-marker';
         const quote = marker === 'quote-marker';
         const inlineTokens = (heading || listItem || quote) ? lineTokens.slice(1) : lineTokens;
-        const inline = inlineTokens.filter(token => token.type !== 'newline').map(token => {
-          const raw = token.value;
-          if (token.type === 'strong' || token.type === 'emphasis' || token.type === 'code') {
-            const delimiter = token.type === 'strong' ? 2 : 1;
-            return {
-              type: token.type === 'code' ? 'CodeSpan' : token.type === 'strong' ? 'Strong' : 'Emphasis',
-              start: token.start, end: token.end,
-              value: token.type === 'code' ? raw.slice(1, -1) : raw.slice(delimiter, -delimiter)
-            };
-          }
-          if (token.type === 'link' || token.type === 'image') {
-            const match = raw.match(/^!?\[([^\]]*)\]\(([^\s)]+)(?:\s+"([^"]*)")?\)$/);
-            return {
-              type: token.type === 'link' ? 'Link' : 'Image',
-              start: token.start, end: token.end,
-              label: match?.[1] ?? raw, destination: match?.[2] ?? '', title: match?.[3] ?? null
-            };
-          }
-          return { type: 'Text', start: token.start, end: token.end, value: raw };
-        });
-        const start = first.start;
-        const end = last.end;
-        if (heading) children.push({
-          type: 'Heading', depth: first.level, start, end, children: inline
-        });
-        else if (listItem) children.push({
-          type: 'ListItem', ordered: Boolean(first.ordered), start, end, children: inline
-        });
+        const inline = inlineTokens.filter(token => token.type !== 'newline').map(toInlineNode);
+        const start = first.start, end = last.end;
+        if (heading) children.push({ type: 'Heading', depth: first.level, start, end, children: inline });
+        else if (listItem) children.push({ type: 'ListItem', ordered: Boolean(first.ordered), start, end, children: inline });
         else if (quote) children.push({ type: 'Blockquote', start, end, children: inline });
         else if (inline.length) children.push({ type: 'Paragraph', start, end, children: inline });
       }
       lineTokens = [];
     };
-
     for (const token of tokens) {
-      if (token.type === 'newline') flush();
-      else lineTokens.push(token);
+      if (token.type === 'code-block') {
+        flush();
+        children.push({
+          type: 'CodeBlock', start: token.start, end: token.end,
+          language: token.language, info: token.info,
+          value: source.slice(token.contentStart, token.contentEnd), closed: token.closed
+        });
+      } else if (token.type === 'newline') {
+        flush();
+      } else {
+        lineTokens.push(token);
+      }
     }
     flush();
     return this.createResult(freezeNode({
@@ -75,5 +77,4 @@ export class MarkdownParser extends Parser {
     }), diagnostics);
   }
 }
-
 export default MarkdownParser;
