@@ -1,6 +1,6 @@
 import { MarkdownParser } from './parsers/markdown.js';
 
-const SPEC_URL = 'https://raw.githubusercontent.com/commonmark/commonmark-spec/master/spec.json';
+const SPEC_URL = 'https://spec.commonmark.org/0.31.2/spec.json';
 const $ = selector => document.querySelector(selector);
 const escapeText = value => String(value ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttr = value => escapeText(value).replace(/"/g, '&quot;');
