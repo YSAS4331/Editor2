@@ -1214,20 +1214,21 @@ class Editor extends HTMLElement {
   #handleHover(offset, event) {
     if (!event || event.pointerType !== 'mouse' || !this.#connected) return;
     const source = this.value;
-    if (!Number.isInteger(offset) || offset < 0 || offset > source.length ||
-        this.#diagnosticSource !== source) {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= source.length) {
       this.#hideHoverTooltip();
       return;
     }
 
     // Hover tooltips are reserved for actionable diagnostics. Symbol,
     // keyword, element, and attribute information must not appear on hover.
-    const diagnostic = this.#diagnosticManager.getDiagnostics().find(item =>
-      ['error', 'warning'].includes(String(item.severity).toLowerCase()) &&
-      (item.start === item.end
-        ? offset === item.start
-        : item.start <= offset && offset < item.end)
-    );
+    const diagnostic = this.#diagnosticSource === source
+      ? this.#diagnosticManager.getDiagnostics().find(item =>
+          ['error', 'warning'].includes(String(item.severity).toLowerCase()) &&
+          (item.start === item.end
+            ? offset === item.start
+            : item.start <= offset && offset < item.end)
+        )
+      : null;
     if (diagnostic) {
       const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
         diagnostic.start, diagnostic.end, diagnostic.message].join(':');
@@ -1262,7 +1263,7 @@ class Editor extends HTMLElement {
     }
 
     const selected = source.slice(start, end);
-    if (!/^[\\p{L}_$][\\p{L}\\p{N}_$]*$/u.test(selected)) {
+    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)) {
       this.#hideHoverTooltip();
       return;
     }
