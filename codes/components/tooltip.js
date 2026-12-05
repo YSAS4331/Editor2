@@ -30,14 +30,16 @@ export class Tooltip {
   #host;
   #root;
   #element;
-  #visible = false;\n  #tokenize = null;
+  #visible = false;
+  #tokenize = null;
 
   constructor(surface, { tokenize = null } = {}) {
     if (!surface?.ownerDocument) {
       throw new TypeError('Tooltip requires an editor surface element');
     }
 
-    this.#surface = surface;\n    this.#tokenize = typeof tokenize === 'function' ? tokenize : null;
+    this.#surface = surface;
+    this.#tokenize = typeof tokenize === 'function' ? tokenize : null;
     const document = surface.ownerDocument;
     this.#host = document.createElement('div');
     this.#host.className = 'editor-tooltip-host';
