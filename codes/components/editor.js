@@ -1228,38 +1228,39 @@ class Editor extends HTMLElement {
         ? offset === item.start
         : item.start <= offset && offset < item.end)
     );
-    if (!diagnostic) {
-      this.#hideHoverTooltip();
+    if (diagnostic) {
+      const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
+        diagnostic.start, diagnostic.end, diagnostic.message].join(':');
+      const content = (String(diagnostic.severity).toUpperCase()) +
+        (diagnostic.code ? ' · ' + diagnostic.code : '') +
+        '\n' + diagnostic.message;
+      if (key !== this.#hoverTooltipKey || content !== this.#hoverTooltipText) {
+        this.#hoverTooltipKey = key;
+        this.#hoverTooltipText = content;
+      }
+      this.#tooltip.show({
+        content: this.#hoverTooltipText,
+        x: event.clientX,
+        y: event.clientY,
+        placement: 'cursor',
+        offset: 0
+      });
       return;
     }
 
-    const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
-      diagnostic.start, diagnostic.end, diagnostic.message].join(':');
-    const content = (String(diagnostic.severity).toUpperCase()) +
-      (diagnostic.code ? ' · ' + diagnostic.code : '') +
-      '\n' + diagnostic.message;
-
-    if (key !== this.#hoverTooltipKey || content !== this.#hoverTooltipText) {
-      this.#hoverTooltipKey = key;
-      this.#hoverTooltipText = content;
-    }
-    this.#tooltip.show({
-      content: this.#hoverTooltipText,
-      x: event.clientX,
-      y: event.clientY,
-      placement: 'cursor',
-      offset: 0
-    });
+    this.#showSelectionTooltip(offset, event);
   }
 
-  async #showSelectionTooltip() {
+  async #showSelectionTooltip(offset, event) {
     const start = this.#input.selectionStart;
     const end = this.#input.selectionEnd;
     const source = this.value;
-    if (start === end || this.#input.isComposing) {
+    if (!event || start === end || this.#input.isComposing ||
+        offset < start || offset >= end) {
       this.#hideHoverTooltip();
       return;
     }
+
     const selected = source.slice(start, end);
     if (!/^[\\p{L}_$][\\p{L}\\p{N}_$]*$/u.test(selected)) {
       this.#hideHoverTooltip();
@@ -1297,10 +1298,10 @@ class Editor extends HTMLElement {
     this.#hoverTooltipText = details.join(' · ');
     this.#tooltip.show({
       content: this.#hoverTooltipText,
-      anchor: this.#input,
-      placement: 'bottom',
-      offset: 8,
-      maxWidth: 420
+      x: event.clientX,
+      y: event.clientY,
+      placement: 'cursor',
+      offset: 0
     });
   }
 
@@ -1344,7 +1345,6 @@ class Editor extends HTMLElement {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       this.#hideCompletions();
-      this.#showSelectionTooltip();
     });
 
     this.#input.addEventListener('compositionstart', () => {
