@@ -18,16 +18,19 @@ export const provideJavaScriptHover = ({ selection, symbols = [] } = {}) => {
   );
   if (!symbol) return null;
 
+  const lineStart = source.lastIndexOf('\\n', start - 1) + 1;
+  const lineBreak = source.indexOf('\\n', end);
+  const lineEnd = lineBreak < 0 ? source.length : lineBreak;
+  const signature = source.slice(lineStart, lineEnd).trim();
+
   const details = [
     `{weight:semibold}${selected}{/}`,
-    `{badge:info}${String(symbol.kind || 'identifier')}{/}`,
-    symbol.scope ? `Scope: ${symbol.scope}` : '',
-    `References: ${symbol.references?.length ?? 0}`,
-    symbol.mutable === false ? '{badge:neutral}Immutable{/}' : ''
+    `{badge:info}${String(symbol.kind || 'identifier')}{/}`
   ].filter(Boolean);
 
   return {
     key: `javascript-symbol:${start}:${end}:${symbol.scopeId}`,
+    signature: { language: 'javascript', code: signature },
     content: details.join('  ·  ')
   };
 };
