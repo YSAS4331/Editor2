@@ -14,6 +14,7 @@ const quote = line => line.text.match(/^ {0,3}>[ \t]?/);
 const list = line => line.text.match(/^( {0,3})([-+*]|[0-9]{1,9}[.)])([ \t]+|$)/);
 const fence = line => line.text.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
 const rule = line => /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line.text);
+const referenceDefinition = line => /^ {0,3}\\[[^\\]]+\\]:[ \\t]*<?[^\\s>]+>?(?:[ \\t]+[\"'(][^\"')]+[\"')])?[ \\t]*$/.test(line.text);
 
 function splitLines(source) {
   const out = [];
@@ -36,6 +37,12 @@ function parseInline(source, start, end, refs) {
   while (i < end) {
     const rest = source.slice(i, end);
     let m;
+    if ((m = rest.match(/^(`+)([\\s\\S]*?)\\1(?!`)/))) {
+      const raw = m[2].replace(/\\n/g, ' ');
+      const value = raw.length > 1 && raw.startsWith(' ') && raw.endsWith(' ') && raw.trim() ? raw.slice(1, -1) : raw;
+      flush(i); add('CodeSpan', i, i + m[0].length, { value });
+      i += m[0].length; plain = i; continue;
+    }
     if ((m = rest.match(/^\\([!"#$%&'()*+,\-./:;<=>?@\[\]\\^_{}|~])/))) {
       flush(i); add('Escape', i, i + m[0].length, { value: m[1] }); i += m[0].length; plain = i; continue;
     }
