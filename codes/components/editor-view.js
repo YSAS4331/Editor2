@@ -318,12 +318,14 @@ export class EditorView {
   #getWordRange;
   #getLineRange;
   #onFoldToggle;
+  #onHover;
+  #onHoverEnd;
 
-  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null, onFoldToggle = () => {} } = {}) {
+  constructor({ root, core, renderer = 'canvas', onRender = () => {}, getWordRange = () => null, getLineRange = () => null, onFoldToggle = () => {}, onHover = () => {}, onHoverEnd = () => {} } = {}) {
     if (!root || !core?.document || !core?.selections) {
       throw new TypeError('EditorView requires a ShadowRoot and an EditorCore');
     }
-    if (typeof onRender !== 'function' || typeof getWordRange !== 'function' || typeof getLineRange !== 'function' || typeof onFoldToggle !== 'function') {
+    if (typeof onRender !== 'function' || typeof getWordRange !== 'function' || typeof getLineRange !== 'function' || typeof onFoldToggle !== 'function' || typeof onHover !== 'function' || typeof onHoverEnd !== 'function') {
       throw new TypeError('EditorView callbacks must be functions');
     }
 
@@ -333,6 +335,8 @@ export class EditorView {
     this.#getWordRange = getWordRange;
     this.#getLineRange = getLineRange;
     this.#onFoldToggle = onFoldToggle;
+    this.#onHover = onHover;
+    this.#onHoverEnd = onHoverEnd;
     root.innerHTML = `<style>${STYLE}</style>${MARKUP}`;
 
     this.#textarea = root.querySelector('textarea');
@@ -430,6 +434,11 @@ export class EditorView {
       this.renderGutter();
     });
     this.#surface.addEventListener('pointermove', event => {
+      if (event.pointerType === 'mouse' && !this.#pointerSelection) {
+        const hoverHit = this.#renderer?.getPositionAtCoordinates?.(event.clientX, event.clientY);
+        if (hoverHit && Number.isInteger(hoverHit.offset)) this.#onHover(hoverHit.offset, event);
+        else this.#onHoverEnd();
+      }
       const drag = this.#pointerSelection;
       if (!drag || drag.pointerId !== event.pointerId) return;
       const hit = this.#renderer?.getPositionAtCoordinates?.(
@@ -444,6 +453,7 @@ export class EditorView {
       this.#syncRenderSelection();
       this.renderGutter();
     });
+    this.#surface.addEventListener('pointerleave', () => this.#onHoverEnd());
     const finishPointerSelection = event => {
       if (!this.#pointerSelection ||
           this.#pointerSelection.pointerId !== event.pointerId) return;
@@ -552,6 +562,9 @@ export class EditorView {
   get rendererId() { return this.#rendererId; }
   getCursorCoordinates(offset = this.#textarea.selectionStart) {
     return this.#renderer?.getCursorCoordinates?.(offset) ?? null;
+  }
+  getPositionAtCoordinates(x, y) {
+    return this.#renderer?.getPositionAtCoordinates?.(x, y) ?? null;
   }
 
   setRenderer(id = 'canvas') {
