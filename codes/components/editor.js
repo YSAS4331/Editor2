@@ -1211,96 +1211,37 @@ class Editor extends HTMLElement {
     this.#tooltip.hide();
   }
 
-  async #handleHover(offset, event) {
+  #handleHover(offset, event) {
     if (!event || event.pointerType !== 'mouse' || !this.#connected) return;
     const source = this.value;
-    if (!Number.isInteger(offset) || offset < 0 || offset > source.length) {
+    if (!Number.isInteger(offset) || offset < 0 || offset > source.length ||
+        this.#diagnosticSource !== source) {
       this.#hideHoverTooltip();
       return;
     }
 
-    const tokens = this.#tokenizeSource(source);
-    const token = tokens.find(item => item.start <= offset && offset < item.end) ??
-      tokens.find(item => item.start < offset && offset <= item.end);
-    if (!token || ['plain', 'text', 'comment', 'string', 'template', 'regex'].includes(token.type)) {
+    // Hover tooltips are reserved for actionable diagnostics. Symbol,
+    // keyword, element, and attribute information must not appear on hover.
+    const diagnostic = this.#diagnosticManager.getDiagnostics().find(item =>
+      ['error', 'warning'].includes(String(item.severity).toLowerCase()) &&
+      (item.start === item.end
+        ? offset === item.start
+        : item.start <= offset && offset < item.end)
+    );
+    if (!diagnostic) {
       this.#hideHoverTooltip();
       return;
     }
 
-    const language = this.#lang;
-    const tokenValue = String(token.value ?? '');
-    let key = language + ':' + token.type + ':' + token.start + ':' + token.end;
-    if (key === this.#hoverTooltipKey && this.#hoverTooltipText) {
-      this.#tooltip.show({
-        content: this.#hoverTooltipText,
-        x: event.clientX,
-        y: event.clientY,
-        placement: 'cursor',
-        offset: 0
-      });
-      return;
-    }
-    let description = '';
+    const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
+      diagnostic.start, diagnostic.end, diagnostic.message].join(':');
+    const content = (String(diagnostic.severity).toUpperCase()) +
+      (diagnostic.code ? ' · ' + diagnostic.code : '') +
+      '\n' + diagnostic.message;
 
-    if (language === 'javascript' || language === 'js' || language === 'mjs' || language === 'cjs') {
-      if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(tokenValue)) {
-        this.#hideHoverTooltip();
-        return;
-      }
-      const request = ++this.#hoverTooltipRequest;
-      let analysis = null;
-      try { analysis = await this.analyze(); } catch {}
-      if (request !== this.#hoverTooltipRequest || source !== this.value) return;
-      const symbol = (analysis?.symbols ?? []).find(item => item.name === tokenValue &&
-        item.start <= token.start && item.end >= token.end) ??
-        (analysis?.symbols ?? []).find(item => item.name === tokenValue);
-      description = symbol
-        ? [symbol.kind || 'Symbol', symbol.scope ? 'Scope: ' + symbol.scope : '',
-            Number.isInteger(symbol.start) ? 'Declared at offset ' + symbol.start : '']
-            .filter(Boolean).join('\n')
-        : token.type === 'keyword' ? 'JavaScript keyword' :
-          token.type === 'function' ? 'Function' :
-          token.type === 'className' ? 'Class' :
-          token.type === 'property' ? 'Property' : 'JavaScript ' + token.type;
-    } else if (language === 'html' || language === 'htm' || language === 'xhtml') {
-      const parsed = await this.parse();
-      if (source !== this.value) return;
-      let bestElement = null;
-      let bestAttribute = null;
-      const visited = new Set();
-      const visit = node => {
-        if (!node || typeof node !== 'object' || visited.has(node)) return;
-        visited.add(node);
-        if (Array.isArray(node)) { node.forEach(visit); return; }
-        if (node.type === 'Element' && node.start <= offset && offset <= (node.openEnd ?? node.end)) {
-          if (!bestElement || node.end - node.start < bestElement.end - bestElement.start) bestElement = node;
-          for (const attribute of node.attributes ?? []) {
-            if (attribute.start <= offset && offset <= attribute.end) bestAttribute = attribute;
-          }
-        }
-        for (const [name, child] of Object.entries(node)) {
-          if (name !== 'parent' && child && typeof child === 'object') visit(child);
-        }
-      };
-      visit(parsed?.ast);
-      if (bestAttribute) {
-        key += ':attribute:' + bestAttribute.start;
-        description = 'HTML attribute' + (bestElement ? ' on <' + bestElement.tagName + '>' : '');
-      } else if (bestElement) {
-        key += ':element:' + bestElement.start;
-        description = 'HTML element';
-      } else {
-        this.#hideHoverTooltip();
-        return;
-      }
-    } else {
-      this.#hideHoverTooltip();
-      return;
-    }
-
-    if (key !== this.#hoverTooltipKey) {
+    if (key !== this.#hoverTooltipKey || content !== this.#hoverTooltipText) {
       this.#hoverTooltipKey = key;
-      this.#hoverTooltipText = tokenValue + '\n' + description;
+      this.#hoverTooltipText = content;
     }
     this.#tooltip.show({
       content: this.#hoverTooltipText,
