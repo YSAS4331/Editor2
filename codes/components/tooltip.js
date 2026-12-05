@@ -30,14 +30,14 @@ export class Tooltip {
   #host;
   #root;
   #element;
-  #visible = false;
+  #visible = false;\n  #tokenize = null;
 
-  constructor(surface) {
+  constructor(surface, { tokenize = null } = {}) {
     if (!surface?.ownerDocument) {
       throw new TypeError('Tooltip requires an editor surface element');
     }
 
-    this.#surface = surface;
+    this.#surface = surface;\n    this.#tokenize = typeof tokenize === 'function' ? tokenize : null;
     const document = surface.ownerDocument;
     this.#host = document.createElement('div');
     this.#host.className = 'editor-tooltip-host';
@@ -70,6 +70,33 @@ export class Tooltip {
         user-select: text;
       }
       .tooltip[hidden] { display: none; }
+      .tooltip .signature {
+        margin: -9px -12px 8px;
+        padding: 9px 12px;
+        overflow-x: auto;
+        border-bottom: 1px solid var(--one-panel-border, var(--one-border, #c0c7d1));
+        background: var(--one-panel, #f3f4f6);
+        color: var(--one-fg, #383a42);
+        font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+        white-space: pre;
+      }
+      .tooltip .signature code { padding: 0; background: none; font: inherit; }
+      .tooltip .signature .token-keyword,
+      .tooltip .signature .token-contextualKeyword,
+      .tooltip .signature .token-boolean,
+      .tooltip .signature .token-null { color: var(--one-keyword, #a626a4); }
+      .tooltip .signature .token-function { color: var(--one-function, #4078f2); }
+      .tooltip .signature .token-className { color: var(--one-class, #c18401); }
+      .tooltip .signature .token-property { color: var(--one-property, #986801); }
+      .tooltip .signature .token-constant { color: var(--one-constant, #986801); }
+      .tooltip .signature .token-number { color: var(--one-number, #986801); }
+      .tooltip .signature .token-string,
+      .tooltip .signature .token-template,
+      .tooltip .signature .token-regex { color: var(--one-string, #50a14f); }
+      .tooltip .signature .token-comment { color: var(--one-comment, #a0a1a7); }
+      .tooltip .signature .token-punctuation,
+      .tooltip .signature .token-operator { color: var(--one-punc, #383a42); }
+      .tooltip .signature .token-invalid { color: var(--one-error-fg, #e45649); }
       .tooltip p { margin: 0 0 6px; }
       .tooltip p:last-child { margin-bottom: 0; }
       .tooltip h1, .tooltip h2, .tooltip h3,
@@ -211,7 +238,7 @@ export class Tooltip {
     }
   }
 
-  show({ content, x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
+  show({ content, signature = null, x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
     if (content == null) throw new TypeError('Tooltip content is required');
 
     let pointX = x;
@@ -225,15 +252,41 @@ export class Tooltip {
       throw new TypeError('Tooltip requires viewport coordinates (x, y) or an anchor element');
     }
 
-    if (typeof content === 'string' || typeof content === 'number') {
-      this.#element.textContent = String(content);
-    } else if (content?.nodeType) {
-      this.#element.replaceChildren(content);
-    } else if (content?.type === 'Document' && Array.isArray(content.children)) {
-      this.#element.replaceChildren(this.#renderAstNode(content, this.#surface.ownerDocument));
-    } else {
-      throw new TypeError('Tooltip content must be text, a DOM Node, or a parsed Tooltip AST');
+    const document = this.#surface.ownerDocument;
+    const children = [];
+    if (signature && typeof signature.code === 'string') {
+      const pre = document.createElement('pre');
+      pre.className = 'signature';
+      const code = document.createElement('code');
+      const language = String(signature.language ?? '');
+      const highlighted = this.#tokenize?.(signature.code, language);
+      if (highlighted?.tokens?.length) {
+        for (const token of highlighted.tokens) {
+          const span = document.createElement('span');
+          span.className = `token-${String(token.type || 'plain')}`;
+          span.textContent = String(token.value ?? '');
+          code.append(span);
+        }
+      } else {
+        code.textContent = signature.code;
+      }
+      pre.append(code);
+      children.push(pre);
     }
+    if (content != null) {
+      if (typeof content === 'string' || typeof content === 'number') {
+        const text = document.createElement('div');
+        text.textContent = String(content);
+        children.push(text);
+      } else if (content?.nodeType) {
+        children.push(content);
+      } else if (content?.type === 'Document' && Array.isArray(content.children)) {
+        children.push(this.#renderAstNode(content, document));
+      } else {
+        throw new TypeError('Tooltip content must be text, a DOM Node, or a parsed Tooltip AST');
+      }
+    }
+    this.#element.replaceChildren(...children);
 
     this.#element.style.maxWidth = Number.isFinite(maxWidth)
       ? `min(${Math.max(80, maxWidth)}px,calc(100% - 16px))`
