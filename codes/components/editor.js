@@ -1272,7 +1272,7 @@ class Editor extends HTMLElement {
     }
 
     const selected = source.slice(start, end);
-    if (!/^[\\p{L}_$][\\p{L}\\p{N}_$]*$/u.test(selected)) {
+    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)) {
       this.#hideHoverTooltip();
       return;
     }
