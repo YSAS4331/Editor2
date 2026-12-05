@@ -41,15 +41,14 @@ export class MarkdownLexer extends Lexer {
         continue;
       }
 
-      const heading = line.match(/^ {0,3}(#{1,6})(?=\s|$)/);
+      const heading = line.match(/^ {0,3}(#{1,6})(?:[ \t]+|$)/);
       const list = line.match(/^ {0,3}([-+*]|\d+[.)])[ \t]+/);
       const quote = line.match(/^ {0,3}>[ \t]?/);
       const thematic = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line);
       if (heading) {
         const markerEnd = offset + heading[0].length;
         push('heading-marker', offset, markerEnd, { level: heading[1].length });
-        const contentStart = markerEnd < lineEnd && /[ \t]/.test(source[markerEnd]) ? markerEnd + 1 : markerEnd;
-        this.tokenizeInline(source, contentStart, lineEnd, tokens);
+        this.tokenizeInline(source, markerEnd, lineEnd, tokens);
       } else if (list) {
         const markerEnd = offset + list[0].length;
         push('list-marker', offset, markerEnd, { ordered: /^\d/.test(list[1]) });
