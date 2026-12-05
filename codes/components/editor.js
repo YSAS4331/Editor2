@@ -1170,12 +1170,14 @@ class Editor extends HTMLElement {
     // once per display frame.
     if (this.#input.isComposing) {
       this.#renderHighlight();
+      this.#renderGutter();
       this.#renderStatus();
       return;
     }
     this.#view.scheduleRender(() => {
       if (!this.#connected) return;
       this.#renderHighlight();
+      this.#renderGutter();
       this.#renderStatus();
     });
   }
