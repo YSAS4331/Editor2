@@ -15,6 +15,7 @@
 import { EditorCore, FoldingModel } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { Tooltip } from './tooltip.js';
+import { CanvasOverlay } from './canvas-overlay.js';
 import { TooltipLexer } from '../lexers/tooltip.js';
 import { TooltipParser } from '../parsers/tooltip.js';
 import { languageRegistry } from '../languages/registry.js';
@@ -154,11 +155,11 @@ class Editor extends HTMLElement {
         }
       }
     });
-    this.#completionPopup = document.createElement('div');
-    this.#completionPopup.setAttribute('role', 'listbox');
-    this.#completionPopup.hidden = true;
-    this.#completionPopup.style.cssText = 'position:absolute;z-index:20;min-width:190px;max-width:320px;max-height:220px;overflow:auto;padding:4px;background:var(--one-bg,#fff);border:1px solid var(--one-border);border-radius:7px;box-shadow:0 5px 18px rgba(0,0,0,.16);font:12px/1.5 ui-monospace,monospace;';
-    this.#root.querySelector('.surface').append(this.#completionPopup);
+    this.#completionPopup = new CanvasOverlay(this.#root.querySelector('.surface'), {
+      pointerEvents: true,
+      className: 'editor-completion-canvas',
+      onSelect: index => this.#selectCompletion(index)
+    });
     this.#bindEvents();
   }
 
@@ -584,42 +585,36 @@ class Editor extends HTMLElement {
     this.#completionIndex = 0;
     this.#completionFrom = result.from;
     this.#completionTo = result.to;
-    this.#completionPopup.replaceChildren();
-    for (let index = 0; index < result.items.length; index++) {
-      const item = result.items[index];
-      const button = document.createElement('button');
-      button.type = 'button';
-      button.dataset.index = String(index);
-      button.setAttribute('role', 'option');
-      button.setAttribute('aria-selected', String(index === 0));
-      button.textContent = item.label;
-      button.title = item.detail;
-      button.style.cssText = 'display:flex;width:100%;height:auto;min-height:25px;align-items:center;justify-content:space-between;gap:14px;padding:3px 7px;border:0;border-radius:4px;background:' + (index === 0 ? 'var(--one-selection)' : 'transparent') + ';color:inherit;text-align:left;cursor:pointer;font:inherit;';
-      const detail = document.createElement('span');
-      detail.textContent = item.kind;
-      detail.style.cssText = 'opacity:.55;font-size:10px;';
-      button.append(detail);
-      this.#completionPopup.append(button);
-    }
+    const rows = result.items.map((item, index) => ({
+      text: item.label,
+      detail: item.kind,
+      index,
+      background: index === 0 ? 'selected' : null
+    }));
     const caret = this.#view.getCursorCoordinates(position);
+    let x;
+    let y;
     if (caret) {
-      this.#completionPopup.style.top = (caret.top + caret.height) + 'px';
-      this.#completionPopup.style.left = Math.max(0, caret.left) + 'px';
+      x = Math.max(0, caret.left);
+      y = caret.top + caret.height;
     } else {
       const text = this.#input.value.slice(0, position);
       const lines = text.split('\n');
       const lineHeight = Number.parseFloat(getComputedStyle(this.#input.element).lineHeight) || 22;
       const fontSize = Number.parseFloat(getComputedStyle(this.#input.element).fontSize) || 14;
       const charWidth = fontSize * 0.602;
-      this.#completionPopup.style.top = (9 + (lines.length - 1) * lineHeight - this.#input.scrollTop + lineHeight) + 'px';
-      this.#completionPopup.style.left = (12 + lines[lines.length - 1].length * charWidth - this.#input.scrollLeft) + 'px';
+      y = 9 + (lines.length - 1) * lineHeight - this.#input.scrollTop + lineHeight;
+      x = 12 + lines[lines.length - 1].length * charWidth - this.#input.scrollLeft;
     }
-    this.#completionPopup.hidden = false;
+    this.#completionPopup.show(rows, {
+      x, y, maxWidth: 320, maxHeight: 220, lineHeight: 25, padding: 7,
+      font: '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
+    });
   }
 
   #hideCompletions() {
     this.#completionRequestId++;
-    this.#completionPopup.hidden = true;
+    this.#completionPopup.hide();
     this.#completionItems = [];
   }
 
@@ -661,12 +656,22 @@ class Editor extends HTMLElement {
   #moveCompletionSelection(delta) {
     if (!this.#completionItems.length) return;
     this.#completionIndex = (this.#completionIndex + delta + this.#completionItems.length) % this.#completionItems.length;
-    [...this.#completionPopup.children].forEach((button, index) => {
-      const selected = index === this.#completionIndex;
-      button.setAttribute('aria-selected', String(selected));
-      button.style.background = selected ? 'var(--one-selection)' : 'transparent';
+    const caret = this.#view.getCursorCoordinates(this.#input.selectionStart);
+    const rows = this.#completionItems.map((item, index) => ({
+      text: item.label, detail: item.kind, index,
+      background: index === this.#completionIndex ? 'selected' : null
+    }));
+    const bounds = this.#completionPopup.visible ? null : null;
+    const source = this.#input.value.slice(0, this.#input.selectionStart);
+    const lines = source.split('\n');
+    const lineHeight = Number.parseFloat(getComputedStyle(this.#input.element).lineHeight) || 22;
+    const fontSize = Number.parseFloat(getComputedStyle(this.#input.element).fontSize) || 14;
+    this.#completionPopup.show(rows, {
+      x: caret?.left ?? (12 + lines.at(-1).length * fontSize * .602 - this.#input.scrollLeft),
+      y: caret ? caret.top + caret.height : (9 + (lines.length - 1) * lineHeight - this.#input.scrollTop + lineHeight),
+      maxWidth: 320, maxHeight: 220, lineHeight: 25, padding: 7,
+      font: '12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace'
     });
-    this.#completionPopup.children[this.#completionIndex]?.scrollIntoView({ block: 'nearest' });
   }
 
   get lang() { return this.#lang; }
@@ -1428,11 +1433,6 @@ class Editor extends HTMLElement {
       this.#handleKeydown(event);
     });
 
-    this.#completionPopup.addEventListener('mousedown', event => event.preventDefault());
-    this.#completionPopup.addEventListener('click', event => {
-      const button = event.target.closest('button[data-index]');
-      if (button) this.#selectCompletion(Number(button.dataset.index));
-    });
 
     this.#view.actions.addEventListener('click', async event => {
       const button = event.target.closest('button[data-action]');
