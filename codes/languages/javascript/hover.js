@@ -3,7 +3,7 @@
  * The Editor owns hover detection and Tooltip rendering; this module owns
  * interpretation of JavaScript semantic analysis for selected identifiers.
  */
-export const provideJavaScriptHover = ({ selection, symbols = [] } = {}) => {
+export const provideJavaScriptHover = ({ source = '', selection, symbols = [] } = {}) => {
   const selected = selection?.text;
   const start = selection?.start;
   const end = selection?.end;
