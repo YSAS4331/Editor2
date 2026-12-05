@@ -247,7 +247,10 @@ export class Tooltip {
     let left = pointX - bounds.left - width / 2;
     let top = pointY - bounds.top - height - gap;
 
-    if (placement === 'bottom') top = pointY - bounds.top + gap;
+    if (placement === 'cursor') {
+      left = pointX - bounds.left + 14;
+      top = pointY - bounds.top + 18;
+    } else if (placement === 'bottom') top = pointY - bounds.top + gap;
     else if (placement === 'left') {
       left = pointX - bounds.left - width - gap;
       top = pointY - bounds.top - height / 2;
