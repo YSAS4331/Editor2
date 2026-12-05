@@ -815,6 +815,24 @@ export class EditorView {
     return this;
   }
 
+  refreshLayout() {
+    const source = this.#renderModel?.source ?? this.#textarea.value;
+    this.#renderer?.resize();
+    if (this.#renderModel) {
+      this.#viewModel.update({
+        folding: this.#viewModel.folding,
+        lineCount: this.#core.document.lineCount,
+        source
+      });
+      this.#renderModel = { ...this.#renderModel, viewModel: this.#viewModel };
+      this.#renderer?.render(this.#renderModel);
+      this.renderGutter(source);
+      this.renderStatus(source);
+    }
+    this.syncScroll();
+    return this;
+  }
+
   syncScroll() {
     const metrics = this.#renderer?.getScrollMetrics?.();
     if (metrics) this.#visualScrollTop = Math.min(this.#visualScrollTop, metrics.maxScrollTop);
