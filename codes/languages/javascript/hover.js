@@ -1,12 +1,34 @@
 /**
  * JavaScript hover information provider.
  * The Editor owns hover detection and Tooltip rendering; this module owns
- * interpretation of JavaScript semantic analysis for selected identifiers.
+ * interpretation of JavaScript semantic analysis for the identifier under
+ * the pointer or an explicitly selected identifier.
  */
-export const provideJavaScriptHover = ({ source = '', selection, symbols = [] } = {}) => {
-  const selected = selection?.text;
-  const start = selection?.start;
-  const end = selection?.end;
+export const provideJavaScriptHover = ({
+  source = '', offset = 0, selection, symbols = []
+} = {}) => {
+  let target = selection;
+
+  // A text selection is optional. When absent, resolve the identifier at the
+  // pointer offset so ordinary mouse hover works without selecting text.
+  if (!target && Number.isInteger(offset) && offset >= 0 && offset < source.length) {
+    const isIdentifierPart = char => /[\p{L}\p{N}_$]/u.test(char);
+    let start = offset;
+    let end = offset;
+
+    if (isIdentifierPart(source[start]) && !/\p{N}/u.test(source[start])) {
+      while (start > 0 && isIdentifierPart(source[start - 1])) start--;
+      while (end < source.length && isIdentifierPart(source[end])) end++;
+      const text = source.slice(start, end);
+      if (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(text)) {
+        target = { start, end, text };
+      }
+    }
+  }
+
+  const selected = target?.text;
+  const start = target?.start;
+  const end = target?.end;
   if (!selected || !Number.isInteger(start) || !Number.isInteger(end)) return null;
 
   const symbol = symbols.find(item =>
