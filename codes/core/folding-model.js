@@ -39,8 +39,9 @@ export class FoldingModel {
     };
 
     const previousCollapsed = this.#collapsed;
-    const previousSignatures = this.#ranges
-      .filter(range => previousCollapsed.has(range.id))
+    const previousCollapsedRanges = this.#ranges
+      .filter(range => previousCollapsed.has(range.id));
+    const previousSignatures = previousCollapsedRanges
       .map(range => this.#signature(range, this.#source, this.#lineStarts));
     const next = [];
     const ids = new Set();
@@ -71,19 +72,24 @@ export class FoldingModel {
     this.#lineStarts = starts;
     this.#ranges = Object.freeze(next);
     const preserved = new Set();
-    for (const range of next) {
-      if (previousCollapsed.has(range.id)) {
-        preserved.add(range.id);
-        // An exact ID match already accounts for this collapsed range.
-        // Consume its signature too, otherwise another range with the same
-        // kind and opening-line text (for example two JSON objects beginning
-        // with "{") can inherit the same collapsed state.
-        const signature = this.#signature(range, source, starts);
-        const match = previousSignatures.indexOf(signature);
-        if (match >= 0) previousSignatures.splice(match, 1);
-        continue;
-      }
 
+    // Reserve exact-ID matches before attempting signature-based recovery.
+    // A new outer JSON object can have the same signature as a collapsed
+    // nested object. If signature recovery runs first, it may collapse the
+    // outer object before the nested range's exact ID is encountered.
+    for (const range of next) {
+      if (!previousCollapsed.has(range.id)) continue;
+      preserved.add(range.id);
+      const previousRange = previousCollapsedRanges.find(item => item.id === range.id);
+      if (!previousRange) continue;
+      const signature = this.#signature(previousRange, this.#source, this.#lineStarts);
+      const match = previousSignatures.indexOf(signature);
+      if (match >= 0) previousSignatures.splice(match, 1);
+    }
+
+    // Only unmatched ranges may inherit a remaining collapsed signature.
+    for (const range of next) {
+      if (previousCollapsed.has(range.id)) continue;
       const signature = this.#signature(range, source, starts);
       const match = previousSignatures.indexOf(signature);
       if (match < 0) continue;
