@@ -21,12 +21,9 @@ function parseTag(name, body, start, end, diagnostics) {
       tag.optional = match[1].startsWith('[');
       tag.description = match[2].trim();
     } else tag.description = body.trim();
-  } else if (['returns','return','type','typedef','callback','template','extends','augments','implements'].includes(name)) {
+  } else if (['typedef','callback','template'].includes(name)) {
     const match = body.match(/^([\\w$.-]+)?(?:\\s+-\\s*)?(.*)$/s);
-    if (match) {
-      if (['typedef','callback','template'].includes(name)) tag.namePath = match[1] || null;
-      tag.description = match[2].trim();
-    }
+    if (match) { tag.namePath = match[1] || null; tag.description = match[2].trim(); }
   } else tag.description = body.trim();
   return Object.freeze(tag);
 }
