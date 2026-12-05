@@ -1272,43 +1272,65 @@ class Editor extends HTMLElement {
     }
 
     const selected = source.slice(start, end);
-    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)) {
+    if (!/^[\\p{L}_$][\\p{L}\\p{N}_$]*$/u.test(selected)) {
       this.#hideHoverTooltip();
       return;
     }
 
     const request = ++this.#hoverTooltipRequest;
-    let analysis;
-    try { analysis = await this.analyze(); }
-    catch { this.#hideHoverTooltip(); return; }
+    let analysis = null;
+    try {
+      if (this.#language?.hover?.provide || this.#extensions.hasHoverProviders()) {
+        analysis = await this.analyze();
+      }
+    } catch (error) {
+      debug.warn('Tooltip', 'analysis:failed', error);
+    }
     if (request !== this.#hoverTooltipRequest ||
         this.value !== source ||
         this.#input.selectionStart !== start ||
         this.#input.selectionEnd !== end) return;
 
-    const symbol = analysis?.symbols?.find(item =>
-      item.name === selected && (
-        (item.declaration?.start === start && item.declaration?.end === end) ||
-        item.references?.some(node => node.start === start && node.end === end) ||
-        item.writes?.some(node => node.start === start && node.end === end)
-      )
-    );
-    if (!symbol) {
+    const context = Object.freeze({
+      editor: this,
+      language: this.#language,
+      source,
+      offset,
+      selection: Object.freeze({ start, end, text: selected }),
+      analysis,
+      ast: analysis?.ast ?? null,
+      symbols: analysis?.symbols ?? [],
+      scopes: analysis?.scopes ?? [],
+      event
+    });
+
+    let result = null;
+    try {
+      result = await this.#extensions.provideHover(context);
+      if (result == null) result = await this.#language?.hover?.provide?.(context) ?? null;
+    } catch (error) {
+      debug.warn('Tooltip', 'hover-provider:failed', error);
+      this.dispatchEvent(new CustomEvent('hoverprovidererror', {
+        bubbles: true, composed: true, detail: { language: this.#lang, error }
+      }));
+    }
+
+    if (request !== this.#hoverTooltipRequest ||
+        this.value !== source ||
+        this.#input.selectionStart !== start ||
+        this.#input.selectionEnd !== end) return;
+    if (result == null || result.content == null) {
       this.#tooltip.hide();
       return;
     }
 
-    const details = [
-      `{weight:semibold}${selected}{/}` ,
-      `{badge:info}${String(symbol.kind || 'identifier')}{/}`,
-      symbol.scope ? `Scope: ${symbol.scope}` : '',
-      `References: ${symbol.references?.length ?? 0}`,
-      symbol.mutable === false ? `{badge:neutral}Immutable{/}` : ''
-    ].filter(Boolean);
-    this.#hoverTooltipKey = `selection:${start}:${end}:${symbol.scopeId}`;
-    this.#hoverTooltipText = details.join('  ·  ');
+    const content = typeof result.content === 'string'
+      ? parseTooltipContent(result.content)
+      : result.content;
+    this.#hoverTooltipKey = result.key ?? `selection:${start}:${end}`;
+    this.#hoverTooltipText = typeof result.content === 'string' ? result.content : '';
     this.#tooltip.show({
-      content: parseTooltipContent(this.#hoverTooltipText),
+      content,
       x: event.clientX,
       y: event.clientY,
       placement: 'cursor',
