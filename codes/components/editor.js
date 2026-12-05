@@ -1258,29 +1258,30 @@ class Editor extends HTMLElement {
       return;
     }
 
-    this.#showSelectionTooltip(offset, event);
+    this.#showHoverProviderTooltip(offset, event);
   }
 
-  async #showSelectionTooltip(offset, event) {
-    const start = this.#input.selectionStart;
-    const end = this.#input.selectionEnd;
+  async #showHoverProviderTooltip(offset, event) {
     const source = this.value;
-    if (!event || start === end || this.#input.isComposing ||
-        offset < start || offset >= end) {
+    if (!event || !Number.isInteger(offset) || offset < 0 || offset >= source.length) {
       this.#hideHoverTooltip();
       return;
     }
 
-    const selected = source.slice(start, end);
-    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)) {
-      this.#hideHoverTooltip();
-      return;
-    }
+    const start = this.#input.selectionStart;
+    const end = this.#input.selectionEnd;
+    const selected = start !== end && !this.#input.isComposing &&
+      offset >= start && offset < end
+      ? source.slice(start, end)
+      : '';
+    const selection = selected && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)
+      ? Object.freeze({ start, end, text: selected })
+      : null;
 
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
     try {
-      if (this.#language?.hover?.provide) {
+      if (selection && this.#language?.hover?.provide) {
         analysis = await this.analyze();
       }
     } catch (error) {
@@ -1296,7 +1297,7 @@ class Editor extends HTMLElement {
       language: this.#language,
       source,
       offset,
-      selection: Object.freeze({ start, end, text: selected }),
+      selection,
       analysis,
       ast: analysis?.ast ?? null,
       symbols: analysis?.symbols ?? [],
@@ -1327,7 +1328,7 @@ class Editor extends HTMLElement {
     const content = typeof result.content === 'string'
       ? parseTooltipContent(result.content)
       : result.content;
-    this.#hoverTooltipKey = result.key ?? `selection:${start}:${end}`;
+    this.#hoverTooltipKey = result.key ?? `hover:${offset}`;
     this.#hoverTooltipText = typeof result.content === 'string' ? result.content : '';
     this.#tooltip.show({
       content,
