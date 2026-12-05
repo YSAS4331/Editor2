@@ -43,13 +43,13 @@ export function parseJSDoc(source) {
     for (let index = 0; index < lines.length; index++) {
       const line = lines[index];
       const lineOffset = offset;
-      const normalized = line.replace(/^\\s*\\/\\*\\*?/, '').replace(/\\*\\/\\s*$/, '');
+      const normalized = line.replace(/^\s*\/\*\*?/, '').replace(/\*\/\s*$/, '');
       const found = normalized.match(TAG_PATTERN);
       if (found) {
         const tagStart = lineOffset + line.indexOf('@');
         tags.push(parseTag(found[1], found[2], tagStart, lineOffset + line.length, diagnostics));
       } else if (index > 0 && index < lines.length - 1) {
-        const text = line.replace(/^\s*\*?\s?/, '').trim();
+        const text = normalized.replace(/^\s*\*?\s?/, '').trim();
         if (text && !tags.length) description += (description ? '\n' : '') + text;
       }
       offset += line.length + 1;
