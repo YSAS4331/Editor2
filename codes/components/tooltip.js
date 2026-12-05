@@ -5,6 +5,27 @@
  * AST rendering uses an explicit node allowlist and never interprets HTML.
  */
 export class Tooltip {
+  static #renderers = new Map();
+
+  /**
+   * Register a renderer for an extension-defined Tooltip DSL element.
+   * The renderer receives { document, value, renderChildren } and must return
+   * a DOM Node. HTML strings are never accepted.
+   */
+  static registerRenderer(name, renderer) {
+    const key = String(name ?? '').trim().toLowerCase();
+    if (!/^[a-z][a-z0-9-]*$/.test(key) || typeof renderer !== 'function') {
+      throw new TypeError('A renderer requires a valid element name and function');
+    }
+    if (this.#renderers.has(key)) throw new Error(`Tooltip renderer "${key}" is already registered`);
+    this.#renderers.set(key, renderer);
+    return () => this.unregisterRenderer(key);
+  }
+
+  static unregisterRenderer(name) {
+    return this.#renderers.delete(String(name ?? '').trim().toLowerCase());
+  }
+
   #surface;
   #host;
   #root;
@@ -120,8 +141,24 @@ export class Tooltip {
         const name = String(node.name ?? '');
         const value = String(node.value ?? '');
         if (!['color', 'weight', 'size', 'badge'].includes(name)) {
-          appendChildren(fragment);
-          return fragment;
+          const renderer = Tooltip.#renderers.get(name);
+          if (!renderer) {
+            appendChildren(fragment);
+            return fragment;
+          }
+          const rendered = renderer({
+            document,
+            value,
+            renderChildren: () => {
+              const children = document.createDocumentFragment();
+              appendChildren(children);
+              return children;
+            }
+          });
+          if (!rendered?.nodeType) {
+            throw new TypeError(`Tooltip renderer "${name}" must return a DOM Node`);
+          }
+          return rendered;
         }
         const className = name === 'badge'
           ? `dsl-badge dsl-badge-${value}`
