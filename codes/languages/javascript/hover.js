@@ -1,7 +1,7 @@
 /**
  * JavaScript hover information provider.
  * The Editor owns hover detection and Tooltip rendering; this module owns
- * interpretation of JavaScript semantic analysis for hovered or selected identifiers.
+ * interpretation of JavaScript semantic analysis for selected identifiers.
  */
 export const provideJavaScriptHover = ({ source = '', selection, symbols = [] } = {}) => {
   const selected = selection?.text;
@@ -24,20 +24,26 @@ export const provideJavaScriptHover = ({ source = '', selection, symbols = [] } 
   );
   if (!symbol) return null;
 
-  const lineStart = source.lastIndexOf('\n', start - 1) + 1;
-  const lineBreak = source.indexOf('\n', end);
+  // A symbol's declaration is the source of truth; never preview the use site.
+  const declaration = symbol.declaration;
+  const declarationStart = Number.isInteger(declaration?.start)
+    ? declaration.start
+    : start;
+  const lineStart = source.lastIndexOf('\n', declarationStart - 1) + 1;
+  const lineBreak = source.indexOf('\n', declarationStart);
   const lineEnd = lineBreak < 0 ? source.length : lineBreak;
-  const signature = source.slice(lineStart, lineEnd).trim();
+  const definition = source.slice(lineStart, lineEnd).trim();
 
-  const details = [
-    `{weight:semibold}${selected}{/}`,
-    `{badge:info}${String(symbol.kind || 'identifier')}{/}`
-  ].filter(Boolean);
+  const kind = String(symbol.kind || 'identifier');
+  const kindLabel = kind === 'param' ? 'parameter' : kind;
 
   return {
     key: `javascript-symbol:${start}:${end}:${symbol.scopeId}`,
-    signature: { language: 'javascript', code: signature },
-    content: details.join('  ·  ')
+    content: `{weight:semibold}(${kindLabel}) ${selected}: any{/}`,
+    signature: definition
+      ? { language: 'javascript', code: definition }
+      : null,
+    signaturePlacement: 'bottom'
   };
 };
 
