@@ -25,6 +25,9 @@ export class Extensions {
   #completionProviders = new Map();
   #completionSequence = 0;
   #completionApi;
+  #hoverProviders = new Map();
+  #hoverSequence = 0;
+  #hoverApi;
 
   #loading = new Map();
   #configuration = Promise.resolve();
@@ -36,8 +39,60 @@ export class Extensions {
       remove: id => this.removeCompletionProvider(id),
       list: () => this.listCompletionProviders()
     });
+    this.#hoverApi = Object.freeze({
+      add: provider => this.addHoverProvider(provider),
+      remove: id => this.removeHoverProvider(id),
+      list: () => this.listHoverProviders()
+    });
   }
   get completions() { return this.#completionApi; }
+  get hover() { return this.#hoverApi; }
+
+  addHoverProvider(provider) {
+    if (!provider || typeof provider !== 'object' ||
+        typeof provider.id !== 'string' || !provider.id.trim() ||
+        typeof provider.provide !== 'function') {
+      throw new TypeError('A hover provider requires a non-empty id and provide(context) function');
+    }
+    const id = provider.id.trim();
+    if (this.#hoverProviders.has(id)) throw new Error(`Hover provider "${id}" is already registered`);
+    this.#hoverProviders.set(id, Object.freeze({
+      id,
+      priority: Number.isFinite(provider.priority) ? provider.priority : 0,
+      provide: provider.provide,
+      sequence: this.#hoverSequence++
+    }));
+    let active = true;
+    return () => {
+      if (!active) return false;
+      active = false;
+      return this.removeHoverProvider(id);
+    };
+  }
+
+  removeHoverProvider(id) { return this.#hoverProviders.delete(String(id)); }
+  hasHoverProviders() { return this.#hoverProviders.size > 0; }
+  listHoverProviders() {
+    return [...this.#hoverProviders.values()]
+      .sort((a, b) => b.priority - a.priority || a.sequence - b.sequence)
+      .map(({ id, priority }) => Object.freeze({ id, priority }));
+  }
+
+  async provideHover(context) {
+    const providers = [...this.#hoverProviders.values()]
+      .sort((a, b) => b.priority - a.priority || a.sequence - b.sequence);
+    for (const provider of providers) {
+      try {
+        const result = await provider.provide(context);
+        if (result != null) return result;
+      } catch (error) {
+        this.#editor?.dispatchEvent?.(new CustomEvent('hoverprovidererror', {
+          bubbles: true, composed: true, detail: { id: provider.id, error }
+        }));
+      }
+    }
+    return null;
+  }
 
   addCompletionProvider(provider) {
     if (!provider || typeof provider !== 'object' ||
@@ -409,6 +464,7 @@ export class Extensions {
       editor,
       document: documentApi,
       tooltip: tooltipApi,
+      hover: this.#hoverApi,
       decorations: decorationApi,
       markers: markerApi,
       has: id => this.has(id),
