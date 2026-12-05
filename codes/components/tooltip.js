@@ -1,9 +1,8 @@
 /**
  * Tooltip — shared, language-independent tooltip surface for Editor2.
  *
- * The tooltip UI is isolated in its own Shadow DOM. Coordinates are viewport
- * client coordinates. Content strings are rendered as text; DOM nodes may be
- * supplied for trusted rich content.
+ * Content may be plain text, a DOM Node, or a safe Markdown/Tooltip DSL AST.
+ * AST rendering uses an explicit node allowlist and never interprets HTML.
  */
 export class Tooltip {
   #surface;
@@ -46,6 +45,39 @@ export class Tooltip {
         user-select: text;
       }
       .tooltip[hidden] { display: none; }
+      .tooltip p { margin: 0 0 6px; }
+      .tooltip p:last-child { margin-bottom: 0; }
+      .tooltip h1, .tooltip h2, .tooltip h3,
+      .tooltip h4, .tooltip h5, .tooltip h6 { margin: 0 0 6px; line-height: 1.3; }
+      .tooltip h1 { font-size: 1.35em; }
+      .tooltip h2 { font-size: 1.2em; }
+      .tooltip h3 { font-size: 1.1em; }
+      .tooltip ul, .tooltip ol { margin: 4px 0; padding-left: 20px; }
+      .tooltip blockquote { margin: 5px 0; padding-left: 9px; border-left: 2px solid var(--one-border, #aaa); }
+      .tooltip pre { margin: 5px 0; padding: 6px 8px; overflow: auto; border-radius: 5px; background: var(--one-muted, rgba(127,127,127,.12)); }
+      .tooltip code { padding: 1px 3px; border-radius: 3px; background: var(--one-muted, rgba(127,127,127,.12)); font: 11px/1.4 ui-monospace, monospace; }
+      .tooltip pre code { padding: 0; background: none; }
+      .tooltip hr { border: 0; border-top: 1px solid var(--one-border, #aaa); margin: 6px 0; }
+      .tooltip a { color: var(--one-link, #2674c7); text-decoration: underline; }
+      .dsl-color-red { color: #d04444; }
+      .dsl-color-green { color: #25834a; }
+      .dsl-color-blue { color: #3478c8; }
+      .dsl-color-yellow { color: #a87912; }
+      .dsl-color-muted { color: var(--one-muted-fg, #858b96); }
+      .dsl-color-default { color: inherit; }
+      .dsl-weight-normal { font-weight: 400; }
+      .dsl-weight-medium { font-weight: 500; }
+      .dsl-weight-semibold { font-weight: 600; }
+      .dsl-weight-bold { font-weight: 700; }
+      .dsl-size-small { font-size: .85em; }
+      .dsl-size-normal { font-size: 1em; }
+      .dsl-size-large { font-size: 1.2em; }
+      .dsl-badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: .85em; font-weight: 600; line-height: 1.5; vertical-align: .08em; }
+      .dsl-badge-error { color: #a52e2e; background: rgba(220,65,65,.13); }
+      .dsl-badge-warning { color: #94640c; background: rgba(220,165,45,.17); }
+      .dsl-badge-success { color: #237a43; background: rgba(45,160,85,.14); }
+      .dsl-badge-info { color: #2867a8; background: rgba(55,125,205,.14); }
+      .dsl-badge-neutral { color: var(--one-fg, #555); background: var(--one-muted, rgba(127,127,127,.14)); }
     `;
 
     this.#element = document.createElement('div');
@@ -60,6 +92,83 @@ export class Tooltip {
   get visible() { return this.#visible; }
   get element() { return this.#host; }
   get shadowRoot() { return this.#root; }
+
+  #renderAstNode(node, document) {
+    if (!node || typeof node !== 'object') return document.createTextNode('');
+
+    const fragment = document.createDocumentFragment();
+    const appendChildren = parent => {
+      for (const child of node.children ?? []) {
+        parent.append(this.#renderAstNode(child, document));
+      }
+    };
+    const element = (tag, className = '') => {
+      const result = document.createElement(tag);
+      if (className) result.className = className;
+      appendChildren(result);
+      return result;
+    };
+
+    switch (node.type) {
+      case 'Document':
+        appendChildren(fragment);
+        return fragment;
+      case 'Text':
+      case 'Escape':
+        return document.createTextNode(String(node.value ?? ''));
+      case 'InlineElement': {
+        const name = String(node.name ?? '');
+        const value = String(node.value ?? '');
+        if (!['color', 'weight', 'size', 'badge'].includes(name)) {
+          appendChildren(fragment);
+          return fragment;
+        }
+        const className = name === 'badge'
+          ? `dsl-badge dsl-badge-${value}`
+          : `dsl-${name}-${value}`;
+        return element('span', className);
+      }
+      case 'Paragraph': return element('p');
+      case 'Heading': return element(`h${Math.min(6, Math.max(1, Number(node.depth) || 1))}`);
+      case 'Strong': return element('strong');
+      case 'Emphasis': return element('em');
+      case 'CodeSpan': {
+        const code = document.createElement('code');
+        code.textContent = String(node.value ?? '');
+        return code;
+      }
+      case 'CodeBlock': {
+        const pre = document.createElement('pre');
+        const code = document.createElement('code');
+        code.textContent = String(node.value ?? '');
+        pre.append(code);
+        return pre;
+      }
+      case 'Blockquote': return element('blockquote');
+      case 'List': return element(node.ordered ? 'ol' : 'ul');
+      case 'ListItem': return element('li');
+      case 'ThematicBreak': return document.createElement('hr');
+      case 'Link':
+      case 'Autolink': {
+        const destination = String(node.destination ?? '');
+        if (!/^(https?:|mailto:)/i.test(destination)) {
+          appendChildren(fragment);
+          return fragment;
+        }
+        const link = document.createElement('a');
+        link.href = destination;
+        link.rel = 'noopener noreferrer';
+        if (node.type === 'Autolink') link.textContent = String(node.label ?? destination);
+        else appendChildren(link);
+        return link;
+      }
+      case 'Image':
+        return document.createTextNode(String(node.label ?? ''));
+      default:
+        appendChildren(fragment);
+        return fragment;
+    }
+  }
 
   show({ content, x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
     if (content == null) throw new TypeError('Tooltip content is required');
@@ -79,8 +188,10 @@ export class Tooltip {
       this.#element.textContent = String(content);
     } else if (content?.nodeType) {
       this.#element.replaceChildren(content);
+    } else if (content?.type === 'Document' && Array.isArray(content.children)) {
+      this.#element.replaceChildren(this.#renderAstNode(content, this.#surface.ownerDocument));
     } else {
-      throw new TypeError('Tooltip content must be a string, number, or DOM Node');
+      throw new TypeError('Tooltip content must be text, a DOM Node, or a parsed Tooltip AST');
     }
 
     this.#element.style.maxWidth = Number.isFinite(maxWidth)
