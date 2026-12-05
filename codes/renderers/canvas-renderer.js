@@ -37,6 +37,7 @@ export class CanvasRenderer extends Renderer {
   #measureCacheLimit = 2048;
   #fontMetricsCache = new Map();
   #diagnosticsRenderState = null;
+  #themeSignature = null;
 
   get element() { return this.#element; }
 
@@ -122,6 +123,20 @@ export class CanvasRenderer extends Renderer {
     if (indexChanged) this.#rebuildLineIndex();
 
     const layout = this.#createLayout();
+    // Canvas pixels do not inherit CSS custom-property changes automatically.
+    // Include resolved theme variables in the visual diff so a render-only
+    // refresh repaints visible rows even when source and token styles are unchanged.
+    const themeSignature = [
+      '--one-bg', '--one-fg', '--one-comment', '--one-keyword', '--one-ident',
+      '--one-function', '--one-property', '--one-class', '--one-constant',
+      '--one-string', '--one-number', '--one-punc', '--one-template',
+      '--one-template-expr', '--one-regex', '--one-error-fg', '--one-error-bg',
+      '--one-border', '--one-panel', '--one-panel-border', '--one-gutter',
+      '--one-gutter-bg', '--one-selection', '--one-muted', '--one-placeholder',
+      '--one-fold-placeholder-bg'
+    ].map(property => layout.style.getPropertyValue(property).trim()).join('\\u0000');
+    const themeChanged = themeSignature !== this.#themeSignature;
+    this.#themeSignature = themeSignature;
     let dirtyLines = null;
     const canRedrawRows = !foldingChanged &&
       this.#indexedSource === this.#model.source &&
@@ -139,6 +154,7 @@ export class CanvasRenderer extends Renderer {
       }
 
       const visualStateChanged =
+        themeChanged ||
         previousModel.plain !== this.#model.plain ||
         JSON.stringify(previousModel.styles) !== JSON.stringify(this.#model.styles) ||
         JSON.stringify(previousModel.decorations) !== JSON.stringify(this.#model.decorations);
