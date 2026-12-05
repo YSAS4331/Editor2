@@ -52,7 +52,8 @@ export function parseJSDoc(source) {
         const text = normalized.replace(/^\s*\*?\s?/, '').trim();
         if (text && !tags.length) description += (description ? '\n' : '') + text;
       }
-      offset += line.length + 1;
+      const separator = raw[offset + line.length] === '\r' ? 2 : raw[offset + line.length] === '\n' ? 1 : 0;
+      offset += line.length + separator;
     }
     docs.push(Object.freeze({
       start: match.index, end: match.index + raw.length, raw,
