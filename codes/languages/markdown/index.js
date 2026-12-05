@@ -1,5 +1,8 @@
 import { MarkdownLexer } from '../../lexers/markdown.js';
 import { MarkdownParser } from '../../parsers/markdown.js';
+import { collectFoldingRanges } from '../folding.js';
+
+const FOLDABLE_NODES = new Set(['CodeBlock']);
 
 export const MarkdownLanguage = Object.freeze({
   id: 'markdown',
@@ -19,6 +22,11 @@ export const MarkdownLanguage = Object.freeze({
     text: 'var(--one-fg)'
   }),
   editor: Object.freeze({
+    folding: Object.freeze({
+      enabled: true,
+      getRanges: ({ ast, source }) =>
+        collectFoldingRanges(ast, source, FOLDABLE_NODES)
+    }),
     indent: Object.freeze({}),
     pairs: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
     comments: Object.freeze({ line: null, block: null }),
