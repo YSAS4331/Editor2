@@ -105,6 +105,7 @@ class Editor extends HTMLElement {
   #hoverTooltipKey = null;
   #hoverTooltipText = '';
   #hoverTooltipRequest = 0;
+  #hoverTooltipTimer = null;
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open', delegatesFocus: true });
@@ -187,7 +188,7 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
-    this.#tooltip.hide();
+    this.#hideHoverTooltip();
     this.#loadId++;
   }
 
@@ -1262,6 +1263,10 @@ class Editor extends HTMLElement {
   }
 
   #hideHoverTooltip() {
+    if (this.#hoverTooltipTimer !== null) {
+      clearTimeout(this.#hoverTooltipTimer);
+      this.#hoverTooltipTimer = null;
+    }
     this.#hoverTooltipRequest++;
     this.#hoverTooltipKey = null;
     this.#hoverTooltipText = '';
@@ -1275,6 +1280,13 @@ class Editor extends HTMLElement {
       this.#hideHoverTooltip();
       return;
     }
+
+    if (this.#hoverTooltipTimer !== null) {
+      clearTimeout(this.#hoverTooltipTimer);
+      this.#hoverTooltipTimer = null;
+    }
+    // Invalidate any asynchronous hover request as soon as the pointer moves.
+    this.#hoverTooltipRequest++;
 
     const diagnostic = this.#diagnosticSource === source
       ? this.#diagnosticManager.getDiagnostics().find(item =>
@@ -1305,7 +1317,12 @@ class Editor extends HTMLElement {
       return;
     }
 
-    this.#showHoverProviderTooltip(offset, event);
+    // Identifier and extension hover tooltips appear only after the pointer
+    // has settled, avoiding flicker while selecting or moving across code.
+    this.#hoverTooltipTimer = setTimeout(() => {
+      this.#hoverTooltipTimer = null;
+      this.#showHoverProviderTooltip(offset, event);
+    }, 400);
   }
 
   async #showHoverProviderTooltip(offset, event) {
