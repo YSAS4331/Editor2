@@ -1,6 +1,7 @@
 import { JavaScriptLexer } from '../../lexers/javascript.js';
 import { JavaScriptParser } from '../../parsers/javascript.js';
 import { JavaScriptCompletionProvider } from './completion.js';
+import { provideJavaScriptHover } from './hover.js';
 import { collectFoldingRanges } from '../folding.js';
 
 const FOLDABLE_NODES = new Set([
@@ -14,6 +15,7 @@ export const JavaScriptLanguage = Object.freeze({
   aliases: Object.freeze(['js', 'mjs', 'cjs']),
   lexer: JavaScriptLexer,
   parser: JavaScriptParser,
+  hover: Object.freeze({ provide: provideJavaScriptHover }),
   extensions: Object.freeze({
     BracketPairColorizer: Object.freeze({ enabled: true })
   }),
