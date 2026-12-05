@@ -70,11 +70,20 @@ export class FoldingModel {
     this.#source = source;
     this.#lineStarts = starts;
     this.#ranges = Object.freeze(next);
-    const preserved = new Set(next
-      .filter(range => previousCollapsed.has(range.id))
-      .map(range => range.id));
+    const preserved = new Set();
     for (const range of next) {
-      if (preserved.has(range.id)) continue;
+      if (previousCollapsed.has(range.id)) {
+        preserved.add(range.id);
+        // An exact ID match already accounts for this collapsed range.
+        // Consume its signature too, otherwise another range with the same
+        // kind and opening-line text (for example two JSON objects beginning
+        // with "{") can inherit the same collapsed state.
+        const signature = this.#signature(range, source, starts);
+        const match = previousSignatures.indexOf(signature);
+        if (match >= 0) previousSignatures.splice(match, 1);
+        continue;
+      }
+
       const signature = this.#signature(range, source, starts);
       const match = previousSignatures.indexOf(signature);
       if (match < 0) continue;
