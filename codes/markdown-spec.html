@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Editor2 · CommonMark Spec Tests</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; padding: 24px; font: 14px/1.5 system-ui, sans-serif; background: #fafafa; color: #171717; }
+    main { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size: 22px; margin: 0 0 8px; }
+    p { color: #555; }
+    button { padding: 8px 14px; border: 1px solid #ccc; border-radius: 6px; background: white; color: inherit; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: wait; }
+    #summary { margin: 16px 0; font-weight: 600; }
+    #results { display: grid; gap: 8px; }
+    details { border: 1px solid #ddd; border-radius: 6px; background: white; padding: 8px 12px; }
+    summary { cursor: pointer; }
+    .pass { color: #187a42; }
+    .fail { color: #b42318; }
+    pre { overflow: auto; padding: 10px; background: #f2f2f2; border-radius: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+    .meta { color: #777; font-size: 12px; }
+  </style>
+  <script type="module" src="./markdown-spec.js"></script>
+</head>
+<body>
+  <main>
+    <h1>CommonMark Specification Tests</h1>
+    <p>Runs the official CommonMark examples against Editor2's Markdown parser. The HTML adapter is test-only; this page does not add a Markdown renderer to Editor2.</p>
+    <button id="run">Run official tests</button>
+    <div id="summary" role="status">Ready.</div>
+    <div id="results"></div>
+  </main>
+</body>
+</html>
