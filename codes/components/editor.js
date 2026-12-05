@@ -1292,18 +1292,13 @@ class Editor extends HTMLElement {
 
     const start = this.#input.selectionStart;
     const end = this.#input.selectionEnd;
-    const pointerRange = this.#input.isComposing ? null : this.#getDoubleClickRange(offset);
-    // Preserve an explicit text selection; otherwise resolve the word under
-    // the pointer so ordinary hover remains available without selecting text.
-    const explicitRange = start !== end
+    // Tooltips are selection-driven: moving the pointer over an identifier
+    // must not open a tooltip when the user has not selected any text.
+    const selectedRange = !this.#input.isComposing && start !== end
       ? { start: Math.min(start, end), end: Math.max(start, end) }
       : null;
-    const explicitText = explicitRange ? source.slice(explicitRange.start, explicitRange.end) : '';
-    const isIdentifier = value => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(value);
-    const selectedRange = explicitRange && isIdentifier(explicitText)
-      ? explicitRange
-      : pointerRange;
     const selected = selectedRange ? source.slice(selectedRange.start, selectedRange.end) : '';
+    const isIdentifier = value => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(value);
     const selection = selected && isIdentifier(selected)
       ? Object.freeze({ start: selectedRange.start, end: selectedRange.end, text: selected })
       : null;
