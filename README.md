@@ -41,6 +41,22 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 
 `type` は言語共通の指定方法で、値の意味は各言語の Lexer / Parser が解釈します。JavaScript では `module` にすると ES module の strict mode、`import` / `export` 宣言、top-level `await` などの解析ルールを適用します。JavaScript の既定値は `script` です。変更時は Lexer / Parser のキャッシュを破棄して再解析します。HTML 内の `<script type="module">` は自動的に `module` として解析し、通常の `<script>` は `script` として解析します。旧 `sourceType` プロパティも JavaScript 向けの互換 alias として利用できます。
 
+## Refresh API
+
+外部からテーマ・レイアウト・言語解析の更新を要求できます。
+
+```js
+const editor = document.querySelector('com-editor');
+
+editor.refresh();                       // 描画のみ（既定）
+editor.refresh({ mode: 'render' });     // 描画のみ
+editor.refresh({ mode: 'layout' });     // レイアウトを再計算して描画
+editor.refresh({ mode: 'analysis' });   // Lexer / Parser / Analyzer を再実行
+editor.refresh({ mode: 'all' });        // 解析・レイアウト・描画をすべて更新
+```
+
+いずれも `editor` 自身を返します。テーマ変更には `render`、Lexer / Parser の設定変更には `analysis`、表示領域やレイアウト条件の変更には `layout`、すべてを更新する場合は `all` を指定します。
+
 主な属性:
 
 | 属性 | 用途 |
