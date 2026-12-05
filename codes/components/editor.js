@@ -15,6 +15,8 @@
 import { EditorCore, FoldingModel } from '../core/index.js';
 import { EditorView } from './editor-view.js';
 import { Tooltip } from './tooltip.js';
+import { TooltipLexer } from '../lexers/tooltip.js';
+import { TooltipParser } from '../parsers/tooltip.js';
 import { languageRegistry } from '../languages/registry.js';
 import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
@@ -25,6 +27,12 @@ import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
 import { Extensions } from '../extensions/index.js';
+
+const parseTooltipContent = source => {
+  const text = String(source ?? '');
+  const tokens = TooltipLexer.tokenize(text, {});
+  return TooltipParser.parse(tokens, text, {}).ast;
+};
 
 class Editor extends HTMLElement {
   static formAssociated = true;
@@ -1232,15 +1240,16 @@ class Editor extends HTMLElement {
     if (diagnostic) {
       const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
         diagnostic.start, diagnostic.end, diagnostic.message].join(':');
-      const content = (String(diagnostic.severity).toUpperCase()) +
-        (diagnostic.code ? ' · ' + diagnostic.code : '') +
-        '\n' + diagnostic.message;
+      const severity = String(diagnostic.severity).toLowerCase();
+      const content = `{badge:${severity === 'error' ? 'error' : 'warning'}}${severity.toUpperCase()}{/}` +
+        (diagnostic.code ? ` **· ${diagnostic.code}**` : '') +
+        `\n\n${diagnostic.message}`;
       if (key !== this.#hoverTooltipKey || content !== this.#hoverTooltipText) {
         this.#hoverTooltipKey = key;
         this.#hoverTooltipText = content;
       }
       this.#tooltip.show({
-        content: this.#hoverTooltipText,
+        content: parseTooltipContent(this.#hoverTooltipText),
         x: event.clientX,
         y: event.clientY,
         placement: 'cursor',
@@ -1290,15 +1299,16 @@ class Editor extends HTMLElement {
     }
 
     const details = [
-      String(symbol.kind || 'identifier'),
+      `{weight:semibold}${selected}{/}` ,
+      `{badge:info}${String(symbol.kind || 'identifier')}{/}`,
       symbol.scope ? `Scope: ${symbol.scope}` : '',
       `References: ${symbol.references?.length ?? 0}`,
-      symbol.mutable === false ? 'Immutable' : ''
+      symbol.mutable === false ? `{badge:neutral}Immutable{/}` : ''
     ].filter(Boolean);
     this.#hoverTooltipKey = `selection:${start}:${end}:${symbol.scopeId}`;
-    this.#hoverTooltipText = details.join(' · ');
+    this.#hoverTooltipText = details.join('  ·  ');
     this.#tooltip.show({
-      content: this.#hoverTooltipText,
+      content: parseTooltipContent(this.#hoverTooltipText),
       x: event.clientX,
       y: event.clientY,
       placement: 'cursor',
