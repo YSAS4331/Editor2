@@ -26,28 +26,37 @@ function blocks(nodes = []) {
   return nodes.map(node => {
     const children = node.children || [];
     switch (node.type) {
-      case 'Heading': return '<h' + node.depth + '>' + inline(children) + '</h' + node.depth + '>\n';
-      case 'Paragraph': return '<p>' + inline(children) + '</p>\n';
-      case 'Blockquote': return '<blockquote>\n' + blocks(children) + '</blockquote>\n';
-      case 'ThematicBreak': return '<hr />\n';
+      case 'Heading': return '<h' + node.depth + '>' + inline(children) + '</h' + node.depth + '>\\n';
+      case 'Paragraph': return '<p>' + inline(children) + '</p>\\n';
+      case 'Blockquote': return '<blockquote>\\n' + blocks(children) + '</blockquote>\\n';
+      case 'ThematicBreak': return '<hr />\\n';
       case 'List': {
         const tag = node.ordered ? 'ol' : 'ul';
         const start = node.ordered && node.startNumber !== 1 ? ' start="' + node.startNumber + '"' : '';
-        return '<' + tag + start + '>\n' + children.map(item => '<li>' + blocks(item.children || []) + '</li>\n').join('') + '</' + tag + '>\n';
+        return '<' + tag + start + '>\\n' + children.map(item => '<li>' + blocks(item.children || []) + '</li>\\n').join('') + '</' + tag + '>\\n';
       }
       case 'CodeBlock': {
         const language = node.language ? ' class="language-' + escapeAttr(node.language) + '"' : '';
-        return '<pre><code' + language + '>' + escapeText(node.value || '') + '\n</code></pre>\n';
+        const value = String(node.value || '');
+        return '<pre><code' + language + '>' + escapeText(value.endsWith('\\n') ? value : value + '\\n') + '</code></pre>\\n';
       }
       default: return '';
     }
   }).join('');
 }
 
+/*
+ * Parse in an inert document, never in the live page. Resource-bearing
+ * attributes are renamed before parsing so test URLs cannot trigger requests.
+ * Their values remain part of the comparison.
+ */
 function normalizeHTML(html) {
-  const container = document.createElement('div');
-  container.innerHTML = html.trim();
-  return container.innerHTML;
+  const inertHTML = String(html).replace(
+    /\\b(href|src|srcset|poster|action|formaction)\\s*=/gi,
+    (_, name) => 'data-cm-' + name.toLowerCase() + '='
+  );
+  const documentNode = new DOMParser().parseFromString(inertHTML, 'text/html');
+  return documentNode.body.innerHTML;
 }
 
 function renderAST(ast) {
@@ -86,7 +95,6 @@ async function run() {
     let passed = 0, failed = 0;
     for (const test of tests) {
       let actual = '';
-      let error = '';
       try {
         const result = MarkdownParser.parse([], test.markdown);
         actual = renderAST(result.ast || result);
@@ -97,8 +105,7 @@ async function run() {
         }
       } catch (cause) {
         failed++;
-        error = cause?.stack || String(cause);
-        showFailure(test, actual, error);
+        showFailure(test, actual, cause?.stack || String(cause));
       }
       $('#summary').textContent = passed + ' / ' + tests.length + ' passed · ' + failed + ' failed';
     }
