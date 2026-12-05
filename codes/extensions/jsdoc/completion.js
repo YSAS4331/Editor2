@@ -14,7 +14,7 @@ export function createJSDocCompletionRule() {
       const before = source.slice(lineStart, position);
       const open = source.lastIndexOf('/**', position);
       const close = source.lastIndexOf('*/', position);
-      return open >= 0 && open > close && /^\s*\*?\s*@?[\w-]*$/.test(before);
+      return open >= 0 && open > close && /^\s*(?:\/\*\*)?\s*\*?\s*@[\w-]*$/.test(before);
     },
     items({ source, position }) {
       const lineStart = source.lastIndexOf('\n', position - 1) + 1;
