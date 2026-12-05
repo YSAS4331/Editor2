@@ -35,7 +35,7 @@ export function analyzeJSDoc(source, ast = null) {
   const associations = [];
   for (const doc of parsed.docs) {
     const target = declarations
-      .filter(item => item.start >= doc.end && /^\\s*$/.test(source.slice(doc.end, item.start)))
+      .filter(item => item.start >= doc.end && /^\s*$/.test(source.slice(doc.end, item.start)))
       .sort((a,b) => a.start - b.start)[0] ?? null;
     if (target) associations.push(Object.freeze({ doc, target: target.node, name: target.name, kind: target.node.type }));
   }
