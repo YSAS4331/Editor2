@@ -1294,10 +1294,15 @@ class Editor extends HTMLElement {
 
     const start = this.#input.selectionStart;
     const end = this.#input.selectionEnd;
-    const wordRange = this.#input.isComposing ? null : this.#getDoubleClickRange(offset);
-    const selected = wordRange ? source.slice(wordRange.start, wordRange.end) : '';
+    const pointerRange = this.#input.isComposing ? null : this.#getDoubleClickRange(offset);
+    // Preserve an explicit text selection; otherwise resolve the word under
+    // the pointer so ordinary hover remains available without selecting text.
+    const selectedRange = start !== end
+      ? { start: Math.min(start, end), end: Math.max(start, end) }
+      : pointerRange;
+    const selected = selectedRange ? source.slice(selectedRange.start, selectedRange.end) : '';
     const selection = selected && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)
-      ? Object.freeze({ start: wordRange.start, end: wordRange.end, text: selected })
+      ? Object.freeze({ start: selectedRange.start, end: selectedRange.end, text: selected })
       : null;
 
     const request = ++this.#hoverTooltipRequest;
