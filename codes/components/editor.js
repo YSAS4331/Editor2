@@ -129,7 +129,23 @@ class Editor extends HTMLElement {
       onHoverEnd: () => this.#hideHoverTooltip()
     });
     this.#input = this.#view.input;
-    this.#tooltip = new Tooltip(this.#root.querySelector('.surface'));
+    this.#tooltip = new Tooltip(this.#root.querySelector('.surface'), {
+      tokenize: (code, language) => {
+        const Lexer = lexerRegistry.get(language) ??
+          (language === this.#lang ? this.#lexer : null);
+        if (!Lexer) return null;
+        const definition = languageRegistry.get(language) ?? this.#language;
+        try {
+          return {
+            tokens: Lexer.tokenize(code, {}),
+            styles: definition?.styles ?? {}
+          };
+        } catch (error) {
+          debug.warn('Tooltip', 'signature:tokenize:failed', { language, error });
+          return null;
+        }
+      }
+    });
     this.#completionPopup = document.createElement('div');
     this.#completionPopup.setAttribute('role', 'listbox');
     this.#completionPopup.hidden = true;
@@ -1320,7 +1336,7 @@ class Editor extends HTMLElement {
         this.value !== source ||
         this.#input.selectionStart !== start ||
         this.#input.selectionEnd !== end) return;
-    if (result == null || result.content == null) {
+    if (result == null || (result.content == null && result.signature == null)) {
       this.#tooltip.hide();
       return;
     }
@@ -1332,6 +1348,7 @@ class Editor extends HTMLElement {
     this.#hoverTooltipText = typeof result.content === 'string' ? result.content : '';
     this.#tooltip.show({
       content,
+      signature: result.signature ?? null,
       x: event.clientX,
       y: event.clientY,
       placement: 'cursor',
