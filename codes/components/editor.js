@@ -674,46 +674,55 @@ class Editor extends HTMLElement {
       throw new TypeError(`Unknown refresh mode: ${mode}`);
     }
 
-    if (mode === 'analysis' || mode === 'all') {
-      // Explicit analysis refreshes invalidate every dependent language cache.
-      this.#tokenCache = null;
-      this.#tokenSource = null;
-      this.#tokenLanguage = null;
-      this.#parseCache = null;
-      this.#parseSourceText = null;
-      this.#parseTokens = null;
-      this.#analysisCache = null;
-      this.#analysisParsed = null;
-      this.#analysisSourceText = null;
-      this.#diagnosticManager.reset();
-      this.#diagnosticSource = null;
-      this.#renderedHighlight = null;
+    const errors = [];
+    try {
+      if (mode === 'analysis' || mode === 'all') {
+        // Explicit analysis refreshes invalidate every dependent language cache.
+        this.#tokenCache = null;
+        this.#tokenSource = null;
+        this.#tokenLanguage = null;
+        this.#parseCache = null;
+        this.#parseSourceText = null;
+        this.#parseTokens = null;
+        this.#analysisCache = null;
+        this.#analysisParsed = null;
+        this.#analysisSourceText = null;
+        this.#diagnosticManager.reset();
+        this.#diagnosticSource = null;
+        this.#renderedHighlight = null;
+      }
+
+      const source = this.#core.document.getText();
+      if (mode === 'render' && this.#renderedHighlight?.source === source) {
+        // Reuse the latest token/AST result for visual-only changes such as themes.
+        this.#view.render({
+          source,
+          language: this.#lang,
+          tokens: this.#renderedHighlight.tokens,
+          styles: this.#language?.styles ?? {},
+          diagnostics: this.#getVisibleDiagnostics(source),
+          diagnosticDiff: this.#diagnosticManager.getDiff(),
+          folding: this.#folding
+        });
+      } else {
+        // Rebuild the view model. Analysis caches are reused unless explicitly invalidated.
+        this.#render({ throwOnError: true });
+      }
+
+      if (mode === 'layout' || mode === 'all') {
+        this.#view.refreshLayout();
+      }
+    } catch (error) {
+      errors.push(error);
+      debug.error('Editor', 'refresh:failed', { mode, error });
     }
 
-    const source = this.#core.document.getText();
-    if (mode === 'render' && this.#renderedHighlight?.source === source) {
-      // Reuse the latest token/AST result for visual-only changes such as themes.
-      this.#view.render({
-        source,
-        language: this.#lang,
-        tokens: this.#renderedHighlight.tokens,
-        styles: this.#language?.styles ?? {},
-        diagnostics: this.#getVisibleDiagnostics(source),
-        diagnosticDiff: this.#diagnosticManager.getDiff(),
-        folding: this.#folding
-      });
-    } else {
-      // Layout/analysis refreshes rebuild the view model; cached language results
-      // are reused unless analysis was explicitly requested.
-      this.#render();
-    }
-
-    if (mode === 'layout' || mode === 'all') {
-      this.#view.refreshLayout();
-    }
-    return this;
+    return Object.freeze({
+      success: errors.length === 0,
+      mode,
+      errors: Object.freeze(errors)
+    });
   }
-
   #syncAttributes() {
     this.#lang = this.#normalizeLang(this.getAttribute('lang') || 'plain');
     this.#type = String(this.getAttribute('type') ?? '').trim().toLowerCase();
@@ -1039,7 +1048,7 @@ class Editor extends HTMLElement {
     return { start, end: lineBreak === -1 ? source.length : lineBreak + 1 };
   }
 
-  #getTokens(source) {
+  #getTokens(source, { throwOnError = false } = {}) {
     const Lexer = this.#lexer;
     if (!Lexer || source.length > this.#maxHighlightLength) {
       this.#diagnosticManager.update(source, []);
@@ -1064,6 +1073,7 @@ class Editor extends HTMLElement {
       this.#diagnosticManager.update(source, []);
       this.#diagnosticSource = source;
       debug.error('Editor', 'highlighting:failed', error);
+      if (throwOnError) throw error;
       return null;
     }
   }
@@ -1091,10 +1101,10 @@ class Editor extends HTMLElement {
     this.#view.renderStatus(this.#input.value);
   }
 
-  #render() {
+  #render({ throwOnError = false } = {}) {
     const source = this.#core.document.getText();
     debug.log('Editor', 'render', { length: source.length, language: this.#lang });
-    const tokens = this.#getTokens(source);
+    const tokens = this.#getTokens(source, { throwOnError });
     this.#updateFolding(source);
     this.#renderedHighlight = Object.freeze({ source, tokens });
     this.#view.render({
