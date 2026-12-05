@@ -20,7 +20,7 @@ export class TooltipLexer extends MarkdownLexer {
       }
 
       const value = token.value;
-      const pattern = /\{\/([a-z][\w-]*)\}|\{([a-z][\w-]*):([a-z][\w-]*)\}/gi;
+      const pattern = /\\{\\/([a-z][\\w-]*)?\\}|\\{([a-z][\\w-]*):([a-z][\\w-]*)\\}/gi;
       let cursor = 0;
       let match;
 
