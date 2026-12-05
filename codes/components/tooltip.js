@@ -50,18 +50,22 @@ export class Tooltip {
       :host { all: initial; }
       .tooltip {
         box-sizing: border-box;
-        max-width: min(360px, calc(100% - 16px));
+        width: max-content;
+        min-width: 160px;
+        max-width: min(420px, calc(100% - 16px));
         max-height: min(240px, calc(100% - 16px));
         overflow: auto;
-        padding: 7px 10px;
+        padding: 9px 12px;
         border: 1px solid var(--one-panel-border, var(--one-border, #c0c7d1));
         border-radius: 7px;
         background: var(--one-panel, var(--one-bg, #fafafa));
         color: var(--one-fg, #383a42);
         box-shadow: 0 5px 18px rgba(0,0,0,.18);
-        font: 12px/1.5 system-ui, sans-serif;
-        white-space: pre-line;
-        overflow-wrap: anywhere;
+        font: 13px/1.55 system-ui, sans-serif;
+        white-space: pre-wrap;
+        overflow-wrap: break-word;
+        word-break: normal;
+        hyphens: none;
         pointer-events: none;
         user-select: text;
       }
@@ -233,7 +237,7 @@ export class Tooltip {
 
     this.#element.style.maxWidth = Number.isFinite(maxWidth)
       ? `min(${Math.max(80, maxWidth)}px,calc(100% - 16px))`
-      : 'min(360px,calc(100% - 16px))';
+      : 'min(420px,calc(100% - 16px))';
 
     this.#host.hidden = false;
     this.#element.hidden = false;
