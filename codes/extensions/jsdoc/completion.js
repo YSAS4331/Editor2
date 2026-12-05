@@ -9,8 +9,7 @@ export function createJSDocCompletionRule() {
     id: 'extension-jsdoc',
     priority: 80,
     showWithoutPrefix: true,
-    match({ source, position, language }) {
-      if (!['javascript','js','jsx','typescript','ts'].includes(String(language?.id ?? language?.name ?? 'javascript').toLowerCase())) return false;
+    match({ source, position }) {
       const lineStart = source.lastIndexOf('\n', position - 1) + 1;
       const before = source.slice(lineStart, position);
       const open = source.lastIndexOf('/**', position);
