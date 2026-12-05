@@ -26,19 +26,19 @@ function blocks(nodes = []) {
   return nodes.map(node => {
     const children = node.children || [];
     switch (node.type) {
-      case 'Heading': return '<h' + node.depth + '>' + inline(children) + '</h' + node.depth + '>\\n';
-      case 'Paragraph': return '<p>' + inline(children) + '</p>\\n';
-      case 'Blockquote': return '<blockquote>\\n' + blocks(children) + '</blockquote>\\n';
-      case 'ThematicBreak': return '<hr />\\n';
+      case 'Heading': return '<h' + node.depth + '>' + inline(children) + '</h' + node.depth + '>\n';
+      case 'Paragraph': return '<p>' + inline(children) + '</p>\n';
+      case 'Blockquote': return '<blockquote>\n' + blocks(children) + '</blockquote>\n';
+      case 'ThematicBreak': return '<hr />\n';
       case 'List': {
         const tag = node.ordered ? 'ol' : 'ul';
         const start = node.ordered && node.startNumber !== 1 ? ' start="' + node.startNumber + '"' : '';
-        return '<' + tag + start + '>\\n' + children.map(item => '<li>' + blocks(item.children || []) + '</li>\\n').join('') + '</' + tag + '>\\n';
+        return '<' + tag + start + '>\n' + children.map(item => '<li>' + blocks(item.children || []) + '</li>\n').join('') + '</' + tag + '>\n';
       }
       case 'CodeBlock': {
         const language = node.language ? ' class="language-' + escapeAttr(node.language) + '"' : '';
         const value = String(node.value || '');
-        return '<pre><code' + language + '>' + escapeText(value.endsWith('\\n') ? value : value + '\\n') + '</code></pre>\\n';
+        return '<pre><code' + language + '>' + escapeText(value.endsWith('\n') ? value : value + '\n') + '</code></pre>\n';
       }
       default: return '';
     }
@@ -52,7 +52,7 @@ function blocks(nodes = []) {
  */
 function normalizeHTML(html) {
   const inertHTML = String(html).replace(
-    /\\b(href|src|srcset|poster|action|formaction)\\s*=/gi,
+    /\b(href|src|srcset|poster|action|formaction)\s*=/gi,
     (_, name) => 'data-cm-' + name.toLowerCase() + '='
   );
   const documentNode = new DOMParser().parseFromString(inertHTML, 'text/html');
