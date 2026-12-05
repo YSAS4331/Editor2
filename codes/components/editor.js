@@ -1334,8 +1334,6 @@ class Editor extends HTMLElement {
 
     const start = this.#input.selectionStart;
     const end = this.#input.selectionEnd;
-    // Tooltips are selection-driven: moving the pointer over an identifier
-    // must not open a tooltip when the user has not selected any text.
     const selectedRange = !this.#input.isComposing && start !== end
       ? { start: Math.min(start, end), end: Math.max(start, end) }
       : null;
@@ -1348,7 +1346,7 @@ class Editor extends HTMLElement {
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
     try {
-      if (selection && this.#language?.hover?.provide) {
+      if (this.#language?.hover?.provide || this.#extensions.hasHoverProvider?.()) {
         analysis = await this.analyze();
       }
     } catch (error) {
