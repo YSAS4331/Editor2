@@ -260,6 +260,14 @@ export class Tooltip {
     }
 
     const inset = 8;
+    if (placement === 'cursor') {
+      if (left + width > bounds.width - inset) {
+        left = pointX - bounds.left - width - 14;
+      }
+      if (top + height > bounds.height - inset) {
+        top = pointY - bounds.top - height - 14;
+      }
+    }
     left = Math.max(inset, Math.min(left, bounds.width - width - inset));
     top = Math.max(inset, Math.min(top, bounds.height - height - inset));
     this.#host.style.left = `${left}px`;
