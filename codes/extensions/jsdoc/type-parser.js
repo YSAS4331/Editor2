@@ -1,5 +1,5 @@
 /** Small, dependency-free parser for the useful JSDoc type-expression subset. */
-const IDENTIFIER = /^[A-Za-z_$][\\w$.-]*/;
+const IDENTIFIER = /^[A-Za-z_$][\w$.-]*/;
 
 export class JSDocTypeParser {
   constructor(source = '') {
@@ -24,7 +24,7 @@ export class JSDocTypeParser {
 
   peek(value) { this.space(); return this.source.startsWith(value, this.index); }
   take(value) { if (!this.peek(value)) return false; this.index += value.length; return true; }
-  space() { while (/\\s/.test(this.source[this.index] ?? '') && this.index < this.source.length) this.index++; }
+  space() { while (/\s/.test(this.source[this.index] ?? '') && this.index < this.source.length) this.index++; }
 
   union() {
     let left = this.primary();
@@ -52,7 +52,7 @@ export class JSDocTypeParser {
       const properties = [];
       while (!this.peek('}') && this.index < this.source.length) {
         this.space();
-        const match = /^[A-Za-z_$][\\w$-]*/.exec(this.source.slice(this.index));
+        const match = /^[A-Za-z_$][\w$-]*/.exec(this.source.slice(this.index));
         if (!match) return null;
         this.index += match[0].length;
         const name = match[0];
