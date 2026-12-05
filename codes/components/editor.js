@@ -70,6 +70,7 @@ class Editor extends HTMLElement {
   #folding = new FoldingModel();
   #input;
   #completionPopup;
+  #completionAccessibility;
   #completionItems = [];
   #completionIndex = 0;
   #completionFrom = 0;
@@ -160,6 +161,12 @@ class Editor extends HTMLElement {
       className: 'editor-completion-canvas',
       onSelect: index => this.#selectCompletion(index)
     });
+    this.#completionAccessibility = document.createElement('div');
+    this.#completionAccessibility.setAttribute('role', 'listbox');
+    this.#completionAccessibility.setAttribute('aria-label', 'Code completions');
+    this.#completionAccessibility.hidden = true;
+    this.#completionAccessibility.style.cssText = 'position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;';
+    this.#root.querySelector('.surface').append(this.#completionAccessibility);
     this.#bindEvents();
   }
 
@@ -583,6 +590,14 @@ class Editor extends HTMLElement {
     }
     this.#completionItems = result.items;
     this.#completionIndex = 0;
+    this.#completionAccessibility.replaceChildren(...result.items.map((item, index) => {
+      const option = document.createElement('div');
+      option.setAttribute('role', 'option');
+      option.setAttribute('aria-selected', String(index === 0));
+      option.textContent = `${item.label} ${item.kind || ''} ${item.detail || ''}`.trim();
+      return option;
+    }));
+    this.#completionAccessibility.hidden = false;
     this.#completionFrom = result.from;
     this.#completionTo = result.to;
     const rows = result.items.map((item, index) => ({
@@ -615,6 +630,8 @@ class Editor extends HTMLElement {
   #hideCompletions() {
     this.#completionRequestId++;
     this.#completionPopup.hide();
+    this.#completionAccessibility.hidden = true;
+    this.#completionAccessibility.replaceChildren();
     this.#completionItems = [];
   }
 
@@ -656,6 +673,9 @@ class Editor extends HTMLElement {
   #moveCompletionSelection(delta) {
     if (!this.#completionItems.length) return;
     this.#completionIndex = (this.#completionIndex + delta + this.#completionItems.length) % this.#completionItems.length;
+    [...this.#completionAccessibility.children].forEach((option, index) =>
+      option.setAttribute('aria-selected', String(index === this.#completionIndex))
+    );
     const caret = this.#view.getCursorCoordinates(this.#input.selectionStart);
     const rows = this.#completionItems.map((item, index) => ({
       text: item.label, detail: item.kind, index,
