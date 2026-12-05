@@ -986,7 +986,7 @@ class Editor extends HTMLElement {
   }
 
 
-  #scheduleSemanticAnalysis(source, parsed, tokens) {
+  #scheduleSemanticAnalysis(source, parsed, tokens, { throwOnError = false } = {}) {
     if (!parsed?.ast || !this.#connected || this.value !== source) return;
 
     // Run semantic analysis immediately; Canvas rendering is already coalesced.
@@ -1002,6 +1002,7 @@ class Editor extends HTMLElement {
         this.#getVisibleDiagnostics(source), this.#diagnosticManager.getDiff(), this.#folding);
     } catch (error) {
       debug.error('Editor', 'semantic-analysis:failed', error);
+      if (throwOnError) throw error;
     }
   }
 
@@ -1063,7 +1064,7 @@ class Editor extends HTMLElement {
         // Parser and scope/member analysis are available in the same render pass.
         this.#diagnosticManager.update(source, parsed?.diagnostics ?? []);
         this.#diagnosticSource = source;
-        this.#scheduleSemanticAnalysis(source, parsed, tokens);
+        this.#scheduleSemanticAnalysis(source, parsed, tokens, { throwOnError });
         return applyAstHighlights(tokens, parsed?.ast, null);
       }
       this.#diagnosticManager.update(source, []);
@@ -1081,7 +1082,7 @@ class Editor extends HTMLElement {
   #renderHighlight() {
     const source = this.#input.value;
     const tokens = this.#getTokens(source);
-    this.#updateFolding(source);
+    this.#updateFolding(source, { throwOnError });
     this.#renderedHighlight = Object.freeze({ source, tokens });
     const renderStartedAt = performance.now();
     this.#view.renderHighlight(source, tokens, this.#language?.styles ?? {},
@@ -1118,7 +1119,7 @@ class Editor extends HTMLElement {
     });
   }
 
-  #updateFolding(source) {
+  #updateFolding(source, { throwOnError = false } = {}) {
     const configuration = this.#language?.editor?.folding;
     if (configuration?.enabled === false ||
         typeof configuration?.getRanges !== 'function' ||
@@ -1141,6 +1142,7 @@ class Editor extends HTMLElement {
     } catch (error) {
       this.#folding.setRanges([], source);
       debug.error('Editor', 'folding:ranges-failed', error);
+      if (throwOnError) throw error;
     }
   }
 
