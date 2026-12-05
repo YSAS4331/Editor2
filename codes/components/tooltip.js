@@ -51,7 +51,7 @@ export class Tooltip {
     const current = () => rows[rows.length - 1];
     const append = (text, style = {}) => {
       if (text == null || text === '') return;
-      const parts = String(text).split('\\n');
+      const parts = String(text).split('\n');
       parts.forEach((part, index) => {
         if (part) current().runs.push({ text: part, ...style });
         if (index < parts.length - 1) newline();
