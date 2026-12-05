@@ -14,6 +14,7 @@
 
 import { EditorCore, FoldingModel } from '../core/index.js';
 import { EditorView } from './editor-view.js';
+import { Tooltip } from './tooltip.js';
 import { languageRegistry } from '../languages/registry.js';
 import { hasLanguageLoader, loadLanguage } from '../languages/index.js';
 import { lexerRegistry } from '../lexers/registry.js';
@@ -56,6 +57,7 @@ class Editor extends HTMLElement {
   #internals;
   #core;
   #view;
+  #tooltip;
   #folding = new FoldingModel();
   #input;
   #completionPopup;
@@ -114,6 +116,7 @@ class Editor extends HTMLElement {
       onFoldToggle: id => this.toggleFold(id, { preserveCursor: true })
     });
     this.#input = this.#view.input;
+    this.#tooltip = new Tooltip(this.#root.querySelector('.surface'));
     this.#completionPopup = document.createElement('div');
     this.#completionPopup.setAttribute('role', 'listbox');
     this.#completionPopup.hidden = true;
@@ -139,6 +142,7 @@ class Editor extends HTMLElement {
     debug.log('Editor', 'disconnected');
     this.#connected = false;
     this.#view.dispose();
+    this.#tooltip.hide();
     this.#loadId++;
   }
 
@@ -247,6 +251,8 @@ class Editor extends HTMLElement {
   }
 
   get core() { return this.#core; }
+  /** Shared tooltip UI. Extensions and built-in editor features use the same instance. */
+  get tooltip() { return this.#tooltip; }
   get foldingRanges() { return this.#folding.ranges; }
   get collapsedFoldingRanges() { return this.#folding.collapsedRanges; }
 
