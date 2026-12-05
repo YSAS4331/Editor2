@@ -268,8 +268,18 @@ export class Extensions {
         host.refresh?.();
         return previous;
       },
-      refresh: () => host?.refresh()
+      refresh: () => host?.refresh(),
+      get tooltip() { return host?.tooltip ?? null; }
     });
+
+    const tooltipApi = Object.freeze({
+      show: options => {
+        if (!host?.tooltip) throw new Error('Editor tooltip is unavailable');
+        return host.tooltip.show(options);
+      },
+      hide: () => host?.tooltip?.hide() ?? false
+    });
+    subscriptions.add(() => tooltipApi.hide());
 
     const documentApi = Object.freeze({
       get version() { return document?.version ?? 0; },
@@ -398,6 +408,7 @@ export class Extensions {
       get options() { return state.options; },
       editor,
       document: documentApi,
+      tooltip: tooltipApi,
       decorations: decorationApi,
       markers: markerApi,
       has: id => this.has(id),
