@@ -1,9 +1,5 @@
 import { Lexer } from './lexer.js';
 
-/**
- * MarkdownLexer — lossless Markdown tokenizer.
- * Tokens preserve UTF-16 source ranges and are shared by Markdown-derived languages.
- */
 export class MarkdownLexer extends Lexer {
   static langMap = ['markdown', 'md'];
 
@@ -13,41 +9,64 @@ export class MarkdownLexer extends Lexer {
     const push = (type, start, end, extra = {}) => {
       if (end > start) tokens.push(this.createToken(source, type, start, end, extra));
     };
-
     let offset = 0;
     while (offset < source.length) {
       const newline = source.indexOf('\n', offset);
       const lineEnd = newline < 0 ? source.length : newline;
       const line = source.slice(offset, lineEnd);
-      const prefix = line.match(/^( {0,3})(#{1,6})(?=\s|$)/);
-      const list = line.match(/^( {0,3})([-+*]|\d+[.)])\s+/);
-      const quote = line.match(/^ {0,3}>\s?/);
-      const fence = line.match(/^ {0,3}(`{3,}|~{3,})/);
-      const thematic = /^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/.test(line);
+      const fence = line.match(/^ {0,3}(\`{3,}|~{3,})([^\n]*)$/);
+      if (fence) {
+        const marker = fence[1];
+        const contentStart = newline < 0 ? lineEnd : newline + 1;
+        let cursor = contentStart, contentEnd = source.length, blockEnd = source.length, closed = false;
+        while (cursor < source.length) {
+          const nextNewline = source.indexOf('\n', cursor);
+          const nextEnd = nextNewline < 0 ? source.length : nextNewline;
+          const candidate = source.slice(cursor, nextEnd);
+          const closing = candidate.match(/^ {0,3}(\`{3,}|~{3,})[ \t]*$/);
+          if (closing && closing[1][0] === marker[0] && closing[1].length >= marker.length) {
+            contentEnd = cursor;
+            blockEnd = nextNewline < 0 ? nextEnd : nextNewline + 1;
+            closed = true;
+            break;
+          }
+          cursor = nextNewline < 0 ? source.length : nextNewline + 1;
+        }
+        const info = fence[2].trim();
+        push('code-block', offset, blockEnd, {
+          marker, info, language: info.split(/[ \t]+/, 1)[0] || null,
+          contentStart, contentEnd, closed
+        });
+        offset = blockEnd;
+        continue;
+      }
 
-      if (prefix) {
-        push('heading-marker', offset, offset + prefix[0].length, { level: prefix[2].length });
-        this.tokenizeInline(source, offset + prefix[0].length, lineEnd, tokens);
+      const heading = line.match(/^ {0,3}(#{1,6})(?=\s|$)/);
+      const list = line.match(/^ {0,3}([-+*]|\d+[.)])[ \t]+/);
+      const quote = line.match(/^ {0,3}>[ \t]?/);
+      const thematic = /^ {0,3}(?:(?:\*[ \t]*){3,}|(?:-[ \t]*){3,}|(?:_[ \t]*){3,})$/.test(line);
+      if (heading) {
+        const markerEnd = offset + heading[0].length;
+        push('heading-marker', offset, markerEnd, { level: heading[1].length });
+        const contentStart = markerEnd < lineEnd && /[ \t]/.test(source[markerEnd]) ? markerEnd + 1 : markerEnd;
+        this.tokenizeInline(source, contentStart, lineEnd, tokens);
       } else if (list) {
-        push('list-marker', offset, offset + list[0].length, { ordered: /^\d/.test(list[2]) });
-        this.tokenizeInline(source, offset + list[0].length, lineEnd, tokens);
+        const markerEnd = offset + list[0].length;
+        push('list-marker', offset, markerEnd, { ordered: /^\d/.test(list[1]) });
+        this.tokenizeInline(source, markerEnd, lineEnd, tokens);
       } else if (quote) {
-        push('quote-marker', offset, offset + quote[0].length);
-        this.tokenizeInline(source, offset + quote[0].length, lineEnd, tokens);
-      } else if (fence) {
-        push('code-fence', offset, offset + fence[0].length, { marker: fence[1] });
-        if (lineEnd > offset + fence[0].length) push('text', offset + fence[0].length, lineEnd);
+        const markerEnd = offset + quote[0].length;
+        push('quote-marker', offset, markerEnd);
+        this.tokenizeInline(source, markerEnd, lineEnd, tokens);
       } else if (thematic) {
         push('thematic-break', offset, lineEnd);
       } else {
         this.tokenizeInline(source, offset, lineEnd, tokens);
       }
-
       if (newline >= 0) push('newline', newline, newline + 1);
       offset = newline < 0 ? source.length : newline + 1;
     }
-    if (!source.length) return [];
-    return this.validateTokens(source, tokens);
+    return source.length ? this.validateTokens(source, tokens) : [];
   }
 
   static tokenizeInline(source, start, end, tokens) {
@@ -57,11 +76,11 @@ export class MarkdownLexer extends Lexer {
     let i = start;
     while (i < end) {
       const patterns = [
-        ['code', /^`+[^\n]*?`+/],
+        ['code', /^\`+[^\n]*?\`+/],
         ['strong', /^\*\*[^*\n]+\*\*|^__[^_\n]+__/],
         ['emphasis', /^\*[^*\n]+\*|^_[^_\n]+_/],
-        ['link', /^\[[^\]\n]+\]\([^\s)]+(?:\s+"[^"]*")?\)/],
-        ['image', /^!\[[^\]\n]*\]\([^\s)]+\)/]
+        ['image', /^!\[[^\]\n]*\]\([^\s)]+(?:\s+"[^"]*")?\)/],
+        ['link', /^\[[^\]\n]+\]\([^\s)]+(?:\s+"[^"]*")?\)/]
       ];
       let matched = false;
       for (const [type, pattern] of patterns) {
@@ -80,5 +99,4 @@ export class MarkdownLexer extends Lexer {
     }
   }
 }
-
 export default MarkdownLexer;
