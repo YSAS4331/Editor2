@@ -60,7 +60,7 @@ export class Tooltip {
         color: var(--one-fg, #383a42);
         box-shadow: 0 5px 18px rgba(0,0,0,.18);
         font: 12px/1.5 system-ui, sans-serif;
-        white-space: normal;
+        white-space: pre-line;
         overflow-wrap: anywhere;
         pointer-events: none;
         user-select: text;
