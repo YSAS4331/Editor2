@@ -668,8 +668,49 @@ class Editor extends HTMLElement {
     this.#emitInput('insertText');
   }
 
-  refresh() {
-    this.#render();
+  refresh({ mode = 'render' } = {}) {
+    const modes = new Set(['render', 'layout', 'analysis', 'all']);
+    if (!modes.has(mode)) {
+      throw new TypeError(`Unknown refresh mode: ${mode}`);
+    }
+
+    if (mode === 'analysis' || mode === 'all') {
+      // Explicit analysis refreshes invalidate every dependent language cache.
+      this.#tokenCache = null;
+      this.#tokenSource = null;
+      this.#tokenLanguage = null;
+      this.#parseCache = null;
+      this.#parseSourceText = null;
+      this.#parseTokens = null;
+      this.#analysisCache = null;
+      this.#analysisParsed = null;
+      this.#analysisSourceText = null;
+      this.#diagnosticManager.reset();
+      this.#diagnosticSource = null;
+      this.#renderedHighlight = null;
+    }
+
+    const source = this.#core.document.getText();
+    if (mode === 'render' && this.#renderedHighlight?.source === source) {
+      // Reuse the latest token/AST result for visual-only changes such as themes.
+      this.#view.render({
+        source,
+        language: this.#lang,
+        tokens: this.#renderedHighlight.tokens,
+        styles: this.#language?.styles ?? {},
+        diagnostics: this.#getVisibleDiagnostics(source),
+        diagnosticDiff: this.#diagnosticManager.getDiff(),
+        folding: this.#folding
+      });
+    } else {
+      // Layout/analysis refreshes rebuild the view model; cached language results
+      // are reused unless analysis was explicitly requested.
+      this.#render();
+    }
+
+    if (mode === 'layout' || mode === 'all') {
+      this.#view.refreshLayout();
+    }
     return this;
   }
 
