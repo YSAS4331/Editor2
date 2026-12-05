@@ -145,6 +145,7 @@ const STYLE = `
       min-width: 0;
       min-height: 0;
       overflow: hidden;
+      cursor: default;
     }
     .surface > textarea, .surface > pre {
       position: absolute;
@@ -158,6 +159,7 @@ const STYLE = `
       font: inherit;
       line-height: inherit;
       letter-spacing: inherit;
+      cursor: inherit;
       tab-size: 2;
       white-space: pre;
       overflow-x: auto;
@@ -225,6 +227,7 @@ const STYLE = `
     }
     textarea {
       z-index: 1;
+      cursor: inherit;
       resize: none;
       color: transparent;
       -webkit-text-fill-color: transparent;
@@ -232,6 +235,7 @@ const STYLE = `
       background: transparent;
       appearance: none;
     }
+    .surface.text-cursor, .surface.text-cursor textarea { cursor: text; }
     textarea::selection {
       color: transparent;
       -webkit-text-fill-color: transparent;
@@ -436,7 +440,12 @@ export class EditorView {
     this.#surface.addEventListener('pointermove', event => {
       if (event.pointerType === 'mouse' && !this.#pointerSelection) {
         const hoverHit = this.#renderer?.getPositionAtCoordinates?.(event.clientX, event.clientY);
-        if (hoverHit && Number.isInteger(hoverHit.offset)) this.#onHover(hoverHit.offset, event);
+        const source = this.#core.document.getText();
+        const offset = hoverHit?.offset;
+        const overText = Number.isInteger(offset) && offset >= 0 &&
+          offset < source.length && source[offset] !== '\\n' && source[offset] !== '\\r';
+        this.#surface.classList.toggle('text-cursor', overText);
+        if (hoverHit && Number.isInteger(offset)) this.#onHover(offset, event);
         else this.#onHoverEnd();
       }
       const drag = this.#pointerSelection;
@@ -453,7 +462,10 @@ export class EditorView {
       this.#syncRenderSelection();
       this.renderGutter();
     });
-    this.#surface.addEventListener('pointerleave', () => this.#onHoverEnd());
+    this.#surface.addEventListener('pointerleave', () => {
+      this.#surface.classList.remove('text-cursor');
+      this.#onHoverEnd();
+    });
     const finishPointerSelection = event => {
       if (!this.#pointerSelection ||
           this.#pointerSelection.pointerId !== event.pointerId) return;
