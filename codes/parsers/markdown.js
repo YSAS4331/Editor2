@@ -37,6 +37,16 @@ function parseInline(source, start, end, refs) {
   while (i < end) {
     const rest = source.slice(i, end);
     let m;
+    if ((m = rest.match(/^(\*\*\*|___)(?=\S)([\s\S]*?\S)\1/))) {
+      flush(i);
+      const outerEnd = i + m[0].length;
+      add('Emphasis', i, outerEnd, {
+        children: [make('Strong', i + 1, outerEnd - 1, {
+          children: [make('Text', i + 3, outerEnd - 3, { value: source.slice(i + 3, outerEnd - 3) })]
+        })]
+      });
+      i = outerEnd; plain = i; continue;
+    }
     if ((m = rest.match(/^(`+)([\s\S]*?)\1(?!`)/))) {
       const raw = m[2].replace(/\n/g, ' ');
       const value = raw.length > 1 && raw.startsWith(' ') && raw.endsWith(' ') && raw.trim() ? raw.slice(1, -1) : raw;
@@ -190,10 +200,19 @@ export class MarkdownParser extends Parser {
 
         const paragraph = [line];
         let j = i + 1;
-        while (j < input.length && !blank(input[j]) && !heading(input[j]) && !fence(input[j]) && !list(input[j]) && !quote(input[j]) && !rule(input[j])) paragraph.push(input[j++]);
-        if (j < input.length && /^ {0,3}(?:=+|-+)[ \t]*$/.test(input[j].text)) {
+        const setextUnderline = value => /^ {0,3}(?:=+|-+)[ \t]*$/.test(value);
+        while (j < input.length && !blank(input[j]) && !heading(input[j]) && !fence(input[j]) && !list(input[j]) && !quote(input[j]) && !rule(input[j]) && !setextUnderline(input[j].text)) paragraph.push(input[j++]);
+        if (j < input.length && setextUnderline(input[j].text)) {
           const underline = input[j].text.trim();
           const start = line.start + (line.text.match(/^ */)[0].length);
+          const end = paragraph.at(-1).end;
+          out.push(make('Heading', line.start, input[j].end, {
+            depth: underline[0] === '=' ? 1 : 2,
+            children: parseInline(source, start, end, refs)
+          }));
+          i = j + 1; continue;
+        }
+        const start = line.start + (line.text.match(/^ */)[0].length);
           out.push(make('Heading', line.start, input[j].end, { depth: underline[0] === '=' ? 1 : 2, children: parseInline(source, start, line.end, refs) }));
           i = j + 1; continue;
         }
