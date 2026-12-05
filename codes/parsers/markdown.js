@@ -213,10 +213,6 @@ export class MarkdownParser extends Parser {
           i = j + 1; continue;
         }
         const start = line.start + (line.text.match(/^ */)[0].length);
-          out.push(make('Heading', line.start, input[j].end, { depth: underline[0] === '=' ? 1 : 2, children: parseInline(source, start, line.end, refs) }));
-          i = j + 1; continue;
-        }
-        const start = line.start + (line.text.match(/^ */)[0].length);
         const end = paragraph.at(-1).end;
         out.push(make('Paragraph', line.start, paragraph.at(-1).next, { children: parseInline(source, start, end, refs) }));
         i = j;
