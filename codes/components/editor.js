@@ -92,6 +92,9 @@ class Editor extends HTMLElement {
   #editorSettings = Object.freeze({});
   #performanceStats = Object.freeze({});
   #renderedHighlight = null;
+  #hoverTooltipKey = null;
+  #hoverTooltipText = '';
+  #hoverTooltipRequest = 0;
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open', delegatesFocus: true });
@@ -113,7 +116,9 @@ class Editor extends HTMLElement {
       onRender: () => this.#render(),
       getWordRange: offset => this.#getDoubleClickRange(offset),
       getLineRange: offset => this.#getTripleClickRange(offset),
-      onFoldToggle: id => this.toggleFold(id, { preserveCursor: true })
+      onFoldToggle: id => this.toggleFold(id, { preserveCursor: true }),
+      onHover: (offset, event) => this.#handleHover(offset, event),
+      onHoverEnd: () => this.#hideHoverTooltip()
     });
     this.#input = this.#view.input;
     this.#tooltip = new Tooltip(this.#root.querySelector('.surface'));
@@ -1197,6 +1202,103 @@ class Editor extends HTMLElement {
       data: null
     }));
     this.dispatchEvent(new Event('change', { bubbles: true, composed: true }));
+  }
+
+  #hideHoverTooltip() {
+    this.#hoverTooltipRequest++;
+    this.#hoverTooltipKey = null;
+    this.#hoverTooltipText = '';
+    this.#tooltip.hide();
+  }
+
+  async #handleHover(offset, event) {
+    if (!event || event.pointerType !== 'mouse' || !this.#connected) return;
+    const source = this.value;
+    if (!Number.isInteger(offset) || offset < 0 || offset > source.length) {
+      this.#hideHoverTooltip();
+      return;
+    }
+
+    const tokens = this.#tokenizeSource(source);
+    const token = tokens.find(item => item.start <= offset && offset < item.end) ??
+      tokens.find(item => item.start < offset && offset <= item.end);
+    if (!token || ['plain', 'text', 'comment', 'string', 'template', 'regex'].includes(token.type)) {
+      this.#hideHoverTooltip();
+      return;
+    }
+
+    const language = this.#lang;
+    const tokenValue = String(token.value ?? '');
+    let key = language + ':' + token.type + ':' + token.start + ':' + token.end;
+    let description = '';
+
+    if (language === 'javascript' || language === 'js' || language === 'mjs' || language === 'cjs') {
+      if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(tokenValue)) {
+        this.#hideHoverTooltip();
+        return;
+      }
+      const request = ++this.#hoverTooltipRequest;
+      let analysis = null;
+      try { analysis = await this.analyze(); } catch {}
+      if (request !== this.#hoverTooltipRequest || source !== this.value) return;
+      const symbol = (analysis?.symbols ?? []).find(item => item.name === tokenValue &&
+        item.start <= token.start && item.end >= token.end) ??
+        (analysis?.symbols ?? []).find(item => item.name === tokenValue);
+      description = symbol
+        ? [symbol.kind || 'Symbol', symbol.scope ? 'Scope: ' + symbol.scope : '',
+            Number.isInteger(symbol.start) ? 'Declared at offset ' + symbol.start : '']
+            .filter(Boolean).join('\n')
+        : token.type === 'keyword' ? 'JavaScript keyword' :
+          token.type === 'function' ? 'Function' :
+          token.type === 'className' ? 'Class' :
+          token.type === 'property' ? 'Property' : 'JavaScript ' + token.type;
+    } else if (language === 'html' || language === 'htm' || language === 'xhtml') {
+      const parsed = await this.parse();
+      if (source !== this.value) return;
+      let bestElement = null;
+      let bestAttribute = null;
+      const visited = new Set();
+      const visit = node => {
+        if (!node || typeof node !== 'object' || visited.has(node)) return;
+        visited.add(node);
+        if (Array.isArray(node)) { node.forEach(visit); return; }
+        if (node.type === 'Element' && node.start <= offset && offset <= (node.openEnd ?? node.end)) {
+          if (!bestElement || node.end - node.start < bestElement.end - bestElement.start) bestElement = node;
+          for (const attribute of node.attributes ?? []) {
+            if (attribute.start <= offset && offset <= attribute.end) bestAttribute = attribute;
+          }
+        }
+        for (const [name, child] of Object.entries(node)) {
+          if (name !== 'parent' && child && typeof child === 'object') visit(child);
+        }
+      };
+      visit(parsed?.ast);
+      if (bestAttribute) {
+        key += ':attribute:' + bestAttribute.start;
+        description = 'HTML attribute' + (bestElement ? ' on <' + bestElement.tagName + '>' : '');
+      } else if (bestElement) {
+        key += ':element:' + bestElement.start;
+        description = 'HTML element';
+      } else {
+        this.#hideHoverTooltip();
+        return;
+      }
+    } else {
+      this.#hideHoverTooltip();
+      return;
+    }
+
+    if (key !== this.#hoverTooltipKey) {
+      this.#hoverTooltipKey = key;
+      this.#hoverTooltipText = tokenValue + '\n' + description;
+    }
+    this.#tooltip.show({
+      content: this.#hoverTooltipText,
+      x: event.clientX,
+      y: event.clientY,
+      placement: 'cursor',
+      offset: 0
+    });
   }
 
   #bindEvents() {
