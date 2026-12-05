@@ -2,7 +2,7 @@ import { MarkdownLexer } from '../../lexers/markdown.js';
 import { MarkdownParser } from '../../parsers/markdown.js';
 import { collectFoldingRanges } from '../folding.js';
 
-const FOLDABLE_NODES = new Set(['CodeBlock']);
+const FOLDABLE_NODES = new Set(['CodeBlock', 'List', 'Blockquote']);
 
 export const MarkdownLanguage = Object.freeze({
   id: 'markdown',
