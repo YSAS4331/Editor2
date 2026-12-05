@@ -1346,7 +1346,7 @@ class Editor extends HTMLElement {
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
     try {
-      if (this.#language?.hover?.provide || this.#extensions.hasHoverProvider?.()) {
+      if (this.#language?.hover?.provide || this.#extensions.provideHover) {
         analysis = await this.analyze();
       }
     } catch (error) {
