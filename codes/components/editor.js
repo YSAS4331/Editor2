@@ -1230,6 +1230,16 @@ class Editor extends HTMLElement {
     const language = this.#lang;
     const tokenValue = String(token.value ?? '');
     let key = language + ':' + token.type + ':' + token.start + ':' + token.end;
+    if (key === this.#hoverTooltipKey && this.#hoverTooltipText) {
+      this.#tooltip.show({
+        content: this.#hoverTooltipText,
+        x: event.clientX,
+        y: event.clientY,
+        placement: 'cursor',
+        offset: 0
+      });
+      return;
+    }
     let description = '';
 
     if (language === 'javascript' || language === 'js' || language === 'mjs' || language === 'cjs') {
