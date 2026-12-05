@@ -19,8 +19,7 @@ export class TooltipLexer extends MarkdownLexer {
         continue;
       }
 
-      const value = token.value;
-      const pattern = /\\{\\/([a-z][\\w-]*)?\\}|\\{([a-z][\\w-]*):([a-z][\\w-]*)\\}/gi;
+      const pattern = /\{\/([a-z][\w-]*)?\}|\{([a-z][\w-]*):([a-z][\w-]*)\}/gi;
       let cursor = 0;
       let match;
 
@@ -28,7 +27,7 @@ export class TooltipLexer extends MarkdownLexer {
         if (end > start) tokens.push(this.createToken(source, type, start, end));
       };
 
-      while ((match = pattern.exec(value))) {
+      while ((match = pattern.exec(token.value))) {
         const start = token.start + match.index;
         const end = start + match[0].length;
         push('text', token.start + cursor, start);
@@ -37,9 +36,11 @@ export class TooltipLexer extends MarkdownLexer {
           push('dsl-delimiter', start, start + 2);
           push('dsl-directive', start + 2, end - 1);
           push('dsl-delimiter', end - 1, end);
+        } else if (match[0] === '{/}') {
+          push('dsl-delimiter', start, end);
         } else {
           const nameStart = start + 1;
-          const colon = match[2].length + 1 + start;
+          const colon = start + match[2].length + 1;
           push('dsl-delimiter', start, nameStart);
           push('dsl-directive', nameStart, colon);
           push('dsl-delimiter', colon, colon + 1);
