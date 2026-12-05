@@ -137,7 +137,15 @@ class Editor extends HTMLElement {
         const definition = languageRegistry.get(language) ?? this.#language;
         try {
           return {
-            tokens: Lexer.tokenize(code, {}),
+            tokens: Lexer.tokenize(code, {
+              type: this.#type,
+              ...((definition?.id ?? language) === 'javascript'
+                ? { sourceType: this.#type || 'script' } : {}),
+              getLanguageServices: id => ({
+                lexer: lexerRegistry.get(id),
+                parser: parserRegistry.get(id)
+              })
+            }),
             styles: definition?.styles ?? {}
           };
         } catch (error) {
@@ -1286,12 +1294,10 @@ class Editor extends HTMLElement {
 
     const start = this.#input.selectionStart;
     const end = this.#input.selectionEnd;
-    const selected = start !== end && !this.#input.isComposing &&
-      offset >= start && offset < end
-      ? source.slice(start, end)
-      : '';
+    const wordRange = this.#input.isComposing ? null : this.#getDoubleClickRange(offset);
+    const selected = wordRange ? source.slice(wordRange.start, wordRange.end) : '';
     const selection = selected && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)
-      ? Object.freeze({ start, end, text: selected })
+      ? Object.freeze({ start: wordRange.start, end: wordRange.end, text: selected })
       : null;
 
     const request = ++this.#hoverTooltipRequest;
