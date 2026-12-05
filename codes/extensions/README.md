@@ -305,6 +305,7 @@ The current implementation registers these built-in extensions:
 | `Emmet` | Emmet abbreviation completion and expansion. |
 | `TabStops` | Tab / Shift+Tab navigation through insertion-provided selection ranges. |
 | `BracketPairColorizer` | Colors matching bracket pairs using decorations; accepts a `colors` option and exposes `setColors(colors)`. |
+| `JSDoc` | Parses JSDoc blocks, associates documentation with JavaScript AST declarations, collects typedef metadata, and contributes tag completion. |
 
 Built-ins use the same extension host and lifecycle as third-party extensions.
 
