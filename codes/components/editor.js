@@ -1251,8 +1251,6 @@ class Editor extends HTMLElement {
       return;
     }
 
-    // Hover tooltips are reserved for actionable diagnostics. Symbol,
-    // keyword, element, and attribute information must not appear on hover.
     const diagnostic = this.#diagnosticSource === source
       ? this.#diagnosticManager.getDiagnostics().find(item =>
           ['error', 'warning'].includes(String(item.severity).toLowerCase()) &&
@@ -1297,11 +1295,16 @@ class Editor extends HTMLElement {
     const pointerRange = this.#input.isComposing ? null : this.#getDoubleClickRange(offset);
     // Preserve an explicit text selection; otherwise resolve the word under
     // the pointer so ordinary hover remains available without selecting text.
-    const selectedRange = start !== end
+    const explicitRange = start !== end
       ? { start: Math.min(start, end), end: Math.max(start, end) }
+      : null;
+    const explicitText = explicitRange ? source.slice(explicitRange.start, explicitRange.end) : '';
+    const isIdentifier = value => /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(value);
+    const selectedRange = explicitRange && isIdentifier(explicitText)
+      ? explicitRange
       : pointerRange;
     const selected = selectedRange ? source.slice(selectedRange.start, selectedRange.end) : '';
-    const selection = selected && /^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(selected)
+    const selection = selected && isIdentifier(selected)
       ? Object.freeze({ start: selectedRange.start, end: selectedRange.end, text: selected })
       : null;
 
