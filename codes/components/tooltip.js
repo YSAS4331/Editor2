@@ -22,7 +22,6 @@ export class Tooltip {
     this.#element.style.cssText = [
       'position:absolute',
       'z-index:40',
-      'display:block',
       'max-width:min(360px,calc(100% - 16px))',
       'max-height:min(240px,calc(100% - 16px))',
       'overflow:auto',
