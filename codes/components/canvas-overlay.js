@@ -85,10 +85,17 @@ export class CanvasOverlay {
     const maxWidth = Math.min(this.#options.maxWidth || 360, Math.max(120, width - 16));
     ctx.font = font;
 
-    const measured = this.#rows.map(row => {
-      const text = String(row.text ?? '');
-      return { ...row, text, width: Math.min(maxWidth - padding * 2, ctx.measureText(text).width) };
-    });
+    const measureRuns = row => {
+      const runs = Array.isArray(row.runs) && row.runs.length
+        ? row.runs : [{ text: String(row.text ?? ''), font: row.font, color: row.color }];
+      let total = 0;
+      for (const run of runs) {
+        ctx.font = run.font || row.font || font;
+        total += ctx.measureText(String(run.text ?? '')).width;
+      }
+      return { ...row, runs, width: Math.min(maxWidth - padding * 2, total) };
+    };
+    const measured = this.#rows.map(measureRuns);
     const boxWidth = Math.min(maxWidth, Math.max(180, ...measured.map(row => row.width + padding * 2)));
     const maxHeight = Math.min(this.#options.maxHeight || 240, height - 16);
     const visibleRows = Math.max(1, Math.floor((maxHeight - padding * 2) / lineHeight));
@@ -126,14 +133,33 @@ export class CanvasOverlay {
         ctx.strokeStyle = border;
         ctx.beginPath(); ctx.moveTo(x + padding, top); ctx.lineTo(x + boxWidth - padding, top); ctx.stroke();
       }
-      ctx.font = row.font || font;
-      ctx.fillStyle = row.color || (row.muted ? muted : fg);
       ctx.textBaseline = 'middle';
-      const text = row.text;
       const maxTextWidth = boxWidth - padding * 2 - (row.detail ? 66 : 0);
-      let shown = text;
-      while (shown.length > 1 && ctx.measureText(shown).width > maxTextWidth) shown = shown.slice(0, -2) + '…';
-      ctx.fillText(shown, x + padding, top + lineHeight / 2, maxTextWidth);
+      let runX = x + padding;
+      let remainingWidth = maxTextWidth;
+      for (const run of row.runs) {
+        if (remainingWidth <= 0) break;
+        const text = String(run.text ?? '');
+        ctx.font = run.font || row.font || font;
+        const measuredWidth = ctx.measureText(text).width;
+        const drawWidth = Math.min(remainingWidth, measuredWidth);
+        if (run.background) {
+          ctx.fillStyle = run.background;
+          ctx.fillRect(runX - 2, top + 2, Math.min(remainingWidth, measuredWidth) + 4, lineHeight - 4);
+        }
+        ctx.fillStyle = run.color || row.color || (row.muted ? muted : fg);
+        ctx.fillText(text, runX, top + lineHeight / 2, remainingWidth);
+        if (run.underline) {
+          ctx.strokeStyle = run.color || row.color || fg;
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(runX, top + lineHeight - 4);
+          ctx.lineTo(runX + drawWidth, top + lineHeight - 4);
+          ctx.stroke();
+        }
+        runX += drawWidth;
+        remainingWidth -= drawWidth;
+      }
       if (row.detail) {
         ctx.font = '10px ui-monospace, monospace';
         ctx.fillStyle = muted;
