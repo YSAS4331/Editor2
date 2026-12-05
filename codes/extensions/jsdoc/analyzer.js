@@ -2,7 +2,7 @@ import { parseJSDoc } from './parser.js';
 
 const DECLARATIONS = new Set([
   'FunctionDeclaration','FunctionExpression','ArrowFunctionExpression',
-  'ClassDeclaration','ClassExpression','VariableDeclaration','VariableDeclarator',
+  'ClassDeclaration','ClassExpression','VariableDeclarator',
   'MethodDefinition','PropertyDefinition'
 ]);
 
@@ -25,10 +25,8 @@ export function analyzeJSDoc(source, ast = null) {
   const declarations = [];
   if (ast) walk(ast, (node, parent, key) => {
     if (!DECLARATIONS.has(node.type)) return;
-    if (node.type === 'VariableDeclaration') {
-      for (const item of node.declarations ?? []) declarations.push({
-        node: item, parent: node, name: declarationName(item.id), start: item.start, end: item.end
-      });
+    if (node.type === 'VariableDeclarator') {
+      declarations.push({ node, parent, name: declarationName(node.id), start: node.start, end: node.end });
       return;
     }
     declarations.push({ node, parent, name: declarationName(node), start: node.start, end: node.end });
