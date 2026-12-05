@@ -65,12 +65,16 @@ export class CanvasOverlay {
     if (!this.#visible || !this.#context) return;
     const surfaceRect = this.#surface.getBoundingClientRect();
     const dpr = Math.max(1, this.#surface.ownerDocument.defaultView?.devicePixelRatio || 1);
+    // Supersample the overlay so small tooltip/completion text stays crisp even
+    // on displays reporting DPR=1 (or when browser zoom introduces fractional DPR).
+    const qualityScale = 2;
+    const pixelScale = dpr * qualityScale;
     const width = Math.max(1, surfaceRect.width);
     const height = Math.max(1, surfaceRect.height);
-    this.#canvas.width = Math.round(width * dpr);
-    this.#canvas.height = Math.round(height * dpr);
+    this.#canvas.width = Math.round(width * pixelScale);
+    this.#canvas.height = Math.round(height * pixelScale);
     const ctx = this.#context;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.setTransform(pixelScale, 0, 0, pixelScale, 0, 0);
     ctx.clearRect(0, 0, width, height);
 
     const style = this.#surface.ownerDocument.defaultView.getComputedStyle(this.#surface);
