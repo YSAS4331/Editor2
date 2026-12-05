@@ -14,7 +14,9 @@ const loaders = new Map([
   ['json', () => import('./json/index.js')],
   ['jsonc', () => import('./jsonc/index.js')],
   ['markup', () => import('./markup/index.js')],
-  ['html', () => import('./html/index.js')]
+  ['html', () => import('./html/index.js')],
+  ['markdown', () => import('./markdown/index.js')],
+  ['tooltip', () => import('./tooltip/index.js')]
 ]);
 
 const aliases = new Map([
@@ -22,6 +24,8 @@ const aliases = new Map([
   ['javascript', 'javascript'], ['js', 'javascript'], ['mjs', 'javascript'], ['cjs', 'javascript'],
   ['json', 'json'], ['jsonc', 'jsonc'],
   ['markup', 'markup'],
+  ['markdown', 'markdown'], ['md', 'markdown'],
+  ['tooltip', 'tooltip'],
   ['html', 'html'], ['htm', 'html'], ['xhtml', 'html']
 ]);
 
