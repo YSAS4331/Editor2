@@ -93,7 +93,7 @@ export class MarkdownParser extends Parser {
       let i = 0;
       while (i < input.length) {
         const line = input[i];
-        if (blank(line)) { i++; continue; }
+        if (blank(line) || referenceDefinition(line)) { i++; continue; }
         const f = fence(line);
         if (f) {
           const marker = f[1], body = [];
