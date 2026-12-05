@@ -11,16 +11,16 @@ export function createJSDocCompletionRule() {
     showWithoutPrefix: true,
     match({ source, position, language }) {
       if (!['javascript','js','jsx','typescript','ts'].includes(String(language?.id ?? language?.name ?? 'javascript').toLowerCase())) return false;
-      const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+      const lineStart = source.lastIndexOf('\n', position - 1) + 1;
       const before = source.slice(lineStart, position);
       const open = source.lastIndexOf('/**', position);
       const close = source.lastIndexOf('*/', position);
-      return open >= 0 && open > close && /^\\s*\\*?\\s*@?[\\w-]*$/.test(before);
+      return open >= 0 && open > close && /^\s*\*?\s*@?[\w-]*$/.test(before);
     },
     items({ source, position }) {
-      const lineStart = source.lastIndexOf('\\n', position - 1) + 1;
+      const lineStart = source.lastIndexOf('\n', position - 1) + 1;
       const line = source.slice(lineStart, position);
-      const match = line.match(/@([\\w-]*)$/);
+      const match = line.match(/@([\w-]*)$/);
       const prefix = match?.[1] ?? '';
       return TAGS.filter(tag => tag.startsWith(prefix)).map(tag => ({
         label: '@' + tag,
