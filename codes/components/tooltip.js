@@ -83,6 +83,11 @@ export class Tooltip {
         white-space: pre;
       }
       .tooltip .signature code { padding: 0; background: none; font: inherit; }
+      .tooltip .signature.bottom {
+        margin: 8px -12px -9px;
+        border-top: 1px solid var(--one-panel-border, var(--one-border, #c0c7d1));
+        border-bottom: 0;
+      }
       .tooltip .signature .token-keyword,
       .tooltip .signature .token-contextualKeyword,
       .tooltip .signature .token-boolean,
@@ -240,7 +245,7 @@ export class Tooltip {
     }
   }
 
-  show({ content, signature = null, x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
+  show({ content, signature = null, signaturePlacement = 'top', x, y, anchor, placement = 'top', offset = 10, maxWidth } = {}) {
     if (content == null && signature == null) throw new TypeError('Tooltip content or signature is required');
 
     let pointX = x;
@@ -256,9 +261,10 @@ export class Tooltip {
 
     const document = this.#surface.ownerDocument;
     const children = [];
+    let signatureNode = null;
     if (signature && typeof signature.code === 'string') {
       const pre = document.createElement('pre');
-      pre.className = 'signature';
+      pre.className = signaturePlacement === 'bottom' ? 'signature bottom' : 'signature';
       const code = document.createElement('code');
       const language = String(signature.language ?? '');
       const highlighted = this.#tokenize?.(signature.code, language);
@@ -275,7 +281,7 @@ export class Tooltip {
         code.textContent = signature.code;
       }
       pre.append(code);
-      children.push(pre);
+      signatureNode = pre;
     }
     if (content != null) {
       if (typeof content === 'string' || typeof content === 'number') {
@@ -289,6 +295,10 @@ export class Tooltip {
       } else {
         throw new TypeError('Tooltip content must be text, a DOM Node, or a parsed Tooltip AST');
       }
+    }
+    if (signatureNode) {
+      if (signaturePlacement === 'bottom') children.push(signatureNode);
+      else children.unshift(signatureNode);
     }
     this.#element.replaceChildren(...children);
 
