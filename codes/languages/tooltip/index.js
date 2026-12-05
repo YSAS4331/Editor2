@@ -7,6 +7,7 @@ export const TooltipLanguage = Object.freeze({
   lexer: TooltipLexer,
   parser: TooltipParser,
   styles: Object.freeze({
+    'dsl-delimiter': 'var(--one-punc)',
     'dsl-directive': 'var(--one-keyword)',
     'dsl-value': 'var(--one-string)'
   }),
