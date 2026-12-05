@@ -1280,7 +1280,7 @@ class Editor extends HTMLElement {
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
     try {
-      if (this.#language?.hover?.provide || this.#extensions.hasHoverProviders()) {
+      if (this.#language?.hover?.provide) {
         analysis = await this.analyze();
       }
     } catch (error) {
