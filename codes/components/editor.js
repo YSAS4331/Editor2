@@ -1114,8 +1114,8 @@ class Editor extends HTMLElement {
   #getTripleClickRange(offset) {
     const source = this.#core.document.getText();
     const position = Math.max(0, Math.min(source.length, offset));
-    const start = source.lastIndexOf('\\n', position - 1) + 1;
-    const lineBreak = source.indexOf('\\n', position);
+    const start = source.lastIndexOf('\n', position - 1) + 1;
+    const lineBreak = source.indexOf('\n', position);
     return { start, end: lineBreak === -1 ? source.length : lineBreak + 1 };
   }
 
