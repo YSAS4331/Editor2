@@ -69,6 +69,52 @@ const findBindingNode = (pattern, target, name) => {
   return false;
 };
 
+const getAssociationAtIdentifier = (result, identifier) => {
+  for (const association of result.associations) {
+    const target = association.target;
+    const declarationNode = target?.id ?? target?.key;
+    if (declarationNode?.name === identifier.text &&
+        declarationNode.start === identifier.start &&
+        declarationNode.end === identifier.end) {
+      return { association, parameter: null, symbolName: identifier.text };
+    }
+    for (const param of target?.params ?? []) {
+      const findAtRange = pattern => {
+        if (!pattern || typeof pattern !== 'object') return null;
+        if (pattern.type === 'Identifier' &&
+            pattern.name === identifier.text &&
+            pattern.start === identifier.start &&
+            pattern.end === identifier.end) return pattern;
+        if (pattern.type === 'RestElement') return findAtRange(pattern.argument);
+        if (pattern.type === 'AssignmentPattern') return findAtRange(pattern.left);
+        if (pattern.type === 'ArrayPattern') {
+          for (const item of pattern.elements ?? []) {
+            const found = findAtRange(item);
+            if (found) return found;
+          }
+        }
+        if (pattern.type === 'ObjectPattern') {
+          for (const property of pattern.properties ?? []) {
+            const found = findAtRange(property.type === 'RestElement'
+              ? property.argument : property.value);
+            if (found) return found;
+          }
+        }
+        return null;
+      };
+      const binding = findAtRange(param);
+      if (!binding) continue;
+      const tag = association.doc.tags.find(item =>
+        ['param', 'arg', 'argument'].includes(item.name) &&
+        (item.namePath === identifier.text ||
+          item.namePath?.split('.').at(-1) === identifier.text)
+      );
+      if (tag) return { association, parameter: tag, symbolName: identifier.text };
+    }
+  }
+  return null;
+};
+
 const getAssociation = (result, symbol) => {
   const declaration = symbol.declaration;
   if (!declaration) return null;
@@ -132,12 +178,16 @@ export const JSDocExtension = Object.freeze({
         const result = await analyze(hoverContext.source);
         const symbol = (hoverContext.symbols ?? []).find(item =>
           isMatchingIdentifier(item, identifier)
-        );
-        if (!symbol) return null;
+        ) ?? null;
 
-        const match = getAssociation(result, symbol);
+        // Prefer semantic symbol binding, but keep JSDoc usable even when a
+        // language analyzer omits or reshapes a symbol reference. Declaration
+        // and parameter identifiers can be resolved directly from the parsed AST.
+        const match = (symbol ? getAssociation(result, symbol) : null) ??
+          getAssociationAtIdentifier(result, identifier);
         if (!match) return null;
         const { association, parameter } = match;
+        const symbolName = symbol?.name ?? match.symbolName;
         const tags = association.doc.tags;
         const isFunction = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition'].includes(association.target?.type);
         const typeTag = parameter ?? tags.find(tag =>
@@ -150,9 +200,9 @@ export const JSDocExtension = Object.freeze({
           .filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath)
           .map(tag => `${tag.namePath}: ${formatType(tag.type) ?? 'unknown'}`);
         const summary = parameter
-          ? `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`
+          ? `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`
           : isFunction
-            ? `(function) ${symbol.name}(${documentedParams.join(', ')})${type ? `: ${type}` : ''}`
+            ? `(function) ${symbolName}(${documentedParams.join(', ')})${type ? `: ${type}` : ''}`
             : `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`;
 
         const lines = [`**${summary}**`];
