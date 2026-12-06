@@ -14,19 +14,20 @@ export function getCSSNestingContext(ast, offset) {
 
   const path = [];
   const visit = node => {
-    if (!node || node.type !== 'Rule'
-      || !Number.isFinite(node.start) || !Number.isFinite(node.end)
+    if (!node || !Number.isFinite(node.start) || !Number.isFinite(node.end)
       || offset < node.start || offset > node.end) return false;
 
-    path.push(node);
+    const isRule = node.type === 'Rule';
+    if (isRule) path.push(node);
+
     for (const child of node.children ?? []) {
-      if (child.type === 'Rule' && visit(child)) break;
+      if (visit(child)) return true;
     }
     return true;
   };
 
   for (const child of ast.children ?? []) {
-    if (child.type === 'Rule' && visit(child)) break;
+    if (visit(child)) break;
   }
 
   if (!path.length) return null;
@@ -43,7 +44,6 @@ export function getCSSNestingContext(ast, offset) {
     depth: path.length
   });
 }
-
 const FOLDABLE_NODES = new Set(['Rule', 'AtRule', 'Comment']);
 
 const CSS_PROPERTIES = Object.freeze([
