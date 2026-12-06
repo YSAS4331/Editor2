@@ -42,6 +42,23 @@ function scanSegmentEnd(source, start) {
   return { end: source.length, delimiter: '' };
 }
 
+function hasTopLevelColon(source, start, end) {
+  let parens = 0, brackets = 0, quote = '', comment = false;
+  for (let i = start; i < end; i++) {
+    const c = source[i], next = source[i + 1];
+    if (comment) { if (c === '*' && next === '/') { comment = false; i++; } continue; }
+    if (quote) { if (c === '\\\\') { i++; continue; } if (c === quote) quote = ''; continue; }
+    if (c === '/' && next === '*') { comment = true; i++; continue; }
+    if (c === '"' || c === "'") { quote = c; continue; }
+    if (c === '(') parens++;
+    else if (c === ')') parens = Math.max(0, parens - 1);
+    else if (c === '[') brackets++;
+    else if (c === ']') brackets = Math.max(0, brackets - 1);
+    else if (c === ':' && !parens && !brackets) return true;
+  }
+  return false;
+}
+
 export class CSSLexer extends Lexer {
   static langMap = ['css'];
 
@@ -150,18 +167,27 @@ export class CSSLexer extends Lexer {
       const { end, delimiter } = scanSegmentEnd(source, i);
       const raw = source.slice(i, end);
       const trimmed = raw.trimStart();
+      const parentKind = stack.at(-1).kind;
       const role = trimmed.startsWith('@') ? 'at-rule' :
-        stack.at(-1).kind === 'stylesheet' || stack.at(-1).kind === 'rules' || delimiter === '{'
-          ? 'selector' : 'declaration';
+        delimiter === '{' || parentKind === 'stylesheet' || parentKind === 'rules'
+          ? 'selector'
+          : parentKind === 'mixed'
+            ? (hasTopLevelColon(source, i, end) ? 'declaration' : 'selector')
+            : 'declaration';
       emitSegment(i, end, role);
       i = end;
       if (delimiter === '{') {
         push('punctuation', i, i + 1);
         const isAtRule = trimmed.startsWith('@');
         const atRuleName = isAtRule ? trimmed.match(/^@([\w-]+)/)?.[1]?.toLowerCase() : null;
-        stack.push({ kind: isAtRule
-          ? (['font-face', 'page', 'property', 'counter-style'].includes(atRuleName) ? 'declarations' : 'rules')
-          : 'declarations' });
+        const parentKind = stack.at(-1).kind;
+        const descriptorRule = ['font-face', 'page', 'property', 'counter-style'].includes(atRuleName);
+        stack.push({
+          kind: isAtRule
+            ? (descriptorRule ? 'declarations' :
+              parentKind === 'declarations' || parentKind === 'mixed' ? 'mixed' : 'rules')
+            : 'declarations'
+        });
         i++;
       } else if (delimiter === ';' || delimiter === '}') {
         if (delimiter === ';') { push('punctuation', i, i + 1); i++; }
