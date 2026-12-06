@@ -256,44 +256,76 @@ export const JSDocExtension = Object.freeze({
         const { association, parameter } = match;
         const symbolName = symbol?.name ?? match.symbolName;
         const tags = association.doc.tags;
-        const isFunction = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition'].includes(association.target?.type);
-        const typeTag = parameter ?? tags.find(tag =>
-          tag.name === 'type' ||
-          (['returns', 'return'].includes(tag.name) && isFunction)
+        const target = association.target;
+        const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
+        const isFunction = [
+          'FunctionDeclaration', 'FunctionExpression',
+          'ArrowFunctionExpression', 'MethodDefinition'
+        ].includes(functionNode?.type);
+        const paramTags = tags.filter(tag =>
+          ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath
         );
-        const type = formatType(typeTag?.type);
+        const findParamTag = name => paramTags.find(tag =>
+          tag.namePath === name || tag.namePath?.split('.').at(-1) === name
+        );
         const kind = parameter ? 'parameter' : String(symbol?.kind || 'symbol');
-        const documentedParams = tags
-          .filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath)
-          .map(tag => `${tag.namePath}: ${formatType(tag.type) ?? 'unknown'}`);
-        const summary = parameter
-          ? `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`
-          : isFunction
-            ? `(function) ${symbolName}(${documentedParams.join(', ')})${type ? `: ${type}` : ''}`
-            : `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`;
 
-        const lines = [`**${summary}**`];
-        if (association.doc.description) lines.push(association.doc.description);
-        for (const tag of tags) {
-          const tagType = formatType(tag.type);
-          const formattedType = tagType ? ` {${tagType}}` : '';
-          const name = tag.namePath ? ` ${tag.namePath}` : '';
-          const description = tag.description ? ` — ${tag.description}` : '';
-          lines.push(`**@${tag.name}**${formattedType}${name}${description}`);
+        // Hovering a parameter should describe only that parameter, never the
+        // complete function documentation block.
+        if (parameter) {
+          const type = formatType(parameter.type);
+          return {
+            key: `jsdoc:${association.doc.start}:${association.doc.end}:parameter:${identifier.start}`,
+            content: parameter.description ?? '',
+            signature: {
+              code: `(parameter) ${symbolName}${type ? `: ${type}` : ''}`,
+              language: 'javascript'
+            }
+          };
         }
+
+        if (isFunction) {
+          const functionName = functionNode?.id?.name ?? association.name ?? symbolName;
+          const params = (functionNode?.params ?? []).map(param => {
+            const name = param.type === 'RestElement'
+              ? param.argument?.name
+              : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
+            if (!name) return null;
+            const tag = findParamTag(name);
+            const type = formatType(tag?.type);
+            const optional = tag?.optional || param.type === 'AssignmentPattern';
+            return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
+          }).filter(Boolean);
+          if (!params.length) {
+            for (const tag of paramTags) {
+              const type = formatType(tag.type);
+              params.push(`${tag.namePath}${tag.optional ? '?' : ''}${type ? `: ${type}` : ''}`);
+            }
+          }
+          const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
+          const returnType = formatType(returnTag?.type);
+          const signature = `function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
+          const lines = [];
+          if (association.doc.description) lines.push(association.doc.description);
+          if (returnTag?.description) lines.push(`Returns: ${returnTag.description}`);
+          const deprecated = tags.find(tag => tag.name === 'deprecated');
+          if (deprecated) lines.push(`Deprecated${deprecated.description ? `: ${deprecated.description}` : ''}`);
+          return {
+            key: `jsdoc:${association.doc.start}:${association.doc.end}:function:${identifier.start}`,
+            content: lines.join('\n\n'),
+            signature: { code: signature, language: 'javascript' }
+          };
+        }
+
+        const typeTag = tags.find(tag => tag.name === 'type');
+        const type = formatType(typeTag?.type);
         return {
           key: `jsdoc:${association.doc.start}:${association.doc.end}:${identifier.text}`,
-          content: lines.join('\n\n'),
-          signature: Number.isInteger(association.target?.start) &&
-            Number.isInteger(association.target?.body?.start)
-            ? {
-                code: hoverContext.source.slice(
-                  association.target.start,
-                  association.target.body.start
-                ).trim(),
-                language: 'javascript'
-              }
-            : null
+          content: association.doc.description ?? '',
+          signature: {
+            code: `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`,
+            language: 'javascript'
+          }
         };
       }
     });
