@@ -158,7 +158,7 @@ export class CSSLexer extends Lexer {
       if (delimiter === '{') {
         push('punctuation', i, i + 1);
         const isAtRule = trimmed.startsWith('@');
-        const atRuleName = isAtRule ? trimmed.match(/^@([\\w-]+)/)?.[1]?.toLowerCase() : null;
+        const atRuleName = isAtRule ? trimmed.match(/^@([\w-]+)/)?.[1]?.toLowerCase() : null;
         stack.push({ kind: isAtRule
           ? (['font-face', 'page', 'property', 'counter-style'].includes(atRuleName) ? 'declarations' : 'rules')
           : 'declarations' });
