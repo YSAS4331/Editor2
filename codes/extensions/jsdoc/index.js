@@ -119,10 +119,10 @@ const getSourceAssociationAtIdentifier = (source, identifier, parsed) => {
   const docs = parsed.docs ?? [];
   for (const doc of docs) {
     const rest = source.slice(doc.end);
-    const gap = rest.match(/^\\s*/)?.[0] ?? '';
+    const gap = rest.match(/^\s*/)?.[0] ?? '';
     const declarationStart = doc.end + gap.length;
     const tail = source.slice(declarationStart);
-    const functionMatch = /^(?:export\\s+default\\s+|export\\s+)?(?:async\\s+)?function\\s*([\\w$]+)\\s*\\(/.exec(tail);
+    const functionMatch = /^(?:export\s+default\s+|export\s+)?(?:async\s+)?function\s*([\w$]+)\s*\(/.exec(tail);
     if (!functionMatch) continue;
 
     const name = functionMatch[1];
@@ -150,7 +150,7 @@ const getSourceAssociationAtIdentifier = (source, identifier, parsed) => {
       else if (char === ')' || char === ']' || char === '}') nested--;
       if ((char === ',' && nested === 0) || index === closeParen) {
         const segment = source.slice(segmentStart, index);
-        const match = /^(\\s*(?:\\.\\.\\.)?)([\\w$]+)/.exec(segment);
+        const match = /^(\s*(?:\.\.\.)?)([\w$]+)/.exec(segment);
         if (match) {
           const start = segmentStart + match[1].length;
           paramRanges.push({ name: match[2], start, end: start + match[2].length });
