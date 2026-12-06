@@ -1997,12 +1997,14 @@ class Editor extends HTMLElement {
     } else if (block) {
       const [open, close] = block;
       const hasSelection = selectionStart !== selectionEnd;
+      const lineStart = source.lastIndexOf('\n', selectionStart - 1) + 1;
+      const lineEndIndex = source.indexOf('\n', selectionStart);
+      const lineEnd = lineEndIndex < 0 ? source.length : lineEndIndex;
+      // For a caret on a line, keep indentation outside the HTML comment.
+      // Explicit selections are wrapped exactly as selected.
       const from = hasSelection ? selectionStart :
-        source.lastIndexOf('\n', selectionStart - 1) + 1;
-      const to = hasSelection ? selectionEnd : (() => {
-        const end = source.indexOf('\n', selectionStart);
-        return end < 0 ? source.length : end;
-      })();
+        lineStart + (source.slice(lineStart, lineEnd).match(/^[\\t ]*/)?.[0].length ?? 0);
+      const to = hasSelection ? selectionEnd : lineEnd;
       const selected = source.slice(from, to);
 
       const matchingToken = tokens?.find(token => {
@@ -2018,13 +2020,15 @@ class Editor extends HTMLElement {
       const replacement = alreadyWrapped
         ? selected.slice(0, wrapOffset) +
           selected.slice(wrapOffset + open.length, selected.length - close.length)
-        : open + selected + close;
+        : selected.length
+          ? open + selected + close
+          : open + ' ' + close;
 
       textarea.setRangeText(replacement, from, to, 'select');
       if (!hasSelection) {
         const cursor = alreadyWrapped
           ? from + replacement.length
-          : from + open.length + selected.length;
+          : from + replacement.length;
         textarea.setSelectionRange(cursor, cursor);
       }
     } else {
