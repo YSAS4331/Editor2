@@ -128,7 +128,13 @@ export class JavaScriptParser extends Parser {
     first = Math.max(0, first - 1);
     last = Math.min(previousBody.length - 1, Math.max(last, first) + 1);
 
-    const regionStart = previousBody[first].start;
+    const previousRegionStart = previousBody[first].start;
+    // An edit before the first reparsed statement (for example, inside a leading
+    // block comment) shifts that statement in the new source. The old start
+    // offset must move with it, just like the region end already does.
+    const regionStart = previousRegionStart >= oldEnd
+      ? previousRegionStart + delta
+      : previousRegionStart;
     const oldRegionEnd = previousBody[last].end;
     const regionEnd = oldRegionEnd >= oldEnd ? oldRegionEnd + delta : oldRegionEnd;
     const newRegionEnd = Math.max(regionStart, Math.min(source.length, regionEnd));
@@ -162,9 +168,10 @@ export class JavaScriptParser extends Parser {
     if (isNestedStatement && statementTarget.node.start <= prefix &&
         oldEnd <= statementTarget.node.end) {
       const target = statementTarget.node;
+      const targetStart = target.start >= oldEnd ? target.start + delta : target.start;
       const targetEnd = target.end >= oldEnd ? target.end + delta : target.end;
       const targetTokens = tokens.filter(token =>
-        token.start >= target.start && token.end <= targetEnd
+        token.start >= targetStart && token.end <= targetEnd
       );
       const functionContext = [...(statementTarget.ancestors ?? [])]
         .reverse()
@@ -242,7 +249,7 @@ export class JavaScriptParser extends Parser {
               ? Object.freeze({ start: targetNode.start, end: targetNode.end })
               : null,
             reparseNode: target.type,
-            reparseRange: Object.freeze({ start: target.start, end: targetEnd }),
+            reparseRange: Object.freeze({ start: targetStart, end: targetEnd }),
             reusedBefore: 0,
             reusedAfter: 0,
             replacedTopLevelNodes: 0
