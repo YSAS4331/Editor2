@@ -1325,6 +1325,19 @@ class Editor extends HTMLElement {
     }, 400);
   }
 
+  #getIdentifierAtOffset(offset, source = this.value) {
+    if (!Number.isInteger(offset) || offset < 0 || offset >= source.length) return null;
+    const isIdentifierPart = char => /[\p{L}\p{N}_$]/u.test(char);
+    if (!isIdentifierPart(source[offset]) || /\p{N}/u.test(source[offset])) return null;
+    let start = offset;
+    let end = offset;
+    while (start > 0 && isIdentifierPart(source[start - 1])) start--;
+    while (end < source.length && isIdentifierPart(source[end])) end++;
+    const text = source.slice(start, end);
+    if (!/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(text)) return null;
+    return Object.freeze({ start, end, text });
+  }
+
   async #showHoverProviderTooltip(offset, event) {
     const source = this.value;
     if (!event || !Number.isInteger(offset) || offset < 0 || offset >= source.length) {
@@ -1342,6 +1355,8 @@ class Editor extends HTMLElement {
     const selection = selected && isIdentifier(selected)
       ? Object.freeze({ start: selectedRange.start, end: selectedRange.end, text: selected })
       : null;
+    // Resolve the pointer target centrally; language providers only interpret it.
+    const identifier = this.#getIdentifierAtOffset(offset, source);
 
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
@@ -1363,6 +1378,7 @@ class Editor extends HTMLElement {
       source,
       offset,
       selection,
+      identifier,
       analysis,
       ast: analysis?.ast ?? null,
       symbols: analysis?.symbols ?? [],
