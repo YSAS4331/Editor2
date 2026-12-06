@@ -38,6 +38,33 @@ export class JSDocTypeParser {
     return types.length === 1 ? left : { kind: 'union', types };
   }
 
+  functionType() {
+    const start = this.index;
+    if (!this.take('(')) return null;
+    const parameters = [];
+    this.space();
+    while (!this.peek(')') && this.index < this.source.length) {
+      let rest = this.take('...');
+      const nameMatch = /^[A-Za-z_$][\\w$]*/.exec(this.source.slice(this.index));
+      if (!nameMatch) { this.index = start; return null; }
+      this.index += nameMatch[0].length;
+      const name = nameMatch[0];
+      const optional = this.take('?');
+      if (!this.take(':')) { this.index = start; return null; }
+      const type = this.union();
+      if (!type) { this.index = start; return null; }
+      parameters.push({ name, optional, rest, type });
+      if (!this.take(',')) break;
+    }
+    if (!this.take(')') || !this.take('=>')) {
+      this.index = start;
+      return null;
+    }
+    const returns = this.union();
+    if (!returns) { this.index = start; return null; }
+    return { kind: 'function', parameters, returns };
+  }
+
   primary() {
     this.space();
     let prefix = null;
@@ -45,9 +72,13 @@ export class JSDocTypeParser {
     else if (this.take('!')) prefix = 'nonNullable';
     else if (this.take('...')) prefix = 'rest';
     let value;
-    if (this.take('(')) {
-      value = this.union();
-      if (!value || !this.take(')')) return null;
+    if (this.peek('(')) {
+      value = this.functionType();
+      if (!value) {
+        if (!this.take('(')) return null;
+        value = this.union();
+        if (!value || !this.take(')')) return null;
+      }
     } else if (this.take('{')) {
       const properties = [];
       while (!this.peek('}') && this.index < this.source.length) {
