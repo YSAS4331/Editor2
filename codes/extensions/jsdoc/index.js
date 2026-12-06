@@ -4,7 +4,7 @@ import { parseJSDoc } from './parser.js';
 import { JSDocTypeParser } from './type-parser.js';
 
 const formatType = node => {
-  if (!node) return 'any';
+  if (!node) return null;
   switch (node.kind) {
     case 'name': return node.arguments?.length
       ? `${node.name}<${node.arguments.map(formatType).join(', ')}>`
@@ -15,10 +15,72 @@ const formatType = node => {
     case 'nonNullable': return `!${formatType(node.type)}`;
     case 'rest': return `...${formatType(node.type)}`;
     case 'object': return `{${node.properties.map(item =>
-      `${item.name}${item.optional ? '?' : ''}: ${formatType(item.type)}`
+      `${item.name}${item.optional ? '?' : ''}: ${formatType(item.type) ?? 'unknown'}`
     ).join(', ')}}`;
-    default: return 'any';
+    default: return null;
   }
+};
+
+const containsRange = (node, start, end) => {
+  if (!node || typeof node !== 'object') return false;
+  if (Number.isInteger(node.start) && Number.isInteger(node.end) &&
+      node.start <= start && node.end >= end) return true;
+  return Object.entries(node).some(([key, value]) => {
+    if (['type', 'start', 'end', 'embedded'].includes(key)) return false;
+    return Array.isArray(value)
+      ? value.some(child => containsRange(child, start, end))
+      : value && typeof value === 'object' && containsRange(value, start, end);
+  });
+};
+
+const isMatchingIdentifier = (symbol, identifier) =>
+  symbol.name === identifier.text && (
+    (symbol.declaration?.start === identifier.start &&
+      symbol.declaration?.end === identifier.end) ||
+    symbol.references?.some(reference =>
+      (reference.node?.start === identifier.start &&
+        reference.node?.end === identifier.end) ||
+      (reference.start === identifier.start &&
+        reference.end === identifier.end)
+    ) ||
+    symbol.writes?.some(reference =>
+      (reference.node?.start === identifier.start &&
+        reference.node?.end === identifier.end) ||
+      (reference.start === identifier.start &&
+        reference.end === identifier.end)
+    )
+  );
+
+const getAssociation = (result, symbol) => {
+  const declaration = symbol.declaration;
+  if (!declaration) return null;
+
+  // Function/class/variable declarations are associated by their declared name.
+  const named = result.associations.find(item =>
+    item.name === symbol.name &&
+    (item.target?.id?.name === symbol.name ||
+      item.target?.key?.name === symbol.name ||
+      item.target?.id?.start <= declaration.start &&
+      item.target?.id?.end >= declaration.end ||
+      item.target?.start <= declaration.start &&
+      item.target?.end >= declaration.end)
+  );
+  if (named) return { association: named, parameter: null };
+
+  // Parameters inherit their documentation from the containing function's JSDoc.
+  for (const association of result.associations) {
+    const params = association.target?.params ?? [];
+    const parameter = params.find(param =>
+      containsRange(param, declaration.start, declaration.end)
+    );
+    if (!parameter) continue;
+    const tag = association.doc.tags.find(item =>
+      ['param', 'arg', 'argument'].includes(item.name) &&
+      item.namePath === symbol.name
+    );
+    if (tag) return { association, parameter: tag };
+  }
+  return null;
 };
 
 export const JSDocExtension = Object.freeze({
@@ -31,10 +93,13 @@ export const JSDocExtension = Object.freeze({
     const analyze = async (source = context.editor.value) => {
       source = String(source ?? '');
       const version = context.document.version;
+      if (latest && latestVersion === version) return latest;
       const parsed = await context.editor.parse();
       const result = analyzeJSDoc(source, parsed?.ast ?? null);
-      latest = result;
-      latestVersion = version;
+      if (context.document.version === version) {
+        latest = result;
+        latestVersion = version;
+      }
       return result;
     };
 
@@ -49,36 +114,40 @@ export const JSDocExtension = Object.freeze({
       provide: async hoverContext => {
         const identifier = hoverContext.identifier;
         if (!identifier) return null;
-        const result = await analyze(source);
+        const result = await analyze(hoverContext.source);
         const symbol = (hoverContext.symbols ?? []).find(item =>
-          item.name === identifier.text && (
-            (item.declaration?.start === identifier.start &&
-              item.declaration?.end === identifier.end) ||
-            item.references?.some(reference =>
-              (reference.node?.start === identifier.start &&
-                reference.node?.end === identifier.end) ||
-              (reference.start === identifier.start &&
-                reference.end === identifier.end)
-            )
-          )
+          isMatchingIdentifier(item, identifier)
         );
-        if (!symbol?.declaration) return null;
-        const association = result.associations.find(item =>
-          item.target?.start === symbol.declaration.start &&
-          item.target?.end === symbol.declaration.end
+        if (!symbol) return null;
+
+        const match = getAssociation(result, symbol);
+        if (!match) return null;
+        const { association, parameter } = match;
+        const tags = association.doc.tags;
+        const typeTag = parameter ?? tags.find(tag =>
+          tag.name === 'type' ||
+          (['returns', 'return'].includes(tag.name) && symbol.kind === 'function')
         );
-        if (!association) return null;
-        const lines = [];
+        const type = formatType(typeTag?.type);
+        const kind = parameter ? 'parameter' : String(symbol.kind || 'symbol');
+        const summary = parameter
+          ? `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`
+          : symbol.kind === 'function'
+            ? `(function) ${symbol.name}${type ? `(): ${type}` : ''}`
+            : `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`;
+
+        const lines = [`**${summary}**`];
         if (association.doc.description) lines.push(association.doc.description);
-        for (const tag of association.doc.tags) {
-          const type = tag.type ? ` {${formatType(tag.type)}}` : '';
+        for (const tag of tags) {
+          const tagType = formatType(tag.type);
+          const formattedType = tagType ? ` {${tagType}}` : '';
           const name = tag.namePath ? ` ${tag.namePath}` : '';
           const description = tag.description ? ` — ${tag.description}` : '';
-          lines.push(`**@${tag.name}**${type}${name}${description}`);
+          lines.push(`**@${tag.name}**${formattedType}${name}${description}`);
         }
         return {
-          key: `jsdoc:${association.doc.start}:${association.doc.end}`,
-          content: lines.join('\\n\\n') || 'JSDoc documentation',
+          key: `jsdoc:${association.doc.start}:${association.doc.end}:${identifier.text}`,
+          content: lines.join('\\n\\n'),
           signature: null
         };
       }
