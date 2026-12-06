@@ -124,16 +124,20 @@ export const JSDocExtension = Object.freeze({
         if (!match) return null;
         const { association, parameter } = match;
         const tags = association.doc.tags;
+        const isFunction = ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition'].includes(association.target?.type);
         const typeTag = parameter ?? tags.find(tag =>
           tag.name === 'type' ||
-          (['returns', 'return'].includes(tag.name) && symbol.kind === 'function')
+          (['returns', 'return'].includes(tag.name) && isFunction)
         );
         const type = formatType(typeTag?.type);
         const kind = parameter ? 'parameter' : String(symbol.kind || 'symbol');
+        const documentedParams = tags
+          .filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath)
+          .map(tag => `${tag.namePath}: ${formatType(tag.type) ?? 'unknown'}`);
         const summary = parameter
           ? `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`
-          : symbol.kind === 'function'
-            ? `(function) ${symbol.name}${type ? `(): ${type}` : ''}`
+          : isFunction
+            ? `(function) ${symbol.name}(${documentedParams.join(', ')})${type ? `: ${type}` : ''}`
             : `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`;
 
         const lines = [`**${summary}**`];
