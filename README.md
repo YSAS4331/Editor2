@@ -24,6 +24,7 @@
 <script type="module" src="https://cdn.jsdelivr.net/gh/YSAS4331/Editor2@main/components/editor.js"></script>
 
 <com-editor lang="javascript"></com-editor>
+<com-editor lang="css"></com-editor>
 ```
 
 `type` 属性または JavaScript プロパティで、言語固有の解析モードを指定できます。JavaScript では `script` / `module` を指定します。
@@ -161,7 +162,7 @@ Emmet と TabStops は互いの実装を直接 import しません。Emmet は�
 
 ### Processing pipeline
 
-言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は ES Modules と Registry のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。`extends` はスタイル・編集設定・補完設定をオブジェクト単位でマージし、配列は子定義で置き換えます。`embeddedLanguages` は継承とは独立して埋め込み言語を宣言し、HTML では JavaScript と JSON のトークン化に利用します。CSS は定義上の対応先として予約しており、CSS Lexer の実装後に有効になります。
+言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は ES Modules と Registry のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。`extends` はスタイル・編集設定・補完設定をオブジェクト単位でマージし、配列は子定義で置き換えます。`embeddedLanguages` は継承とは独立して埋め込み言語を宣言し、HTML では JavaScript・JSON・CSS のトークン化に利用します。CSS は独立した組み込み言語として CSS Lexer / Parser を持ち、HTML の `<style>` 要素でも再利用されます。
 
 - **Lexer** — ソースコードをトークン列に変換
 - **Parser** — トークン列を AST などの構文情報に変換
