@@ -115,6 +115,72 @@ const getAssociationAtIdentifier = (result, identifier) => {
   return null;
 };
 
+const getSourceAssociationAtIdentifier = (source, identifier, parsed) => {
+  const docs = parsed.docs ?? [];
+  for (const doc of docs) {
+    const rest = source.slice(doc.end);
+    const gap = rest.match(/^\\s*/)?.[0] ?? '';
+    const declarationStart = doc.end + gap.length;
+    const tail = source.slice(declarationStart);
+    const functionMatch = /^(?:export\\s+default\\s+|export\\s+)?(?:async\\s+)?function\\s*([\\w$]+)\\s*\\(/.exec(tail);
+    if (!functionMatch) continue;
+
+    const name = functionMatch[1];
+    const nameStart = declarationStart + functionMatch[0].indexOf(name);
+    const nameEnd = nameStart + name.length;
+    const openParen = declarationStart + functionMatch[0].lastIndexOf('(');
+    let depth = 0;
+    let closeParen = -1;
+    for (let index = openParen; index < source.length; index++) {
+      if (source[index] === '(') depth++;
+      else if (source[index] === ')' && --depth === 0) {
+        closeParen = index;
+        break;
+      }
+    }
+    if (closeParen < 0) continue;
+
+    const params = source.slice(openParen + 1, closeParen);
+    const paramRanges = [];
+    let segmentStart = openParen + 1;
+    let nested = 0;
+    for (let index = segmentStart; index <= closeParen; index++) {
+      const char = source[index];
+      if (char === '(' || char === '[' || char === '{') nested++;
+      else if (char === ')' || char === ']' || char === '}') nested--;
+      if ((char === ',' && nested === 0) || index === closeParen) {
+        const segment = source.slice(segmentStart, index);
+        const match = /^(\\s*(?:\\.\\.\\.)?)([\\w$]+)/.exec(segment);
+        if (match) {
+          const start = segmentStart + match[1].length;
+          paramRanges.push({ name: match[2], start, end: start + match[2].length });
+        }
+        segmentStart = index + 1;
+      }
+    }
+
+    const target = { type: 'FunctionDeclaration', params: [] };
+    const association = { doc, target, name };
+    if (identifier.start === nameStart && identifier.end === nameEnd &&
+        identifier.text === name) {
+      return { association, parameter: null, symbolName: name };
+    }
+    const parameter = paramRanges.find(item =>
+      item.name === identifier.text &&
+      item.start === identifier.start && item.end === identifier.end
+    );
+    if (parameter) {
+      const tag = doc.tags.find(item =>
+        ['param', 'arg', 'argument'].includes(item.name) &&
+        (item.namePath === parameter.name ||
+          item.namePath?.split('.').at(-1) === parameter.name)
+      );
+      if (tag) return { association, parameter: tag, symbolName: parameter.name };
+    }
+  }
+  return null;
+};
+
 const getAssociation = (result, symbol) => {
   const declaration = symbol.declaration;
   if (!declaration) return null;
@@ -184,7 +250,8 @@ export const JSDocExtension = Object.freeze({
         // language analyzer omits or reshapes a symbol reference. Declaration
         // and parameter identifiers can be resolved directly from the parsed AST.
         const match = (symbol ? getAssociation(result, symbol) : null) ??
-          getAssociationAtIdentifier(result, identifier);
+          getAssociationAtIdentifier(result, identifier) ??
+          getSourceAssociationAtIdentifier(hoverContext.source, identifier, result);
         if (!match) return null;
         const { association, parameter } = match;
         const symbolName = symbol?.name ?? match.symbolName;
