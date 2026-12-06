@@ -60,12 +60,6 @@ export class CSSParser extends Parser {
     const skipTrivia = () => {
       while (cursor < source.length) {
         if (/\s/.test(source[cursor])) { cursor++; continue; }
-        if (source.startsWith('/*', cursor)) {
-          const close = source.indexOf('*/', cursor + 2);
-          const end = close < 0 ? source.length : close + 2;
-          cursor = end;
-          continue;
-        }
         break;
       }
     };
