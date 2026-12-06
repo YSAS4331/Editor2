@@ -1352,11 +1352,20 @@ class Editor extends HTMLElement {
   }
 
   #getIdentifierAtOffset(offset, source = this.value) {
-    if (!Number.isInteger(offset) || offset < 0 || offset >= source.length) return null;
+    if (!Number.isInteger(offset) || offset < 0 || offset > source.length) return null;
     const isIdentifierPart = char => /[\p{L}\p{N}_$]/u.test(char);
-    if (!isIdentifierPart(source[offset]) || /\p{N}/u.test(source[offset])) return null;
-    let start = offset;
-    let end = offset;
+    // Mouse hit-testing returns a character offset, while a keyboard caret
+    // commonly rests immediately after the identifier. Resolve both to the
+    // same token, preferring the character at the offset when it is valid.
+    let tokenOffset = offset;
+    if (!isIdentifierPart(source[tokenOffset]) ||
+        /\p{N}/u.test(source[tokenOffset] ?? '')) {
+      tokenOffset = offset - 1;
+    }
+    if (tokenOffset < 0 || !isIdentifierPart(source[tokenOffset]) ||
+        /\p{N}/u.test(source[tokenOffset])) return null;
+    let start = tokenOffset;
+    let end = tokenOffset;
     while (start > 0 && isIdentifierPart(source[start - 1])) start--;
     while (end < source.length && isIdentifierPart(source[end])) end++;
     const text = source.slice(start, end);
