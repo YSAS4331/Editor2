@@ -15,5 +15,9 @@
 </head>
 <body>
   <com-editor id="editor" lang="js" aria-label="JavaScript editor"></com-editor>
+  <script type="module">
+    await customElements.whenDefined('com-editor');
+    await document.querySelector('#editor').Extensions.enable('JSDoc');
+  </script>
 </body>
 </html>
