@@ -6,7 +6,20 @@ export const JSONCLanguage = Object.freeze({
   id: 'jsonc',
   extends: 'json',
   aliases: Object.freeze([]),
-  editor: Object.freeze({ comments: Object.freeze({ line: '//', block: Object.freeze(['/*', '*/']) }) }),
+  editor: Object.freeze({
+    comments: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([Object.freeze({
+        type: 'function',
+        match: () => ({
+          line: '//',
+          linePadding: ' ',
+          block: Object.freeze(['/*', '*/']),
+          emptyBlockContent: ' '
+        })
+      })])
+    })
+  }),
   styles: Object.freeze({
     comment: 'var(--one-comment)'
   })
