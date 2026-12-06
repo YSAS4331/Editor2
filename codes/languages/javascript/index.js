@@ -17,7 +17,8 @@ export const JavaScriptLanguage = Object.freeze({
   parser: JavaScriptParser,
   hover: Object.freeze({ provide: provideJavaScriptHover }),
   extensions: Object.freeze({
-    BracketPairColorizer: Object.freeze({ enabled: true })
+    BracketPairColorizer: Object.freeze({ enabled: true }),
+    JSDoc: Object.freeze({ enabled: true })
   }),
   styles: Object.freeze({
     keyword: 'var(--one-keyword)', contextualKeyword: 'var(--one-keyword)',
