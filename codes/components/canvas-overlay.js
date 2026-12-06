@@ -99,7 +99,30 @@ export class CanvasOverlay {
       }
       return { ...row, runs, width: Math.min(maxWidth - padding * 2, total) };
     };
-    const measured = this.#rows.map(measureRuns);
+    const layoutRows = [];
+    for (const row of this.#rows) {
+      if (!row.wrap) { layoutRows.push(row); continue; }
+      let line = { ...row, runs: [] };
+      let lineWidth = 0;
+      for (const run of row.runs ?? []) {
+        const fontForRun = run.font || row.font || font;
+        const parts = String(run.text ?? '').match(/\\s+|[^\\s]+/g) ?? [];
+        for (const part of parts) {
+          ctx.font = fontForRun;
+          const partWidth = ctx.measureText(part).width;
+          if (line.runs.length && lineWidth + partWidth > maxWidth - padding * 2 && !/^\\s+$/.test(part)) {
+            layoutRows.push(line);
+            line = { ...row, runs: [] };
+            lineWidth = 0;
+          }
+          if (!line.runs.length && /^\\s+$/.test(part)) continue;
+          line.runs.push({ ...run, text: part });
+          lineWidth += partWidth;
+        }
+      }
+      if (line.runs.length) layoutRows.push(line);
+    }
+    const measured = layoutRows.map(measureRuns);
     const boxWidth = Math.min(maxWidth, Math.max(180, ...measured.map(row => row.width + padding * 2)));
     const maxHeight = Math.min(this.#options.maxHeight || 240, height - 16);
     const visibleRows = Math.max(1, Math.floor((maxHeight - padding * 2) / lineHeight));
