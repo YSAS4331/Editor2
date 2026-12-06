@@ -106,16 +106,16 @@ export class CanvasOverlay {
       let lineWidth = 0;
       for (const run of row.runs ?? []) {
         const fontForRun = run.font || row.font || font;
-        const parts = String(run.text ?? '').match(/\\s+|[^\\s]+/g) ?? [];
+        const parts = String(run.text ?? '').match(/\s+|[^\s]+/g) ?? [];
         for (const part of parts) {
           ctx.font = fontForRun;
           const partWidth = ctx.measureText(part).width;
-          if (line.runs.length && lineWidth + partWidth > maxWidth - padding * 2 && !/^\\s+$/.test(part)) {
+          if (line.runs.length && lineWidth + partWidth > maxWidth - padding * 2 && !/^\s+$/.test(part)) {
             layoutRows.push(line);
             line = { ...row, runs: [] };
             lineWidth = 0;
           }
-          if (!line.runs.length && /^\\s+$/.test(part)) continue;
+          if (!line.runs.length && /^\s+$/.test(part)) continue;
           line.runs.push({ ...run, text: part });
           lineWidth += partWidth;
         }
