@@ -2022,7 +2022,7 @@ class Editor extends HTMLElement {
           selected.slice(wrapOffset + open.length, selected.length - close.length)
         : selected.length
           ? open + selected + close
-          : open + ' ' + close;
+          : open + close;
 
       textarea.setRangeText(replacement, from, to, 'select');
       if (!hasSelection) {
