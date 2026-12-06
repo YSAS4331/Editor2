@@ -304,7 +304,7 @@ export const JSDocExtension = Object.freeze({
           }
           const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
           const returnType = formatType(returnTag?.type);
-          const signature = `function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
+          const signature = `${functionNode?.async || tags.some(tag => tag.name === 'async') ? 'async ' : ''}function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
           const lines = [];
           if (association.doc.description) lines.push(association.doc.description);
           if (returnTag?.description) lines.push(`Returns: ${returnTag.description}`);
@@ -313,7 +313,7 @@ export const JSDocExtension = Object.freeze({
           return {
             key: `jsdoc:${association.doc.start}:${association.doc.end}:function:${identifier.start}`,
             content: lines.join('\n\n'),
-            signature: { code: signature, language: 'javascript' }
+            signature: { code: signature, language: 'javascript', wrap: true }
           };
         }
 
