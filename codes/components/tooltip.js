@@ -234,7 +234,8 @@ export class Tooltip {
     if (signature && typeof signature.code === 'string') {
       const signatureRow = {
         runs: this.#signatureRuns(signature.code, String(signature.language ?? '')),
-        font: MONO
+        font: MONO,
+        wrap: signature.wrap === true
       };
       if (signaturePlacement === 'bottom') rows.push({ separator: true }, signatureRow);
       else rows.unshift(signatureRow, { separator: true });
