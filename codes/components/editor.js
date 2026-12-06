@@ -1988,7 +1988,11 @@ class Editor extends HTMLElement {
 
     if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'Slash' &&
         !this.#input.readOnly && !this.#input.disabled) {
-      if (this.#toggleComment()) event.preventDefault();
+      const dispatched = this.#core.keybindings.dispatch('ctrl+/', this.#core.commands, {
+        editor: this, core: this.#core, readOnly: this.#input.readOnly,
+        disabled: this.#input.disabled
+      });
+      if (dispatched.handled && dispatched.result) event.preventDefault();
       return;
     }
 
