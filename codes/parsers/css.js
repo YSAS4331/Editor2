@@ -64,12 +64,42 @@ export class CSSParser extends Parser {
       }
     };
 
-    const parseList = (parentType, stopAtBrace = false) => {
+    const parseList = (parentType, stopAtBrace = false, nestedDeclarationContext = false) => {
       const children = [];
+      let sawNestedRule = false;
+      let pendingDeclarations = [];
+
+      const flushNestedDeclarations = () => {
+        if (!pendingDeclarations.length) return;
+        children.push({
+          type: 'NestedDeclarations',
+          start: pendingDeclarations[0].start,
+          end: pendingDeclarations[pendingDeclarations.length - 1].end,
+          declarations: pendingDeclarations
+        });
+        pendingDeclarations = [];
+      };
+
+      const append = node => {
+        const shouldWrapDeclaration = node.type === 'Declaration' &&
+          (nestedDeclarationContext || (parentType === 'Rule' && sawNestedRule));
+        if (shouldWrapDeclaration) {
+          pendingDeclarations.push(node);
+          return;
+        }
+        flushNestedDeclarations();
+        children.push(node);
+        if ((node.type === 'Rule' || node.type === 'AtRule') &&
+            (parentType === 'Rule' || nestedDeclarationContext)) {
+          sawNestedRule = true;
+        }
+      };
+
       while (cursor < source.length) {
         skipTrivia();
         if (cursor >= source.length) break;
         if (source[cursor] === '}') {
+          flushNestedDeclarations();
           if (stopAtBrace) { cursor++; return children; }
           diagnostics.push(this.createDiagnostic(
             'Unexpected closing brace.', cursor, cursor + 1,
@@ -81,13 +111,13 @@ export class CSSParser extends Parser {
         if (source.startsWith('/*', cursor)) {
           const start = cursor, close = source.indexOf('*/', cursor + 2);
           cursor = close < 0 ? source.length : close + 2;
-          children.push({ type: 'Comment', start, end: cursor, value: source.slice(start, cursor) });
+          append({ type: 'Comment', start, end: cursor, value: source.slice(start, cursor) });
           continue;
         }
         if (source[cursor] === '@') {
           const start = cursor++;
           const nameStart = cursor;
-          while (cursor < source.length && /[\w-]/.test(source[cursor])) cursor++;
+          while (cursor < source.length && /[\\w-]/.test(source[cursor])) cursor++;
           const name = source.slice(nameStart, cursor);
           const preludeStart = cursor;
           const boundary = scanDelimiter(source, cursor);
@@ -98,15 +128,16 @@ export class CSSParser extends Parser {
           ));
           if (boundary.delimiter === '{') {
             cursor = boundary.index + 1;
-            const childrenOfRule = parseList('AtRule', true);
-            children.push({
+            const nestedContext = parentType === 'Rule' || nestedDeclarationContext;
+            const childrenOfRule = parseList('AtRule', true, nestedContext);
+            append({
               type: 'AtRule', name, prelude, start,
               preludeStart, preludeEnd: boundary.index, blockStart: boundary.index,
               end: cursor, children: childrenOfRule
             });
           } else {
             cursor = boundary.delimiter === ';' ? boundary.index + 1 : boundary.index;
-            children.push({
+            append({
               type: 'AtRule', name, prelude, start,
               preludeStart, preludeEnd: boundary.index, end: cursor,
               children: []
@@ -121,8 +152,8 @@ export class CSSParser extends Parser {
           const selectorEnd = boundary.index;
           const selector = source.slice(start, selectorEnd).trim();
           cursor = selectorEnd + 1;
-          const declarations = parseList('Rule', true);
-          children.push({
+          const declarations = parseList('Rule', true, false);
+          append({
             type: 'Rule', selector, selectorStart: start, selectorEnd,
             start, blockStart: selectorEnd, end: cursor, children: declarations
           });
@@ -136,10 +167,10 @@ export class CSSParser extends Parser {
           const property = source.slice(start, colon).trim();
           const valueRaw = source.slice(colon + 1, segmentEnd);
           const value = valueRaw.trim();
-          const importantMatch = value.match(/!\s*important\s*$/i);
-          const propertyStart = start + source.slice(start, colon).search(/\S|$/);
+          const importantMatch = value.match(/!\\s*important\\s*$/i);
+          const propertyStart = start + source.slice(start, colon).search(/\\S|$/);
           const propertyEnd = propertyStart + property.length;
-          const valueStart = colon + 1 + valueRaw.search(/\S|$/);
+          const valueStart = colon + 1 + valueRaw.search(/\\S|$/);
           const valueEnd = valueStart + value.length;
           if (!property) diagnostics.push(this.createDiagnostic(
             'A property name is required.', start, Math.max(start + 1, colon),
@@ -149,7 +180,7 @@ export class CSSParser extends Parser {
             'A property value is required.', colon, Math.min(segmentEnd, colon + 1),
             { code: 'css-missing-value' }
           ));
-          children.push({
+          append({
             type: 'Declaration', property, value,
             important: Boolean(importantMatch),
             start, propertyStart, propertyEnd, colon,
@@ -163,7 +194,11 @@ export class CSSParser extends Parser {
           ));
         }
         cursor = boundary.delimiter === ';' ? boundary.index + 1 : boundary.index;
-        if (boundary.delimiter === '}' && stopAtBrace) { cursor++; return children; }
+        if (boundary.delimiter === '}' && stopAtBrace) {
+          flushNestedDeclarations();
+          cursor++;
+          return children;
+        }
         if (boundary.delimiter === '}' && !stopAtBrace) {
           diagnostics.push(this.createDiagnostic(
             'Unexpected closing brace.', cursor, cursor + 1,
@@ -172,6 +207,7 @@ export class CSSParser extends Parser {
           cursor++;
         }
       }
+      flushNestedDeclarations();
       if (stopAtBrace) diagnostics.push(this.createDiagnostic(
         'A closing brace is missing.', Math.max(0, source.length - 1), source.length,
         { code: 'css-unclosed-block' }
