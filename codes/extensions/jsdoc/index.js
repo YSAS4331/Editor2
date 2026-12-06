@@ -96,6 +96,10 @@ export const JSDocExtension = Object.freeze({
     });
   },
 
+  deactivate(context, api) {
+    api?.disposeHover?.();
+  },
+
   getCompletionRules() {
     return [createJSDocCompletionRule()];
   }
