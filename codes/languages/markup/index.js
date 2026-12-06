@@ -37,6 +37,7 @@ export const MarkupLanguage = Object.freeze({
         type: 'function',
         match: () => ({
           block: Object.freeze(['<!--', '-->']),
+          blockPadding: ' ',
           emptyBlockContent: ''
         })
       })])
