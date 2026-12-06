@@ -106,6 +106,7 @@ class Editor extends HTMLElement {
   #hoverTooltipText = '';
   #hoverTooltipRequest = 0;
   #hoverTooltipTimer = null;
+  #callTooltipTimer = null;
   constructor() {
     super();
     this.#root = this.attachShadow({ mode: 'open', delegatesFocus: true });
@@ -1263,6 +1264,10 @@ class Editor extends HTMLElement {
   }
 
   #hideHoverTooltip() {
+    if (this.#callTooltipTimer !== null) {
+      clearTimeout(this.#callTooltipTimer);
+      this.#callTooltipTimer = null;
+    }
     if (this.#hoverTooltipTimer !== null) {
       clearTimeout(this.#hoverTooltipTimer);
       this.#hoverTooltipTimer = null;
@@ -1271,6 +1276,27 @@ class Editor extends HTMLElement {
     this.#hoverTooltipKey = null;
     this.#hoverTooltipText = '';
     this.#tooltip.hide();
+  }
+
+  #scheduleCallSignatureTooltip() {
+    if (!this.#connected || this.#lang !== 'js' && this.#lang !== 'javascript') return;
+    if (this.#input.selectionStart !== this.#input.selectionEnd || this.#input.isComposing) {
+      this.#hideHoverTooltip();
+      return;
+    }
+    if (this.#callTooltipTimer !== null) clearTimeout(this.#callTooltipTimer);
+    this.#callTooltipTimer = setTimeout(() => {
+      this.#callTooltipTimer = null;
+      const offset = this.#input.selectionEnd;
+      const cursor = this.#view.getCursorCoordinates(offset);
+      if (!cursor) return;
+      const surface = this.#root.querySelector('.surface');
+      const bounds = surface.getBoundingClientRect();
+      this.#showHoverProviderTooltip(offset, {
+        clientX: bounds.left + cursor.left,
+        clientY: bounds.top + cursor.top + cursor.height
+      }, { isCallSignature: true });
+    }, 180);
   }
 
   #handleHover(offset, event) {
@@ -1338,9 +1364,9 @@ class Editor extends HTMLElement {
     return Object.freeze({ start, end, text });
   }
 
-  async #showHoverProviderTooltip(offset, event) {
+  async #showHoverProviderTooltip(offset, event, { isCallSignature = false } = {}) {
     const source = this.value;
-    if (!event || !Number.isInteger(offset) || offset < 0 || offset >= source.length) {
+    if (!event || !Number.isInteger(offset) || offset < 0 || offset > source.length) {
       this.#hideHoverTooltip();
       return;
     }
@@ -1379,6 +1405,7 @@ class Editor extends HTMLElement {
       offset,
       selection,
       identifier,
+      isCallSignature,
       analysis,
       ast: analysis?.ast ?? null,
       symbols: analysis?.symbols ?? [],
@@ -1430,6 +1457,7 @@ class Editor extends HTMLElement {
       this.#renderGutter();
       this.#scheduleHighlight();
       this.#scheduleCompletions();
+      this.#scheduleCallSignatureTooltip();
     });
 
     this.#input.addEventListener('change', () => this.#render());
@@ -1437,6 +1465,7 @@ class Editor extends HTMLElement {
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
       this.#hideCompletions();
+      this.#scheduleCallSignatureTooltip();
     });
     this.#input.addEventListener('keyup', event => {
       debug.log('IME Trace', 'keyup', { key: event.key, code: event.code, keyCode: event.keyCode, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd });
@@ -1446,6 +1475,7 @@ class Editor extends HTMLElement {
       if (event.isComposing || this.#input.isComposing || event.key === 'Process' || event.keyCode === 229) return;
       this.#view.syncSelectionFromTextarea();
       this.#renderGutter();
+      this.#scheduleCallSignatureTooltip();
       // ArrowUp/Down navigate the visible completion list. Refreshing it on
       // keyup rebuilds the popup and resets the active item to the first entry.
       // When the popup is hidden, those keys move the textarea caret normally.
