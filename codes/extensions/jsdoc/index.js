@@ -54,6 +54,9 @@ const formatType = node => {
     case 'nullable': return `?${formatType(node.type)}`;
     case 'nonNullable': return `!${formatType(node.type)}`;
     case 'rest': return `...${formatType(node.type)}`;
+    case 'function': return `(${node.parameters.map(param =>
+      `${param.rest ? '...' : ''}${param.name}${param.optional ? '?' : ''}: ${formatType(param.type)}`
+    ).join(', ')}) => ${formatType(node.returns)}`;
     case 'object': return `{${node.properties.map(item =>
       `${item.name}${item.optional ? '?' : ''}: ${formatType(item.type) ?? 'unknown'}`
     ).join(', ')}}`;
@@ -294,6 +297,8 @@ export const JSDocExtension = Object.freeze({
           const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
           if (!['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition'].includes(functionNode?.type)) return null;
           const tags = association.doc.tags;
+          const functionType = tags.find(tag => tag.name === 'type')?.type?.kind === 'function'
+            ? tags.find(tag => tag.name === 'type').type : null;
           const paramTags = tags.filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath);
           const findParamTag = name => paramTags.find(tag => tag.namePath === name || tag.namePath?.split('.').at(-1) === name);
           const parameters = (functionNode.params ?? []).map(param => {
@@ -302,8 +307,9 @@ export const JSDocExtension = Object.freeze({
               : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
             if (!name) return null;
             const tag = findParamTag(name);
-            const type = formatType(tag?.type);
-            const optional = tag?.optional || param.type === 'AssignmentPattern';
+            const typedParameter = functionType?.parameters?.[functionNode.params.indexOf(param)];
+            const type = formatType(tag?.type ?? typedParameter?.type);
+            const optional = tag?.optional || typedParameter?.optional || param.type === 'AssignmentPattern';
             return {
               name,
               tag,
@@ -319,7 +325,7 @@ export const JSDocExtension = Object.freeze({
             key: `jsdoc-call:${association.doc.start}:${association.doc.end}:${call.node.start}:${call.activeParameter}`,
             content: lines.join('\n\n'),
             signature: {
-              code: `${functionName}(${parameters.map(param => param.display).join(', ')})`,
+              code: `${functionName}(${parameters.map(param => param.display).join(', ')})${functionType?.returns ? `: ${formatType(functionType.returns)}` : ''}`,
               language: 'javascript',
               wrap: true
             }
@@ -417,15 +423,18 @@ export const JSDocExtension = Object.freeze({
 
         if (isFunction) {
           const functionName = functionNode?.id?.name ?? association.name ?? symbolName;
-          const params = (functionNode?.params ?? []).map(param => {
+          const functionType = tags.find(tag => tag.name === 'type')?.type?.kind === 'function'
+            ? tags.find(tag => tag.name === 'type').type : null;
+          const params = (functionNode?.params ?? []).map((param, index) => {
             const name = param.type === 'RestElement'
               ? param.argument?.name
               : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
             if (!name) return null;
             const tag = findParamTag(name);
-            const type = formatType(tag?.type);
-            const optional = tag?.optional || param.type === 'AssignmentPattern';
-            return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
+            const typedParameter = functionType?.parameters?.[index];
+            const type = formatType(tag?.type ?? typedParameter?.type);
+            const optional = tag?.optional || typedParameter?.optional || param.type === 'AssignmentPattern';
+            return `${param.type === 'RestElement' || typedParameter?.rest ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
           }).filter(Boolean);
           if (!params.length) {
             for (const tag of paramTags) {
@@ -434,7 +443,7 @@ export const JSDocExtension = Object.freeze({
             }
           }
           const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
-          const returnType = formatType(returnTag?.type);
+          const returnType = formatType(returnTag?.type ?? functionType?.returns);
           const signature = `${functionNode?.async || tags.some(tag => tag.name === 'async') ? 'async ' : ''}function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
           const lines = [];
           if (association.doc.description) lines.push(association.doc.description);
