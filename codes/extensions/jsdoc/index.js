@@ -332,13 +332,46 @@ export const JSDocExtension = Object.freeze({
         if (callAtIdentifier &&
             callAtIdentifier.identifier.start === identifier.start &&
             callAtIdentifier.identifier.end === identifier.end) {
-          return {
-            key: `jsdoc-call-identifier:${callAtIdentifier.node.start}`,
-            signature: {
-              code: callAtIdentifier.identifier.name,
-              language: 'javascript'
-            }
-          };
+          const functionName = callAtIdentifier.identifier.name;
+          const association = result.associations.find(item => item.name === functionName);
+          const target = association?.target;
+          const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
+          if (association && [
+            'FunctionDeclaration', 'FunctionExpression',
+            'ArrowFunctionExpression', 'MethodDefinition'
+          ].includes(functionNode?.type)) {
+            const tags = association.doc.tags;
+            const paramTags = tags.filter(tag =>
+              ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath
+            );
+            const findParamTag = name => paramTags.find(tag =>
+              tag.namePath === name || tag.namePath?.split('.').at(-1) === name
+            );
+            const parameters = (functionNode.params ?? []).map(param => {
+              const name = param.type === 'RestElement'
+                ? param.argument?.name
+                : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
+              if (!name) return null;
+              const tag = findParamTag(name);
+              const type = formatType(tag?.type);
+              const optional = tag?.optional || param.type === 'AssignmentPattern';
+              return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
+            }).filter(Boolean);
+            const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
+            const returnType = formatType(returnTag?.type);
+            const asyncPrefix = functionNode.async || tags.some(tag => tag.name === 'async')
+              ? 'async ' : '';
+            const description = association.doc.description ?? '';
+            return {
+              key: `jsdoc-call-identifier:${callAtIdentifier.node.start}:${association.doc.start}`,
+              content: description,
+              signature: {
+                code: `${asyncPrefix}${functionName}(${parameters.join(', ')})${returnType ? `: ${returnType}` : ''}`,
+                language: 'javascript',
+                wrap: true
+              }
+            };
+          }
         }
         const symbol = (hoverContext.symbols ?? []).find(item =>
           isMatchingIdentifier(item, identifier)
