@@ -29,7 +29,7 @@ export const MarkdownLanguage = Object.freeze({
     }),
     indent: Object.freeze({}),
     pairs: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
-    comments: Object.freeze({ line: null, block: null }),
+    comments: Object.freeze({ enabled: false, rules: Object.freeze([]) }),
     completion: Object.freeze({}),
     formatting: Object.freeze({})
   }),
