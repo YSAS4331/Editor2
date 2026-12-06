@@ -26,7 +26,10 @@ export function analyzeJSDoc(source, ast = null) {
   if (ast) walk(ast, (node, parent, key) => {
     if (!DECLARATIONS.has(node.type)) return;
     if (node.type === 'VariableDeclarator') {
-      declarations.push({ node, parent, name: declarationName(node.id), start: node.start, end: node.end });
+      // A VariableDeclarator starts at its binding identifier, after `const`/`let`/`var`.
+      // Associate its JSDoc using the containing VariableDeclaration start instead.
+      const declaration = parent?.type === 'VariableDeclaration' ? parent : node;
+      declarations.push({ node, parent, name: declarationName(node.id), start: declaration.start, end: node.end });
       return;
     }
     declarations.push({ node, parent, name: declarationName(node), start: node.start, end: node.end });
