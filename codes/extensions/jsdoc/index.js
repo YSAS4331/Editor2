@@ -297,7 +297,7 @@ export const JSDocExtension = Object.freeze({
           if (returnTag?.description) lines.push(`Returns: ${returnTag.description}`);
           return {
             key: `jsdoc-call:${association.doc.start}:${association.doc.end}:${call.node.start}`,
-            content: lines.join('\\n\\n'),
+            content: lines.join('\n\n'),
             signature: { code: signature, language: 'javascript', wrap: true }
           };
         }
