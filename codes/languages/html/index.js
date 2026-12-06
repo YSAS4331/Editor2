@@ -264,7 +264,6 @@ export const HTMLLanguage = Object.freeze({
         }
       ])
     }),
-    comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
   completion: Object.freeze({
