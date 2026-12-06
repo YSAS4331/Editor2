@@ -2010,24 +2010,26 @@ class Editor extends HTMLElement {
 
       const blockPadding = typeof config.blockPadding === 'string'
         ? config.blockPadding : '';
-      const matchingToken = tokens.find(item => {
-        if (item.type !== 'comment' || item.end !== to) return false;
-        const relativeStart = item.start - from;
-        if (relativeStart < 0) return false;
-        const body = selected.slice(relativeStart + open.length, -close.length);
-        return selected.slice(relativeStart).startsWith(open) &&
-          selected.endsWith(close) &&
-          (!blockPadding || body.startsWith(blockPadding) && body.endsWith(blockPadding));
-      });
-      const fallbackWrapped = !tokens.length && selected.startsWith(open) && selected.endsWith(close);
-      const alreadyWrapped = !!matchingToken || fallbackWrapped;
-      const wrapOffset = matchingToken ? matchingToken.start - from : 0;
+      // A block comment may contain text that the lexer treats as the end of
+      // the comment (Markup comments cannot nest). When the user's selection
+      // explicitly includes both delimiters, unwrap that outer pair instead
+      // of requiring the comment token to end at the selection boundary.
+      const startsWithCommentToken = tokens.some(item =>
+        item.type === 'comment' && item.start === from && item.value.startsWith(open)
+      );
+      const alreadyWrapped = selected.startsWith(open) && selected.endsWith(close) &&
+        (startsWithCommentToken || !tokens.length);
+      const body = alreadyWrapped
+        ? selected.slice(open.length, selected.length - close.length)
+        : selected;
+      const hasPadding = blockPadding && body.startsWith(blockPadding) &&
+        body.endsWith(blockPadding);
       const emptyContent = typeof config.emptyBlockContent === 'string'
         ? config.emptyBlockContent : ' ';
       const replacement = alreadyWrapped
-        ? selected.slice(0, wrapOffset) +
-          selected.slice(wrapOffset + open.length + (blockPadding && matchingToken ? blockPadding.length : 0),
-            selected.length - close.length - (blockPadding && matchingToken ? blockPadding.length : 0))
+        ? hasPadding
+          ? body.slice(blockPadding.length, -blockPadding.length)
+          : body
         : selected.length
           ? open + blockPadding + selected + blockPadding + close
           : open + emptyContent + close;
