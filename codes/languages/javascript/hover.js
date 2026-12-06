@@ -5,27 +5,10 @@
  * the pointer or an explicitly selected identifier.
  */
 export const provideJavaScriptHover = ({
-  source = '', offset = 0, selection, symbols = []
+  source = '', identifier = null, selection = null, symbols = []
 } = {}) => {
-  let target = selection;
-
-  // A text selection is optional. When absent, resolve the identifier at the
-  // pointer offset so ordinary mouse hover works without selecting text.
-  if (!target && Number.isInteger(offset) && offset >= 0 && offset < source.length) {
-    const isIdentifierPart = char => /[\p{L}\p{N}_$]/u.test(char);
-    let start = offset;
-    let end = offset;
-
-    if (isIdentifierPart(source[start]) && !/\p{N}/u.test(source[start])) {
-      while (start > 0 && isIdentifierPart(source[start - 1])) start--;
-      while (end < source.length && isIdentifierPart(source[end])) end++;
-      const text = source.slice(start, end);
-      if (/^[\p{L}_$][\p{L}\p{N}_$]*$/u.test(text)) {
-        target = { start, end, text };
-      }
-    }
-  }
-
+  // The Editor resolves the pointer target; selection is an API fallback.
+  const target = identifier ?? selection;
   const selected = target?.text;
   const start = target?.start;
   const end = target?.end;
