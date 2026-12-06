@@ -58,6 +58,7 @@ Add the Lexer class to `codes/lexers/index.js` and include it in the exported `l
 - `PlainLexer`: plain text aliases
 - `JavaScriptLexer`: JavaScript-family aliases, comments, strings, template interpolation, numeric literals, Unicode identifiers, operators, punctuation, and heuristic regular-expression literals
 - `JSONLexer`: JSON and JSONC aliases
+- `CSSLexer`: CSS tokenization for selectors, declarations, at-rules, strings, comments, dimensions, functions, and punctuation
 
 Context-sensitive words such as `get`, `set`, `static`, `async`, `of`, `from`, `as`, `using`, `let`, `await`, and `yield` are tokenized as identifiers. The meta-property names `meta` and `target` are exposed separately as special identifiers. Strict-mode future-reserved words are exposed separately from unconditional keywords; legacy future-reserved words from ECMAScript 1–3 are not treated as reserved by modern JavaScript. The Lexer does not decide their grammatical role from surrounding syntax. The Parser builds the AST, and the AST-driven Highlight layer applies contextual styling afterward.
 
