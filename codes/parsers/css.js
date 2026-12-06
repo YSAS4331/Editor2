@@ -117,7 +117,7 @@ export class CSSParser extends Parser {
         if (source[cursor] === '@') {
           const start = cursor++;
           const nameStart = cursor;
-          while (cursor < source.length && /[\\w-]/.test(source[cursor])) cursor++;
+          while (cursor < source.length && /[\w-]/.test(source[cursor])) cursor++;
           const name = source.slice(nameStart, cursor);
           const preludeStart = cursor;
           const boundary = scanDelimiter(source, cursor);
@@ -167,10 +167,10 @@ export class CSSParser extends Parser {
           const property = source.slice(start, colon).trim();
           const valueRaw = source.slice(colon + 1, segmentEnd);
           const value = valueRaw.trim();
-          const importantMatch = value.match(/!\\s*important\\s*$/i);
-          const propertyStart = start + source.slice(start, colon).search(/\\S|$/);
+          const importantMatch = value.match(/!\s*important\s*$/i);
+          const propertyStart = start + source.slice(start, colon).search(/\S|$/);
           const propertyEnd = propertyStart + property.length;
-          const valueStart = colon + 1 + valueRaw.search(/\\S|$/);
+          const valueStart = colon + 1 + valueRaw.search(/\S|$/);
           const valueEnd = valueStart + value.length;
           if (!property) diagnostics.push(this.createDiagnostic(
             'A property name is required.', start, Math.max(start + 1, colon),
