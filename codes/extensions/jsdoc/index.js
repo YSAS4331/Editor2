@@ -3,6 +3,32 @@ import { createJSDocCompletionRule } from './completion.js';
 import { parseJSDoc } from './parser.js';
 import { JSDocTypeParser } from './type-parser.js';
 
+
+const findCallAtOffset = (ast, offset) => {
+  let match = null;
+  const visit = node => {
+    if (!node || typeof node !== 'object' || !Number.isInteger(node.start) ||
+        !Number.isInteger(node.end) || offset < node.start || offset > node.end) return;
+    if (node.type === 'CallExpression' || node.type === 'OptionalCallExpression') {
+      const callee = node.callee;
+      const identifier = callee?.type === 'Identifier'
+        ? callee
+        : callee?.type === 'MemberExpression' && !callee.computed &&
+          callee.property?.type === 'Identifier' ? callee.property : null;
+      if (identifier && (!match || node.end - node.start < match.end - match.start)) {
+        match = { node, identifier };
+      }
+    }
+    for (const [key, value] of Object.entries(node)) {
+      if (['type', 'start', 'end', 'embedded'].includes(key)) continue;
+      if (Array.isArray(value)) value.forEach(visit);
+      else if (value && typeof value === 'object') visit(value);
+    }
+  };
+  visit(ast);
+  return match;
+};
+
 const formatType = node => {
   if (!node) return null;
   switch (node.kind) {
@@ -240,8 +266,42 @@ export const JSDocExtension = Object.freeze({
       priority: 100,
       provide: async hoverContext => {
         const identifier = hoverContext.identifier;
-        if (!identifier) return null;
+        if (!identifier && !hoverContext.isCallSignature) return null;
         const result = await analyze(hoverContext.source);
+        if (hoverContext.isCallSignature) {
+          const call = findCallAtOffset(hoverContext.ast, hoverContext.offset);
+          if (!call) return null;
+          const functionName = call.identifier.name;
+          const association = result.associations.find(item => item.name === functionName);
+          if (!association) return null;
+          const target = association.target;
+          const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
+          if (!['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression', 'MethodDefinition'].includes(functionNode?.type)) return null;
+          const tags = association.doc.tags;
+          const paramTags = tags.filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath);
+          const findParamTag = name => paramTags.find(tag => tag.namePath === name || tag.namePath?.split('.').at(-1) === name);
+          const params = (functionNode.params ?? []).map(param => {
+            const name = param.type === 'RestElement' ? param.argument?.name : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
+            if (!name) return null;
+            const tag = findParamTag(name);
+            const type = formatType(tag?.type);
+            const optional = tag?.optional || param.type === 'AssignmentPattern';
+            return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
+          }).filter(Boolean);
+          const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
+          const returnType = formatType(returnTag?.type);
+          const asyncPrefix = functionNode.async || tags.some(tag => tag.name === 'async') ? 'async ' : '';
+          const signature = `${asyncPrefix}function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
+          const lines = [];
+          if (association.doc.description) lines.push(association.doc.description);
+          if (returnTag?.description) lines.push(`Returns: ${returnTag.description}`);
+          return {
+            key: `jsdoc-call:${association.doc.start}:${association.doc.end}:${call.node.start}`,
+            content: lines.join('\\n\\n'),
+            signature: { code: signature, language: 'javascript', wrap: true }
+          };
+        }
+        if (!identifier) return null;
         const symbol = (hoverContext.symbols ?? []).find(item =>
           isMatchingIdentifier(item, identifier)
         ) ?? null;
