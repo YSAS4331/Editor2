@@ -347,24 +347,27 @@ export const JSDocExtension = Object.freeze({
             'ArrowFunctionExpression', 'MethodDefinition'
           ].includes(functionNode?.type)) {
             const tags = association.doc.tags;
+            const functionType = tags.find(tag => tag.name === 'type')?.type?.kind === 'function'
+              ? tags.find(tag => tag.name === 'type').type : null;
             const paramTags = tags.filter(tag =>
               ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath
             );
             const findParamTag = name => paramTags.find(tag =>
               tag.namePath === name || tag.namePath?.split('.').at(-1) === name
             );
-            const parameters = (functionNode.params ?? []).map(param => {
+            const parameters = (functionNode.params ?? []).map((param, index) => {
               const name = param.type === 'RestElement'
                 ? param.argument?.name
                 : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
               if (!name) return null;
               const tag = findParamTag(name);
-              const type = formatType(tag?.type);
-              const optional = tag?.optional || param.type === 'AssignmentPattern';
+              const typedParameter = functionType?.parameters?.[index];
+              const type = formatType(tag?.type ?? typedParameter?.type);
+              const optional = tag?.optional || typedParameter?.optional || param.type === 'AssignmentPattern';
               return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
             }).filter(Boolean);
             const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
-            const returnType = formatType(returnTag?.type);
+            const returnType = formatType(returnTag?.type ?? functionType?.returns);
             const asyncPrefix = functionNode.async || tags.some(tag => tag.name === 'async')
               ? 'async ' : '';
             const description = association.doc.description ?? '';
