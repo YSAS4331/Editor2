@@ -47,7 +47,7 @@ function hasTopLevelColon(source, start, end) {
   for (let i = start; i < end; i++) {
     const c = source[i], next = source[i + 1];
     if (comment) { if (c === '*' && next === '/') { comment = false; i++; } continue; }
-    if (quote) { if (c === '\\\\') { i++; continue; } if (c === quote) quote = ''; continue; }
+    if (quote) { if (c === '\\') { i++; continue; } if (c === quote) quote = ''; continue; }
     if (c === '/' && next === '*') { comment = true; i++; continue; }
     if (c === '"' || c === "'") { quote = c; continue; }
     if (c === '(') parens++;
