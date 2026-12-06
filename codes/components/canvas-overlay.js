@@ -12,6 +12,9 @@ export class CanvasOverlay {
   #hitRegions = [];
   #onSelect = null;
   #pointerEvents;
+  #resizeObserver = null;
+  #window = null;
+  #onWindowResize = null;
 
   constructor(surface, { pointerEvents = false, className = 'editor-canvas-overlay', onSelect = null } = {}) {
     if (!surface?.ownerDocument) throw new TypeError('CanvasOverlay requires a surface');
@@ -29,6 +32,23 @@ export class CanvasOverlay {
     this.#canvas.setAttribute('aria-hidden', 'true');
     surface.append(this.#canvas);
     this.#context = this.#canvas.getContext('2d');
+
+    // Keep the backing bitmap in sync with its CSS size. Without this, the
+    // browser stretches the previous bitmap while the editor is being resized.
+    const view = surface.ownerDocument.defaultView;
+    const ResizeObserverClass = view?.ResizeObserver;
+    if (typeof ResizeObserverClass === 'function') {
+      this.#resizeObserver = new ResizeObserverClass(() => {
+        if (this.#visible) this.render();
+      });
+      this.#resizeObserver.observe(surface);
+    } else if (view) {
+      this.#window = view;
+      this.#onWindowResize = () => {
+        if (this.#visible) this.render();
+      };
+      view.addEventListener('resize', this.#onWindowResize);
+    }
     if (pointerEvents) {
       this.#canvas.addEventListener('pointerdown', event => {
         if (event.button !== 0) return;
@@ -204,5 +224,15 @@ export class CanvasOverlay {
     ctx.roundRect(x, y, width, height, radius);
   }
 
-  dispose() { this.hide(); this.#canvas.remove(); }
+  dispose() {
+    this.hide();
+    this.#resizeObserver?.disconnect();
+    this.#resizeObserver = null;
+    if (this.#window && this.#onWindowResize) {
+      this.#window.removeEventListener('resize', this.#onWindowResize);
+    }
+    this.#window = null;
+    this.#onWindowResize = null;
+    this.#canvas.remove();
+  }
 }
