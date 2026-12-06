@@ -283,8 +283,17 @@ export const JSDocExtension = Object.freeze({
         }
         return {
           key: `jsdoc:${association.doc.start}:${association.doc.end}:${identifier.text}`,
-          content: lines.join('\\n\\n'),
-          signature: null
+          content: lines.join('\n\n'),
+          signature: Number.isInteger(association.target?.start) &&
+            Number.isInteger(association.target?.body?.start)
+            ? {
+                code: hoverContext.source.slice(
+                  association.target.start,
+                  association.target.body.start
+                ).trim(),
+                language: 'javascript'
+              }
+            : null
         };
       }
     });
