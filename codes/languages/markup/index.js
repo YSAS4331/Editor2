@@ -31,7 +31,16 @@ export const MarkupLanguage = Object.freeze({
         }
       }])
     }),
-    comments: Object.freeze({ line: null, block: Object.freeze(['<!--', '-->']) }),
+    comments: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([Object.freeze({
+        type: 'function',
+        match: () => ({
+          block: Object.freeze(['<!--', '-->']),
+          emptyBlockContent: ''
+        })
+      })])
+    }),
     completion: Object.freeze({}), formatting: Object.freeze({})
   }),
   completion: Object.freeze({ rules: Object.freeze([]) })
