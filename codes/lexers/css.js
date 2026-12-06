@@ -151,14 +151,17 @@ export class CSSLexer extends Lexer {
       const raw = source.slice(i, end);
       const trimmed = raw.trimStart();
       const role = trimmed.startsWith('@') ? 'at-rule' :
-        stack.at(-1).kind === 'stylesheet' || stack.at(-1).kind === 'at-rule' || delimiter === '{'
+        stack.at(-1).kind === 'stylesheet' || stack.at(-1).kind === 'rules' || delimiter === '{'
           ? 'selector' : 'declaration';
       emitSegment(i, end, role);
       i = end;
       if (delimiter === '{') {
         push('punctuation', i, i + 1);
         const isAtRule = trimmed.startsWith('@');
-        stack.push({ kind: isAtRule ? 'at-rule' : 'rule' });
+        const atRuleName = isAtRule ? trimmed.match(/^@([\\w-]+)/)?.[1]?.toLowerCase() : null;
+        stack.push({ kind: isAtRule
+          ? (['font-face', 'page', 'property', 'counter-style'].includes(atRuleName) ? 'declarations' : 'rules')
+          : 'declarations' });
         i++;
       } else if (delimiter === ';' || delimiter === '}') {
         if (delimiter === ';') { push('punctuation', i, i + 1); i++; }
