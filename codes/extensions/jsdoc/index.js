@@ -118,7 +118,8 @@ const getAssociationAtIdentifier = (result, identifier) => {
         declarationNode.end === identifier.end) {
       return { association, parameter: null, symbolName: identifier.text };
     }
-    for (const param of target?.params ?? []) {
+    const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
+    for (const param of functionNode?.params ?? []) {
       const findAtRange = pattern => {
         if (!pattern || typeof pattern !== 'object') return null;
         if (pattern.type === 'Identifier' &&
@@ -237,7 +238,8 @@ const getAssociation = (result, symbol) => {
 
     // Match parameter binding identifiers by AST identity or exact source range.
     // This also supports destructured and default-valued parameters.
-    for (const param of target?.params ?? []) {
+    const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
+    for (const param of functionNode?.params ?? []) {
       if (!findBindingNode(param, declaration, symbol.name)) continue;
       const tag = association.doc.tags.find(item =>
         ['param', 'arg', 'argument'].includes(item.name) &&
