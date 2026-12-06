@@ -75,9 +75,11 @@ export const CSSLanguage = Object.freeze({
     pairs: Object.freeze({
       enabled: true,
       rules: Object.freeze(['{', '[', '(', '"', "'"].map(open => ({
-        type: 'character',
-        open,
-        close: ({ '{': '}', '[': ']', '(': ')', '"': '"', "'": "'" })[open]
+        type: 'function',
+        keys: Object.freeze([open]),
+        match: ({ event }) => event.key === open
+          ? { open, close: ({ '{': '}', '[': ']', '(': ')', '"': '"', "'": "'" })[open], cursorOffset: 1 }
+          : null
       })))
     }),
     comments: Object.freeze({
