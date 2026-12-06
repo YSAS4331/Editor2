@@ -115,7 +115,18 @@ export const JavaScriptLanguage = Object.freeze({
       ])
     }),
     completion: Object.freeze({}),
-    comments: Object.freeze({ line: '//', block: Object.freeze(['/*', '*/']) }),
+    comments: Object.freeze({
+      enabled: true,
+      rules: Object.freeze([Object.freeze({
+        type: 'function',
+        match: () => ({
+          line: '//',
+          linePadding: ' ',
+          block: Object.freeze(['/*', '*/']),
+          emptyBlockContent: ' '
+        })
+      })])
+    }),
     formatting: Object.freeze({})
   }),
   completion: Object.freeze({
