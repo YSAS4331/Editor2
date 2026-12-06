@@ -116,9 +116,11 @@ class Editor extends HTMLElement {
     this.#extensions = new Extensions(this);
     this.#core.commands.register('history.undo', () => this.#core.history.undo());
     this.#core.commands.register('history.redo', () => this.#core.history.redo());
+    this.#core.commands.register('editor.toggleComment', () => this.#toggleComment());
     this.#core.keybindings.register('ctrl+z', 'history.undo', { source: 'core' });
     this.#core.keybindings.register('ctrl+y', 'history.redo', { source: 'core' });
     this.#core.keybindings.register('ctrl+shift+z', 'history.redo', { source: 'core' });
+    this.#core.keybindings.register('ctrl+/', 'editor.toggleComment', { source: 'core' });
     this.#core.keybindings.register('meta+z', 'history.undo', { source: 'core' });
     this.#core.keybindings.register('meta+shift+z', 'history.redo', { source: 'core' });
 
@@ -1885,8 +1887,110 @@ class Editor extends HTMLElement {
     return true;
   }
 
+  #toggleComment() {
+    const textarea = this.#input;
+    const source = textarea.value;
+    const selectionStart = textarea.selectionStart;
+    const selectionEnd = textarea.selectionEnd;
+    const direction = textarea.selectionDirection;
+    const comments = this.#getEditingLanguage(source, selectionStart)?.editor?.comments;
+    if (!comments) return false;
+
+    const lineComment = typeof comments.line === 'string' && comments.line.length
+      ? comments.line : null;
+    const block = Array.isArray(comments.block) && comments.block.length === 2 &&
+      comments.block.every(part => typeof part === 'string' && part.length)
+        ? comments.block : null;
+
+    if (lineComment) {
+      const lineStart = source.lastIndexOf('\\n', selectionStart - 1) + 1;
+      const selectionEndsAtLineStart = selectionEnd > selectionStart &&
+        source[selectionEnd - 1] === '\\n';
+      const lastPosition = selectionEndsAtLineStart ? selectionEnd - 1 : selectionEnd;
+      const nextBreak = source.indexOf('\\n', lastPosition);
+      const lineEnd = nextBreak < 0 ? source.length : nextBreak;
+      const lines = source.slice(lineStart, lineEnd).split('\\n');
+      const targets = [];
+      let offset = lineStart;
+      for (const line of lines) {
+        const indent = line.match(/^[\\t ]*/)?.[0] ?? '';
+        if (line.slice(indent.length).trim()) {
+          targets.push({ offset: offset + indent.length, line });
+        }
+        offset += line.length + 1;
+      }
+      if (!targets.length) return false;
+
+      const remove = targets.every(({ line }) => {
+        const indent = line.match(/^[\\t ]*/)?.[0] ?? '';
+        return line.startsWith(lineComment, indent.length);
+      });
+      const edits = targets.map(({ offset, line }) => {
+        if (!remove) return { offset, removeLength: 0, insert: lineComment + ' ' };
+        const afterToken = offset + lineComment.length;
+        return {
+          offset,
+          removeLength: line.startsWith(lineComment + ' ', offset) ? lineComment.length + 1 : lineComment.length,
+          insert: ''
+        };
+      });
+      const mapOffset = (position, includeAt) => {
+        let delta = 0;
+        for (const edit of edits) {
+          if (edit.offset < position || (includeAt && edit.offset === position)) {
+            if (position < edit.offset + edit.removeLength) return edit.offset + delta;
+            delta += edit.insert.length - edit.removeLength;
+          }
+        }
+        return position + delta;
+      };
+      let updated = source;
+      for (const edit of [...edits].reverse()) {
+        updated = updated.slice(0, edit.offset) + edit.insert +
+          updated.slice(edit.offset + edit.removeLength);
+      }
+      textarea.value = updated;
+      const collapsed = selectionStart === selectionEnd;
+      const nextStart = mapOffset(selectionStart, collapsed);
+      const nextEnd = mapOffset(selectionEnd, true);
+      textarea.setSelectionRange(nextStart, nextEnd, collapsed ? 'none' : direction);
+    } else if (block) {
+      const [open, close] = block;
+      const hasSelection = selectionStart !== selectionEnd;
+      const from = hasSelection ? selectionStart :
+        source.lastIndexOf('\\n', selectionStart - 1) + 1;
+      const to = hasSelection ? selectionEnd : (() => {
+        const end = source.indexOf('\\n', selectionStart);
+        return end < 0 ? source.length : end;
+      })();
+      const selected = source.slice(from, to);
+      const alreadyWrapped = selected.startsWith(open) && selected.endsWith(close);
+      const replacement = alreadyWrapped
+        ? selected.slice(open.length, selected.length - close.length)
+        : open + selected + close;
+      textarea.setRangeText(replacement, from, to, 'select');
+      if (!hasSelection) {
+        const cursor = alreadyWrapped ? from + replacement.length : from + open.length + selected.length;
+        textarea.setSelectionRange(cursor, cursor);
+      }
+    } else {
+      return false;
+    }
+
+    this.#view.syncFromTextarea();
+    this.#render();
+    this.#emitInput('insertText');
+    return true;
+  }
+
   #handleKeydown(event) {
     if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
+
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'Slash' &&
+        !this.#input.readOnly && !this.#input.disabled) {
+      if (this.#toggleComment()) event.preventDefault();
+      return;
+    }
 
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
