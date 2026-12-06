@@ -2,6 +2,48 @@ import { CSSLexer } from '../../lexers/css.js';
 import { CSSParser } from '../../parsers/css.js';
 import { collectFoldingRanges } from '../folding.js';
 
+
+/**
+ * Resolve the CSS rule ancestry at a source offset.
+ *
+ * The returned path is ordered from the outermost qualified rule to the
+ * innermost one. At-rules are intentionally excluded from selector ancestry.
+ */
+export function getCSSNestingContext(ast, offset) {
+  if (!ast || !Number.isFinite(offset)) return null;
+
+  const path = [];
+  const visit = node => {
+    if (!node || node.type !== 'Rule'
+      || !Number.isFinite(node.start) || !Number.isFinite(node.end)
+      || offset < node.start || offset > node.end) return false;
+
+    path.push(node);
+    for (const child of node.children ?? []) {
+      if (child.type === 'Rule' && visit(child)) break;
+    }
+    return true;
+  };
+
+  for (const child of ast.children ?? []) {
+    if (child.type === 'Rule' && visit(child)) break;
+  }
+
+  if (!path.length) return null;
+
+  const selectors = path.map(node => node.selector);
+  const rule = path[path.length - 1];
+  return Object.freeze({
+    rule,
+    path: Object.freeze([...path]),
+    selectors: Object.freeze(selectors),
+    selector: rule.selector,
+    parentSelector: selectors.length > 1 ? selectors[selectors.length - 2] : null,
+    rootSelector: selectors[0],
+    depth: path.length
+  });
+}
+
 const FOLDABLE_NODES = new Set(['Rule', 'AtRule', 'Comment']);
 
 const CSS_PROPERTIES = Object.freeze([
