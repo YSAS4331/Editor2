@@ -1929,7 +1929,8 @@ class Editor extends HTMLElement {
         if (!remove) return { offset, removeLength: 0, insert: lineComment + ' ' };
         return {
           offset,
-          removeLength: line.startsWith(lineComment + ' ', offset) ? lineComment.length + 1 : lineComment.length,
+          removeLength: line.startsWith(lineComment + ' ', (line.match(/^[\t ]*/)?.[0] ?? '').length)
+            ? lineComment.length + 1 : lineComment.length,
           insert: ''
         };
       });
