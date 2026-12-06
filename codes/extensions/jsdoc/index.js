@@ -4,7 +4,7 @@ import { parseJSDoc } from './parser.js';
 import { JSDocTypeParser } from './type-parser.js';
 
 
-const findCallAtOffset = (ast, offset) => {
+const findCallAtOffset = (ast, offset, source, { argumentsOnly = false } = {}) => {
   let match = null;
   const visit = node => {
     if (!node || typeof node !== 'object' || !Number.isInteger(node.start) ||
@@ -15,8 +15,22 @@ const findCallAtOffset = (ast, offset) => {
         ? callee
         : callee?.type === 'MemberExpression' && !callee.computed &&
           callee.property?.type === 'Identifier' ? callee.property : null;
-      if (identifier && (!match || node.end - node.start < match.end - match.start)) {
-        match = { node, identifier };
+      if (identifier) {
+        const openParen = source.indexOf('(', callee.end);
+        const closeParen = node.end - 1;
+        const inArguments = openParen >= callee.end && closeParen > openParen &&
+          source[closeParen] === ')' && offset > openParen && offset <= closeParen;
+        const inCallee = offset >= identifier.start && offset <= identifier.end;
+        if ((!argumentsOnly && (inArguments || inCallee)) || (argumentsOnly && inArguments)) {
+          if (!match || node.end - node.start < match.node.end - match.node.start) {
+            let activeParameter = 0;
+            for (let index = 0; index < (node.arguments ?? []).length; index++) {
+              if (offset > node.arguments[index].end) activeParameter = index + 1;
+              else { activeParameter = index; break; }
+            }
+            match = { node, identifier, inArguments, activeParameter };
+          }
+        }
       }
     }
     for (const [key, value] of Object.entries(node)) {
@@ -269,7 +283,7 @@ export const JSDocExtension = Object.freeze({
         if (!identifier && !hoverContext.isCallSignature) return null;
         const result = await analyze(hoverContext.source);
         if (hoverContext.isCallSignature) {
-          const call = findCallAtOffset(hoverContext.ast, hoverContext.offset);
+          const call = findCallAtOffset(hoverContext.ast, hoverContext.offset, hoverContext.source, { argumentsOnly: true });
           if (!call) return null;
           const functionName = call.identifier.name;
           const association = result.associations.find(item => item.name === functionName);
@@ -280,28 +294,50 @@ export const JSDocExtension = Object.freeze({
           const tags = association.doc.tags;
           const paramTags = tags.filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath);
           const findParamTag = name => paramTags.find(tag => tag.namePath === name || tag.namePath?.split('.').at(-1) === name);
-          const params = (functionNode.params ?? []).map(param => {
-            const name = param.type === 'RestElement' ? param.argument?.name : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
+          const parameters = (functionNode.params ?? []).map(param => {
+            const name = param.type === 'RestElement'
+              ? param.argument?.name
+              : param.type === 'AssignmentPattern' ? param.left?.name : param.name;
             if (!name) return null;
             const tag = findParamTag(name);
             const type = formatType(tag?.type);
             const optional = tag?.optional || param.type === 'AssignmentPattern';
-            return `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`;
+            return {
+              name,
+              tag,
+              display: `${param.type === 'RestElement' ? '...' : ''}${name}${optional ? '?' : ''}${type ? `: ${type}` : ''}`
+            };
           }).filter(Boolean);
-          const returnTag = tags.find(tag => ['returns', 'return'].includes(tag.name));
-          const returnType = formatType(returnTag?.type);
-          const asyncPrefix = functionNode.async || tags.some(tag => tag.name === 'async') ? 'async ' : '';
-          const signature = `${asyncPrefix}function ${functionName}(${params.join(', ')})${returnType ? `: ${returnType}` : ''}`;
-          const lines = [];
-          if (association.doc.description) lines.push(association.doc.description);
-          if (returnTag?.description) lines.push(`Returns: ${returnTag.description}`);
+          const activeParameter = parameters[call.activeParameter] ?? null;
+          const lines = [
+            `Argument ${Math.min(call.activeParameter + 1, Math.max(parameters.length, 1))} of ${parameters.length}`
+          ];
+          if (activeParameter?.tag?.description) lines.push(activeParameter.tag.description);
           return {
-            key: `jsdoc-call:${association.doc.start}:${association.doc.end}:${call.node.start}`,
+            key: `jsdoc-call:${association.doc.start}:${association.doc.end}:${call.node.start}:${call.activeParameter}`,
             content: lines.join('\n\n'),
-            signature: { code: signature, language: 'javascript', wrap: true }
+            signature: {
+              code: `${functionName}(${parameters.map(param => param.display).join(', ')})`,
+              language: 'javascript',
+              wrap: true
+            }
           };
         }
         if (!identifier) return null;
+        const callAtIdentifier = findCallAtOffset(
+          hoverContext.ast, identifier.start, hoverContext.source
+        );
+        if (callAtIdentifier &&
+            callAtIdentifier.identifier.start === identifier.start &&
+            callAtIdentifier.identifier.end === identifier.end) {
+          return {
+            key: `jsdoc-call-identifier:${callAtIdentifier.node.start}`,
+            signature: {
+              code: callAtIdentifier.identifier.name,
+              language: 'javascript'
+            }
+          };
+        }
         const symbol = (hoverContext.symbols ?? []).find(item =>
           isMatchingIdentifier(item, identifier)
         ) ?? null;
