@@ -1347,7 +1347,7 @@ class Editor extends HTMLElement {
     // has settled, avoiding flicker while selecting or moving across code.
     this.#hoverTooltipTimer = setTimeout(() => {
       this.#hoverTooltipTimer = null;
-      this.#showHoverProviderTooltip(offset, event);
+      this.#showHoverProviderTooltip(offset, event, { isCallSignature: true });
     }, 400);
   }
 
@@ -1390,8 +1390,11 @@ class Editor extends HTMLElement {
     const selection = selected && isIdentifier(selected)
       ? Object.freeze({ start: selectedRange.start, end: selectedRange.end, text: selected })
       : null;
-    // Resolve the pointer target centrally; language providers only interpret it.
+    // Resolve the target centrally; language providers only interpret it.
+    // Identifier tooltips take precedence over call-signature help so mouse
+    // hover and caret navigation show the same documentation for a symbol.
     const identifier = this.#getIdentifierAtOffset(offset, source);
+    const showCallSignature = isCallSignature && !identifier;
 
     const request = ++this.#hoverTooltipRequest;
     let analysis = null;
@@ -1414,7 +1417,7 @@ class Editor extends HTMLElement {
       offset,
       selection,
       identifier,
-      isCallSignature,
+      isCallSignature: showCallSignature,
       analysis,
       ast: analysis?.ast ?? null,
       symbols: analysis?.symbols ?? [],
