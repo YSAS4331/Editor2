@@ -17,6 +17,7 @@ function walk(node, visit, parent = null, key = null) {
 }
 
 function declarationName(node) {
+  if (node?.type === 'Identifier') return node.name;
   return node.id?.name ?? node.key?.name ?? node.key?.value ?? null;
 }
 
