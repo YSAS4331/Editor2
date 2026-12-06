@@ -95,6 +95,35 @@ editor.editorSettings = {
 
 Editor2 自体はテーマを管理しません。既定配色は CSS 変数で定義され、利用側が `editor.style.setProperty('--one-bg', color)` のように `--one-*` を注入して変更します。
 
+## CSS Nesting
+
+The CSS language supports nested qualified rules and nested group at-rules. The parser preserves their source order and represents declaration runs that follow nested rules, or appear inside a nested group at-rule, as `NestedDeclarations` nodes.
+
+```css
+.card {
+  color: #222;
+
+  &:hover {
+    color: #555;
+  }
+
+  .title {
+    font-size: 1.25rem;
+  }
+
+  @media (width <= 48rem) {
+    padding: 1rem;
+    & > .description {
+      display: none;
+    }
+  }
+
+  background: white;
+}
+```
+
+The nesting selector `&` can be used for explicit parent-selector references. Relative nested selectors without `&` are also supported. The implementation is focused on stylesheet tokenization and AST structure; it does not evaluate CSS or compute selector specificity.
+
 ## Architecture
 
 Editor2 は、エディタ共通機能と言語固有の処理を分離しています。
