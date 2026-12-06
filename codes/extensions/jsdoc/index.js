@@ -122,7 +122,8 @@ const getAssociationAtIdentifier = (result, identifier) => {
       return { association, parameter: null, symbolName: identifier.text };
     }
     const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
-    for (const param of functionNode?.params ?? []) {
+    const functionType = association.doc.tags.find(item => item.name === 'type')?.type;
+    for (const [paramIndex, param] of (functionNode?.params ?? []).entries()) {
       const findAtRange = pattern => {
         if (!pattern || typeof pattern !== 'object') return null;
         if (pattern.type === 'Identifier' &&
@@ -154,6 +155,13 @@ const getAssociationAtIdentifier = (result, identifier) => {
           item.namePath?.split('.').at(-1) === identifier.text)
       );
       if (tag) return { association, parameter: tag, symbolName: identifier.text };
+      const typedParameter = functionType?.kind === 'function'
+        ? functionType.parameters?.[paramIndex] : null;
+      if (typedParameter) return {
+        association,
+        parameter: { type: typedParameter.type, description: '' },
+        symbolName: identifier.text
+      };
     }
   }
   return null;
@@ -242,7 +250,8 @@ const getAssociation = (result, symbol) => {
     // Match parameter binding identifiers by AST identity or exact source range.
     // This also supports destructured and default-valued parameters.
     const functionNode = target?.type === 'VariableDeclarator' ? target.init : target;
-    for (const param of functionNode?.params ?? []) {
+    const functionType = association.doc.tags.find(item => item.name === 'type')?.type;
+    for (const [paramIndex, param] of (functionNode?.params ?? []).entries()) {
       if (!findBindingNode(param, declaration, symbol.name)) continue;
       const tag = association.doc.tags.find(item =>
         ['param', 'arg', 'argument'].includes(item.name) &&
@@ -250,6 +259,12 @@ const getAssociation = (result, symbol) => {
           item.namePath?.split('.').at(-1) === symbol.name)
       );
       if (tag) return { association, parameter: tag };
+      const typedParameter = functionType?.kind === 'function'
+        ? functionType.parameters?.[paramIndex] : null;
+      if (typedParameter) return {
+        association,
+        parameter: { type: typedParameter.type, description: '' }
+      };
     }
   }
   return null;
