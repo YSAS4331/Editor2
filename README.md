@@ -124,6 +124,24 @@ The CSS language supports nested qualified rules and nested group at-rules. The 
 
 The nesting selector `&` can be used for explicit parent-selector references. Relative nested selectors without `&` are also supported. The implementation is focused on stylesheet tokenization and AST structure; it does not evaluate CSS or compute selector specificity.
 
+
+CSS のネスト階層は、CSS language module が公開する `getCSSNestingContext(ast, offset)` で取得できます。最上位から現在位置までの `Rule` をたどり、途中に `@media` などの at-rule があっても階層を維持します。
+
+```js
+import { getCSSNestingContext } from './languages/css/index.js';
+
+const context = getCSSNestingContext(ast, cursorOffset);
+// {
+//   selector: '.title',
+//   parentSelector: '&:hover',
+//   rootSelector: '.card',
+//   depth: 3,
+//   selectors: ['.card', '&:hover', '.title'],
+//   path: [...],
+//   rule: ...
+// }
+```
+
 ## Architecture
 
 Editor2 は、エディタ共通機能と言語固有の処理を分離しています。
