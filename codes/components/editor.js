@@ -1893,7 +1893,8 @@ class Editor extends HTMLElement {
     const selectionStart = textarea.selectionStart;
     const selectionEnd = textarea.selectionEnd;
     const direction = textarea.selectionDirection;
-    const comments = this.#getEditingLanguage(source, selectionStart)?.editor?.comments;
+    const activeLanguage = this.#getEditingLanguage(source, selectionStart);
+    const comments = activeLanguage?.editor?.comments;
     if (!comments) return false;
 
     const lineComment = typeof comments.line === 'string' && comments.line.length
@@ -1901,6 +1902,38 @@ class Editor extends HTMLElement {
     const block = Array.isArray(comments.block) && comments.block.length === 2 &&
       comments.block.every(part => typeof part === 'string' && part.length)
         ? comments.block : null;
+
+    // Comments are lexical tokens, not necessarily AST nodes. Use the active
+    // language lexer so comment markers inside strings/templates are ignored.
+    let tokens = null;
+    const Lexer = activeLanguage?.lexer;
+    if (Lexer && typeof Lexer.tokenize === 'function') {
+      try {
+        tokens = activeLanguage.lexer === this.#lexer
+          ? this.#tokenizeSource(source)
+          : Lexer.tokenize(source, {
+            type: this.#type,
+            ...(activeLanguage.id === 'javascript'
+              ? { sourceType: this.#type || 'script' } : {}),
+            getLanguageServices: language => ({
+              lexer: lexerRegistry.get(language),
+              parser: parserRegistry.get(language)
+            })
+          });
+      } catch {
+        // Comment toggling remains available as a textual fallback if a
+        // language lexer cannot process an incomplete source document.
+        tokens = null;
+      }
+    }
+
+    const hasCommentToken = (start, end, marker) => {
+      if (!tokens) return false;
+      return tokens.some(token => token.type === 'comment' &&
+        token.start === start &&
+        (end == null || token.end === end) &&
+        token.value.startsWith(marker));
+    };
 
     if (lineComment) {
       const lineStart = source.lastIndexOf('\n', selectionStart - 1) + 1;
@@ -1912,28 +1945,34 @@ class Editor extends HTMLElement {
       const lines = source.slice(lineStart, lineEnd).split('\n');
       const targets = [];
       let offset = lineStart;
+
       for (const line of lines) {
         const indent = line.match(/^[\t ]*/)?.[0] ?? '';
         if (line.slice(indent.length).trim()) {
-          targets.push({ offset: offset + indent.length, line });
+          const markerOffset = offset + indent.length;
+          const commented = hasCommentToken(markerOffset, null, lineComment) ||
+            (!tokens && line.startsWith(lineComment, indent.length));
+          targets.push({ offset: markerOffset, line, indentLength: indent.length, commented });
         }
         offset += line.length + 1;
       }
       if (!targets.length) return false;
 
-      const remove = targets.every(({ line }) => {
-        const indent = line.match(/^[\t ]*/)?.[0] ?? '';
-        return line.startsWith(lineComment, indent.length);
-      });
-      const edits = targets.map(({ offset, line }) => {
-        if (!remove) return { offset, removeLength: 0, insert: lineComment + ' ' };
-        return {
-          offset,
-          removeLength: line.startsWith(lineComment + ' ', (line.match(/^[\t ]*/)?.[0] ?? '').length)
-            ? lineComment.length + 1 : lineComment.length,
-          insert: ''
-        };
-      });
+      // If every target is commented, remove them. For mixed selections,
+      // only add comments to the currently uncommented lines.
+      const remove = targets.every(target => target.commented);
+      const edits = targets
+        .filter(target => remove ? target.commented : !target.commented)
+        .map(({ offset, line, indentLength }) => {
+          if (!remove) return { offset, removeLength: 0, insert: lineComment + ' ' };
+          const hasEditorSpacing = line.startsWith(lineComment + ' ', indentLength);
+          return {
+            offset,
+            removeLength: lineComment.length + (hasEditorSpacing ? 1 : 0),
+            insert: ''
+          };
+        });
+
       const mapOffset = (position, includeAt) => {
         let delta = 0;
         for (const edit of edits) {
@@ -1944,6 +1983,7 @@ class Editor extends HTMLElement {
         }
         return position + delta;
       };
+
       let updated = source;
       for (const edit of [...edits].reverse()) {
         updated = updated.slice(0, edit.offset) + edit.insert +
@@ -1964,13 +2004,27 @@ class Editor extends HTMLElement {
         return end < 0 ? source.length : end;
       })();
       const selected = source.slice(from, to);
-      const alreadyWrapped = selected.startsWith(open) && selected.endsWith(close);
+
+      const matchingToken = tokens?.find(token => {
+        if (token.type !== 'comment' || token.end !== to) return false;
+        const relativeStart = token.start - from;
+        return relativeStart >= 0 &&
+          selected.slice(relativeStart).startsWith(open) &&
+          selected.endsWith(close);
+      });
+      const fallbackWrapped = !tokens && selected.startsWith(open) && selected.endsWith(close);
+      const alreadyWrapped = !!matchingToken || fallbackWrapped;
+      const wrapOffset = matchingToken ? matchingToken.start - from : 0;
       const replacement = alreadyWrapped
-        ? selected.slice(open.length, selected.length - close.length)
+        ? selected.slice(0, wrapOffset) +
+          selected.slice(wrapOffset + open.length, selected.length - close.length)
         : open + selected + close;
+
       textarea.setRangeText(replacement, from, to, 'select');
       if (!hasSelection) {
-        const cursor = alreadyWrapped ? from + replacement.length : from + open.length + selected.length;
+        const cursor = alreadyWrapped
+          ? from + replacement.length
+          : from + open.length + selected.length;
         textarea.setSelectionRange(cursor, cursor);
       }
     } else {
