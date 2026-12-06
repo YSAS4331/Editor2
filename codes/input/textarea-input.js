@@ -123,20 +123,26 @@ export class TextAreaInput {
   syncToInput() {
     const value = this.#core.document.getText();
     const selection = this.#core.selections.primary;
-    const start = this.#core.document.getOffsetAt(selection.anchor);
-    const end = this.#core.document.getOffsetAt(selection.active);
+    const anchor = this.#core.document.getOffsetAt(selection.anchor);
+    const active = this.#core.document.getOffsetAt(selection.active);
+    const start = Math.min(anchor, active);
+    const end = Math.max(anchor, active);
+    const direction = selection.isEmpty
+      ? 'none'
+      : selection.isReversed ? 'backward' : 'forward';
 
     debug.log('TextAreaInput', 'input:sync-to', {
       valueChanged: this.#element.value !== value,
       selectionStart: start,
-      selectionEnd: end
+      selectionEnd: end,
+      selectionDirection: direction
     });
 
     this.#syncing = true;
     try {
       if (this.#element.value !== value) this.#element.value = value;
       this.#element.setSelectionRange(
-        start, end, selection.isReversed ? 'backward' : 'forward'
+        start, end, direction
       );
       this.#state.capture(this.#element);
     } finally {
