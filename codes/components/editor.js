@@ -1903,17 +1903,17 @@ class Editor extends HTMLElement {
         ? comments.block : null;
 
     if (lineComment) {
-      const lineStart = source.lastIndexOf('\\n', selectionStart - 1) + 1;
+      const lineStart = source.lastIndexOf('\n', selectionStart - 1) + 1;
       const selectionEndsAtLineStart = selectionEnd > selectionStart &&
-        source[selectionEnd - 1] === '\\n';
+        source[selectionEnd - 1] === '\n';
       const lastPosition = selectionEndsAtLineStart ? selectionEnd - 1 : selectionEnd;
-      const nextBreak = source.indexOf('\\n', lastPosition);
+      const nextBreak = source.indexOf('\n', lastPosition);
       const lineEnd = nextBreak < 0 ? source.length : nextBreak;
-      const lines = source.slice(lineStart, lineEnd).split('\\n');
+      const lines = source.slice(lineStart, lineEnd).split('\n');
       const targets = [];
       let offset = lineStart;
       for (const line of lines) {
-        const indent = line.match(/^[\\t ]*/)?.[0] ?? '';
+        const indent = line.match(/^[\t ]*/)?.[0] ?? '';
         if (line.slice(indent.length).trim()) {
           targets.push({ offset: offset + indent.length, line });
         }
@@ -1922,12 +1922,11 @@ class Editor extends HTMLElement {
       if (!targets.length) return false;
 
       const remove = targets.every(({ line }) => {
-        const indent = line.match(/^[\\t ]*/)?.[0] ?? '';
+        const indent = line.match(/^[\t ]*/)?.[0] ?? '';
         return line.startsWith(lineComment, indent.length);
       });
       const edits = targets.map(({ offset, line }) => {
         if (!remove) return { offset, removeLength: 0, insert: lineComment + ' ' };
-        const afterToken = offset + lineComment.length;
         return {
           offset,
           removeLength: line.startsWith(lineComment + ' ', offset) ? lineComment.length + 1 : lineComment.length,
@@ -1958,9 +1957,9 @@ class Editor extends HTMLElement {
       const [open, close] = block;
       const hasSelection = selectionStart !== selectionEnd;
       const from = hasSelection ? selectionStart :
-        source.lastIndexOf('\\n', selectionStart - 1) + 1;
+        source.lastIndexOf('\n', selectionStart - 1) + 1;
       const to = hasSelection ? selectionEnd : (() => {
-        const end = source.indexOf('\\n', selectionStart);
+        const end = source.indexOf('\n', selectionStart);
         return end < 0 ? source.length : end;
       })();
       const selected = source.slice(from, to);
