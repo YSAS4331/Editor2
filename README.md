@@ -162,7 +162,7 @@ Emmet と TabStops は互いの実装を直接 import しません。Emmet は�
 
 ### Processing pipeline
 
-言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は ES Modules と Registry のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。`extends` はスタイル・編集設定・補完設定をオブジェクト単位でマージし、配列は子定義で置き換えます。`embeddedLanguages` は継承とは独立して埋め込み言語を宣言し、HTML では JavaScript・JSON・CSS のトークン化に利用します。CSS は独立した組み込み言語として CSS Lexer / Parser を持ち、HTML の `<style>` 要素でも再利用されます。
+言語の切り替え時、Editor と Viewer は共通の `Editor.loadLanguage()` を通じて対象言語だけを読み込みます。初回ロード後は ES Modules と Registry のキャッシュを利用し、同じ言語の再選択でモジュールを再取得しません。`extends` はスタイル・編集設定・補完設定をオブジェクト単位でマージし、配列は子定義で置き換えます。`embeddedLanguages` は継承とは独立して埋め込み言語を宣言し、HTML では JavaScript・JSON・CSS のトークン化に利用します。CSS は独立した組み込み言語として CSS Lexer / Parser を持ち、HTML の `<style>` 要素でも再利用されます。CSS Nesting の `&` セレクター、ネストした qualified rules、ネストした group at-rules、およびルール間に現れる宣言の順序を解析します。
 
 - **Lexer** — ソースコードをトークン列に変換
 - **Parser** — トークン列を AST などの構文情報に変換
