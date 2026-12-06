@@ -2008,12 +2008,16 @@ class Editor extends HTMLElement {
       const to = hasSelection ? selectionEnd : lineEnd;
       const selected = source.slice(from, to);
 
+      const blockPadding = typeof config.blockPadding === 'string'
+        ? config.blockPadding : '';
       const matchingToken = tokens.find(item => {
         if (item.type !== 'comment' || item.end !== to) return false;
         const relativeStart = item.start - from;
-        return relativeStart >= 0 &&
-          selected.slice(relativeStart).startsWith(open) &&
-          selected.endsWith(close);
+        if (relativeStart < 0) return false;
+        const body = selected.slice(relativeStart + open.length, -close.length);
+        return selected.slice(relativeStart).startsWith(open) &&
+          selected.endsWith(close) &&
+          (!blockPadding || body.startsWith(blockPadding) && body.endsWith(blockPadding));
       });
       const fallbackWrapped = !tokens.length && selected.startsWith(open) && selected.endsWith(close);
       const alreadyWrapped = !!matchingToken || fallbackWrapped;
@@ -2022,9 +2026,10 @@ class Editor extends HTMLElement {
         ? config.emptyBlockContent : ' ';
       const replacement = alreadyWrapped
         ? selected.slice(0, wrapOffset) +
-          selected.slice(wrapOffset + open.length, selected.length - close.length)
+          selected.slice(wrapOffset + open.length + (blockPadding && matchingToken ? blockPadding.length : 0),
+            selected.length - close.length - (blockPadding && matchingToken ? blockPadding.length : 0))
         : selected.length
-          ? open + selected + close
+          ? open + blockPadding + selected + blockPadding + close
           : open + emptyContent + close;
 
       textarea.setRangeText(replacement, from, to, 'select');
