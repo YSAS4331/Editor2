@@ -27,7 +27,7 @@ The type parser supports named types, generic arguments, unions, nullable/non-nu
 
 `api.parse(source)` returns JSDoc blocks and parse diagnostics. `api.analyze()` additionally associates each documentation block with the next AST declaration when only whitespace separates them, and collects `@typedef` declarations and their `@property` tags.
 
-The extension contributes JSDoc tag completion inside documentation comments and documentation tooltips when hovering over a documented declaration or one of its references. It uses the Editor's shared hover pipeline, so no text selection is required. It does not modify the JavaScript parser or execute annotations.
+The extension contributes JSDoc tag completion inside documentation comments and documentation tooltips when hovering over a documented declaration, its parameters, or one of its references. Hover information includes declared `@param`, `@returns`, and `@type` annotations. It uses the Editor's shared hover pipeline, so no text selection is required. It does not modify the JavaScript parser or execute annotations.
 
 ## Current limitations
 
