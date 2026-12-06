@@ -2003,7 +2003,7 @@ class Editor extends HTMLElement {
       // For a caret on a line, keep indentation outside the HTML comment.
       // Explicit selections are wrapped exactly as selected.
       const from = hasSelection ? selectionStart :
-        lineStart + (source.slice(lineStart, lineEnd).match(/^[\\t ]*/)?.[0].length ?? 0);
+        lineStart + (source.slice(lineStart, lineEnd).match(/^[\t ]*/)?.[0].length ?? 0);
       const to = hasSelection ? selectionEnd : lineEnd;
       const selected = source.slice(from, to);
 
@@ -2026,9 +2026,7 @@ class Editor extends HTMLElement {
 
       textarea.setRangeText(replacement, from, to, 'select');
       if (!hasSelection) {
-        const cursor = alreadyWrapped
-          ? from + replacement.length
-          : from + replacement.length;
+        const cursor = from + replacement.length;
         textarea.setSelectionRange(cursor, cursor);
       }
     } else {
@@ -2044,13 +2042,20 @@ class Editor extends HTMLElement {
   #handleKeydown(event) {
     if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
 
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && event.code === 'Slash' &&
+    const isCommentShortcutKey = event.code === 'Slash' ||
+      event.code === 'NumpadDivide' || event.key === '/' ||
+      event.key === '?' || event.keyCode === 191;
+
+    if ((event.ctrlKey || event.metaKey) && !event.altKey &&
+        isCommentShortcutKey &&
         !this.#input.readOnly && !this.#input.disabled) {
-      const dispatched = this.#core.keybindings.dispatch('ctrl+/', this.#core.commands, {
+      // Claim the shortcut even when the active language has no comment syntax,
+      // so the browser does not consume it as a global shortcut.
+      event.preventDefault();
+      this.#core.keybindings.dispatch('ctrl+/', this.#core.commands, {
         editor: this, core: this.#core, readOnly: this.#input.readOnly,
         disabled: this.#input.disabled
       });
-      if (dispatched.handled && dispatched.result) event.preventDefault();
       return;
     }
 
