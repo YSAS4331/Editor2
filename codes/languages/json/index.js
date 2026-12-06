@@ -37,7 +37,7 @@ export const JSONLanguage = Object.freeze({
           notIn: Object.freeze(['string', 'property', 'comment']) })
       ])
     }),
-    completion: Object.freeze({}), comments: Object.freeze({}), formatting: Object.freeze({})
+    completion: Object.freeze({}), comments: Object.freeze({ enabled: false, rules: Object.freeze([]) }), formatting: Object.freeze({})
   }),
   completion: Object.freeze({
     keywords: Object.freeze(['true', 'false', 'null']),
