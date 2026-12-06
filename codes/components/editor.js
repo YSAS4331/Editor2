@@ -1851,7 +1851,7 @@ class Editor extends HTMLElement {
     // A visible completion list owns Tab before extensions such as TabStops.
     // When no list is open, extensions keep their normal chance to handle Tab.
     if (!event.ctrlKey && !event.metaKey &&
-        !this.#completionPopup.hidden && event.key === 'Tab') {
+        this.#completionPopup.visible && event.key === 'Tab') {
       event.preventDefault();
       this.#selectCompletion();
       return;
@@ -1862,7 +1862,7 @@ class Editor extends HTMLElement {
       syncSelection: () => this.#view.syncSelectionFromTextarea()
     })) return;
 
-    if (!event.ctrlKey && !event.metaKey && !this.#completionPopup.hidden) {
+    if (!event.ctrlKey && !event.metaKey && this.#completionPopup.visible) {
       if (event.key === 'ArrowDown') {
         event.preventDefault();
         this.#moveCompletionSelection(1);
