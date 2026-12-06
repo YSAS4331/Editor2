@@ -36,7 +36,7 @@ A resource declaration is represented by a `UsingDeclaration` node with `kind` (
 
 The JavaScript parser also recognizes labeled statements, `with`, class static initialization blocks, `new.target`, `import.meta`, dynamic `import()`, the `import.defer()` and `import.source()` forms, static `import defer` / `import source` phase modifiers, and import attributes (`with { ... }`). These are syntax/AST features; the editor does not execute module loading or resource disposal. Context-sensitive `let`, `await`, and `yield` remain identifier-like at the Lexer layer and are interpreted by the Parser.
 
-A parse result is always `{ ast, diagnostics }`. A successful parse may still produce warnings or informational diagnostics. Parsers should not mutate the source or token list. The Highlight layer may inspect the AST to style context-sensitive syntax; it does not change the Lexer's original tokens.
+`CSSParser` represents a style rule with `Rule.children`. A `NestedDeclarations` node contains a consecutive run of declarations that occurs after a nested rule or inside a nested group at-rule; its `declarations` array preserves declaration order and source ranges. This models the CSS Nesting nested-declarations behavior without rewriting declarations as synthetic `&` rules.\n\nA parse result is always `{ ast, diagnostics }`. A successful parse may still produce warnings or informational diagnostics. Parsers should not mutate the source or token list. The Highlight layer may inspect the AST to style context-sensitive syntax; it does not change the Lexer's original tokens.
 
 ## Registration
 
@@ -46,7 +46,7 @@ Add a Parser class to `codes/parsers/index.js` and include it in the exported `p
 
 - `PlainParser`: wraps source text in a simple Document/Text AST.
 - `JSONParser`: recursive-descent parser for JSON and JSONC comments. Trailing commas are diagnosed.
-- `CSSParser`: tolerant stylesheet parser for qualified rules, declarations, nested rules, at-rules, comments, and recoverable syntax diagnostics.
+- `CSSParser`: tolerant stylesheet parser for qualified rules, declarations, nested rules, at-rules, comments, and recoverable syntax diagnostics. Nested style rules preserve source order; declarations following nested rules and declarations inside nested group at-rules are represented by `NestedDeclarations` nodes.
 - `JavaScriptParser`: recursive-descent statement parser with Pratt expression parsing, partial AST recovery, and common modern JavaScript syntax, including `using` and `await using` declarations. This is an initial implementation, not complete ECMAScript specification conformance.
 
 
