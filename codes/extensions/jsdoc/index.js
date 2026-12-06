@@ -51,34 +51,49 @@ const isMatchingIdentifier = (symbol, identifier) =>
     )
   );
 
+const findBindingNode = (pattern, target, name) => {
+  if (!pattern || typeof pattern !== 'object') return false;
+  if (pattern === target) return true;
+  if (pattern.type === 'Identifier' && pattern.name === name &&
+      pattern.start === target?.start && pattern.end === target?.end) return true;
+  if (pattern.type === 'RestElement') return findBindingNode(pattern.argument, target, name);
+  if (pattern.type === 'AssignmentPattern') return findBindingNode(pattern.left, target, name);
+  if (pattern.type === 'ArrayPattern') return pattern.elements?.some(item =>
+    findBindingNode(item, target, name)
+  ) ?? false;
+  if (pattern.type === 'ObjectPattern') return pattern.properties?.some(property =>
+    property.type === 'RestElement'
+      ? findBindingNode(property.argument, target, name)
+      : findBindingNode(property.value, target, name)
+  ) ?? false;
+  return false;
+};
+
 const getAssociation = (result, symbol) => {
   const declaration = symbol.declaration;
   if (!declaration) return null;
 
-  // Function/class/variable declarations are associated by their declared name.
-  const named = result.associations.find(item =>
-    item.name === symbol.name &&
-    (item.target?.id?.name === symbol.name ||
-      item.target?.key?.name === symbol.name ||
-      item.target?.id?.start <= declaration.start &&
-      item.target?.id?.end >= declaration.end ||
-      item.target?.start <= declaration.start &&
-      item.target?.end >= declaration.end)
-  );
-  if (named) return { association: named, parameter: null };
-
-  // Parameters inherit their documentation from the containing function's JSDoc.
   for (const association of result.associations) {
-    const params = association.target?.params ?? [];
-    const parameter = params.find(param =>
-      containsRange(param, declaration.start, declaration.end)
-    );
-    if (!parameter) continue;
-    const tag = association.doc.tags.find(item =>
-      ['param', 'arg', 'argument'].includes(item.name) &&
-      item.namePath === symbol.name
-    );
-    if (tag) return { association, parameter: tag };
+    const target = association.target;
+    const declarationNode = target?.id ?? target?.key;
+    if (association.name === symbol.name && (
+      declarationNode === declaration ||
+      (declarationNode?.name === symbol.name &&
+        declarationNode.start === declaration.start &&
+        declarationNode.end === declaration.end)
+    )) return { association, parameter: null };
+
+    // Match parameter binding identifiers by AST identity or exact source range.
+    // This also supports destructured and default-valued parameters.
+    for (const param of target?.params ?? []) {
+      if (!findBindingNode(param, declaration, symbol.name)) continue;
+      const tag = association.doc.tags.find(item =>
+        ['param', 'arg', 'argument'].includes(item.name) &&
+        (item.namePath === symbol.name ||
+          item.namePath?.split('.').at(-1) === symbol.name)
+      );
+      if (tag) return { association, parameter: tag };
+    }
   }
   return null;
 };
