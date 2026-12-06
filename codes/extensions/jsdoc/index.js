@@ -195,7 +195,7 @@ export const JSDocExtension = Object.freeze({
           (['returns', 'return'].includes(tag.name) && isFunction)
         );
         const type = formatType(typeTag?.type);
-        const kind = parameter ? 'parameter' : String(symbol.kind || 'symbol');
+        const kind = parameter ? 'parameter' : String(symbol?.kind || 'symbol');
         const documentedParams = tags
           .filter(tag => ['param', 'arg', 'argument'].includes(tag.name) && tag.namePath)
           .map(tag => `${tag.namePath}: ${formatType(tag.type) ?? 'unknown'}`);
@@ -203,7 +203,7 @@ export const JSDocExtension = Object.freeze({
           ? `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`
           : isFunction
             ? `(function) ${symbolName}(${documentedParams.join(', ')})${type ? `: ${type}` : ''}`
-            : `(${kind}) ${symbol.name}${type ? `: ${type}` : ''}`;
+            : `(${kind}) ${symbolName}${type ? `: ${type}` : ''}`;
 
         const lines = [`**${summary}**`];
         if (association.doc.description) lines.push(association.doc.description);
