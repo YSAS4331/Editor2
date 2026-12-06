@@ -45,7 +45,7 @@ export class JSDocTypeParser {
     this.space();
     while (!this.peek(')') && this.index < this.source.length) {
       let rest = this.take('...');
-      const nameMatch = /^[A-Za-z_$][\\w$]*/.exec(this.source.slice(this.index));
+      const nameMatch = /^[A-Za-z_$][\w$]*/.exec(this.source.slice(this.index));
       if (!nameMatch) { this.index = start; return null; }
       this.index += nameMatch[0].length;
       const name = nameMatch[0];
