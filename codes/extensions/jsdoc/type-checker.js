@@ -110,17 +110,19 @@ export function hasTypeCheckDirective(source) {
   return /@ts-check\b/.test(leading);
 }
 
-export function checkJSDocTypes(source, ast, associations = []) {
+export function checkJSDocTypes(source, ast, associations = [], symbols = []) {
   source = String(source ?? '');
   if (!ast || !hasTypeCheckDirective(source)) return Object.freeze([]);
-  const expectedByName = new Map();
+  const typedBindings = [];
   const diagnostics = [];
 
   for (const association of associations) {
     const expected = getDeclaredType(association);
     const target = association.target;
     if (!expected || target?.type !== 'VariableDeclarator' || target.id?.type !== 'Identifier') continue;
-    expectedByName.set(target.id.name, { type: expected, declaration: target.id });
+    const symbol = symbols.find(item => item.declaration?.start === target.id.start &&
+      item.declaration?.end === target.id.end);
+    typedBindings.push({ name: target.id.name, type: expected, declaration: target.id, symbol });
     const actual = inferExpression(target.init);
     if (!actual || isCompatible(expected, actual)) continue;
     const value = target.init;
@@ -138,12 +140,17 @@ export function checkJSDocTypes(source, ast, associations = []) {
   walk(ast, node => {
     if (node.type !== 'AssignmentExpression' || node.operator !== '=' ||
         node.left?.type !== 'Identifier') return;
-    const expected = expectedByName.get(node.left.name);
-    if (!expected) return;
+    const binding = typedBindings.find(item =>
+      item.name === node.left.name &&
+      item.symbol?.writes?.some(write =>
+        write?.start === node.left.start && write?.end === node.left.end
+      )
+    );
+    if (!binding) return;
     const actual = inferExpression(node.right);
-    if (!actual || isCompatible(expected.type, actual)) return;
+    if (!actual || isCompatible(binding.type, actual)) return;
     diagnostics.push(Object.freeze({
-      message: `Type '${actual}' is not assignable to type '${formatType(expected.type)}'.`,
+      message: `Type '${actual}' is not assignable to type '${formatType(binding.type)}'.`,
       start: node.right.start,
       end: node.right.end,
       severity: 'error',
