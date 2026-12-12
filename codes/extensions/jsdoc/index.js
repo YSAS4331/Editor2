@@ -2,6 +2,7 @@ import { analyzeJSDoc } from './analyzer.js';
 import { createJSDocCompletionRule } from './completion.js';
 import { parseJSDoc } from './parser.js';
 import { JSDocTypeParser } from './type-parser.js';
+import { checkJSDocTypes } from './type-checker.js';
 
 
 const findCallAtOffset = (ast, offset, source, { argumentsOnly = false } = {}) => {
@@ -284,6 +285,9 @@ export const JSDocExtension = Object.freeze({
       const parsed = await context.editor.parse();
       const result = analyzeJSDoc(source, parsed?.ast ?? null);
       if (context.document.version === version) {
+        context.diagnostics.replaceAll(
+          checkJSDocTypes(source, parsed?.ast ?? null, result.associations)
+        );
         latest = result;
         latestVersion = version;
       }
@@ -293,7 +297,10 @@ export const JSDocExtension = Object.freeze({
     context.on('change', () => {
       latest = null;
       latestVersion = -1;
+      context.diagnostics.clear();
+      void analyze(context.editor.value).catch(() => {});
     });
+    void analyze().catch(() => {});
 
     const disposeHover = context.hover.add({
       id: 'jsdoc-documentation',
