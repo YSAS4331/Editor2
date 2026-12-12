@@ -284,9 +284,10 @@ export const JSDocExtension = Object.freeze({
       if (latest && latestVersion === version) return latest;
       const parsed = await context.editor.parse();
       const result = analyzeJSDoc(source, parsed?.ast ?? null);
+      const semantic = await context.editor.analyze();
       if (context.document.version === version) {
         context.diagnostics.replaceAll(
-          checkJSDocTypes(source, parsed?.ast ?? null, result.associations)
+          checkJSDocTypes(source, parsed?.ast ?? null, result.associations, semantic?.symbols ?? [])
         );
         latest = result;
         latestVersion = version;
