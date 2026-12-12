@@ -107,11 +107,11 @@ function resolveNamedType(type, typedefs, seen = new Set()) {
   if (type?.kind !== 'name' || !typedefs?.has(type.name) || seen.has(type.name)) return null;
   const definition = typedefs.get(type.name);
   const nextSeen = new Set(seen).add(type.name);
-  if (definition.type) return { type: definition.type, seen: nextSeen };
   if (definition.properties?.length) return {
     type: { kind: 'object', properties: definition.properties },
     seen: nextSeen
   };
+  if (definition.type) return { type: definition.type, seen: nextSeen };
   return null;
 }
 
@@ -138,8 +138,8 @@ function expectedMatchesActual(expected, actual, typedefs, seen = new Set()) {
     if (actual.kind !== 'object') return false;
     return expected.properties.every(property => {
       const found = actual.properties.find(item => item.name === property.name);
-      return property.optional || Boolean(found) &&
-        expectedMatchesActual(property.type, found.type, typedefs, seen);
+      if (!found) return Boolean(property.optional);
+      return expectedMatchesActual(property.type, found.type, typedefs, seen);
     });
   }
   if (expected.kind !== 'name') return true;
