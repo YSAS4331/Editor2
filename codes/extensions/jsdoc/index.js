@@ -298,7 +298,6 @@ export const JSDocExtension = Object.freeze({
     context.on('change', () => {
       latest = null;
       latestVersion = -1;
-      context.diagnostics.clear();
       void analyze(context.editor.value).catch(() => {});
     });
     void analyze().catch(() => {});
