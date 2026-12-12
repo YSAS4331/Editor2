@@ -42,7 +42,7 @@ test('type checking directives follow ts-check and ts-nocheck precedence', () =>
 test('checks multiple primitive categories without depending on one type pair', () => {
   const cases = [
     ['boolean', literal(12, 70, 72)],
-    ['bigint', { ...literal(12, 70, 73), bigint: '12' }],
+    ['number', { ...literal(12, 70, 73), bigint: '12' }],
     ['string', literal(false, 70, 75)],
     ['Array', { type: 'ObjectExpression', properties: [], start: 70, end: 72 }],
     ['Function', literal('text', 70, 76)]
