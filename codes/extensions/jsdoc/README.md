@@ -31,7 +31,7 @@ Type diagnostics are opt-in, matching TypeScript's JavaScript checking directive
 - `// @ts-nocheck` disables them, even if `@ts-check` is also present.
 - Without either directive, JSDoc annotations remain documentation and do not produce type errors.
 
-The initial checker validates inferred initializer values and subsequent direct assignments against declaration-level `@type` annotations. It recognizes common JavaScript literal/expression categories, unions, nullable types, arrays, functions, and object types. Unknown user-defined types are left unchecked rather than guessed. Diagnostics use Editor2's normal error underline and hover explanation pipeline.
+The initial checker validates inferred initializer values and subsequent direct assignments against variable-level `@type` annotations. It recognizes common JavaScript literal/expression categories, unions, nullable types, arrays, functions, and object types. Unknown user-defined types are left unchecked rather than guessed. Diagnostics use Editor2's normal error underline and hover explanation pipeline.
 
 ## Analysis model
 
