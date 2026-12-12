@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {
   checkJSDocTypes,
   hasTypeCheckDirective
-} from './type-checker.js';
+} from '../codes/extensions/jsdoc/type-checker.js';
 
 const identifier = (name, start, end) => ({ type: 'Identifier', name, start, end });
 const literal = (value, start, end) => ({ type: 'Literal', value, start, end });
