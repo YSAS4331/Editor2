@@ -129,3 +129,53 @@ test('unresolved external names remain unknown rather than producing false posit
   const { association } = typedVariable({ type: 'ExternalModel', initializer });
   assert.equal(check(association, initializer).length, 0);
 });
+
+
+test('checks documented function arguments and return values', () => {
+  const parameterTag = { name: 'param', namePath: 'a', type: named('number') };
+  const returnTag = { name: 'returns', type: named('number') };
+  const functionNode = {
+    type: 'FunctionDeclaration',
+    id: identifier('add', 30, 33),
+    params: [identifier('a', 34, 35)],
+    body: {
+      type: 'BlockStatement',
+      body: [{
+        type: 'ReturnStatement',
+        argument: literal('wrong', 60, 67),
+        start: 53,
+        end: 68
+      }]
+    },
+    start: 30,
+    end: 69
+  };
+  const badArgument = literal('wrong', 100, 107);
+  const call = {
+    type: 'CallExpression',
+    callee: identifier('add', 95, 98),
+    arguments: [badArgument],
+    start: 95,
+    end: 108
+  };
+  const ast = {
+    type: 'Program',
+    body: [functionNode, {
+      type: 'ExpressionStatement',
+      expression: call,
+      start: 95,
+      end: 109
+    }]
+  };
+  const association = {
+    name: 'add',
+    target: functionNode,
+    doc: { tags: [parameterTag, returnTag] }
+  };
+  const diagnostics = checkJSDocTypes('// @ts-check\\n', ast, [association]);
+  assert.equal(diagnostics.length, 2);
+  assert.deepEqual(diagnostics.map(item => [item.start, item.end]), [
+    [60, 67],
+    [100, 107]
+  ]);
+});
