@@ -408,7 +408,7 @@ class Editor extends HTMLElement {
   get renderedHighlight() { return this.#renderedHighlight; }
   get renderedTokens() { return this.#renderedHighlight?.tokens ?? null; }
   get renderedSource() { return this.#renderedHighlight?.source ?? null; }
-  get diagnostics() { return this.#diagnosticManager.getDiagnostics(); }
+  get diagnostics() { return this.#getVisibleDiagnostics(this.value); }
   get diagnosticChanges() { return this.#diagnosticManager.getDiff(); }
 
   setExtensionDiagnostics(extension, diagnostics = []) {
