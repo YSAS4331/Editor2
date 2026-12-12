@@ -23,6 +23,16 @@ The first implementation recognizes `@param`, `@arg`, `@argument`, `@returns`, `
 
 The type parser supports named types, generic arguments, unions, nullable/non-nullable/rest prefixes, arrays, and record-style object types. Unsupported syntax produces a warning rather than throwing.
 
+## Type checking
+
+Type diagnostics are opt-in, matching TypeScript's JavaScript checking directives:
+
+- `// @ts-check` enables diagnostics for the file.
+- `// @ts-nocheck` disables them, even if `@ts-check` is also present.
+- Without either directive, JSDoc annotations remain documentation and do not produce type errors.
+
+The initial checker validates inferred initializer values and subsequent direct assignments against declaration-level `@type` annotations. It recognizes common JavaScript literal/expression categories, unions, nullable types, arrays, functions, and object types. Unknown user-defined types are left unchecked rather than guessed. Diagnostics use Editor2's normal error underline and hover explanation pipeline.
+
 ## Analysis model
 
 `api.parse(source)` returns JSDoc blocks and parse diagnostics. `api.analyze()` additionally associates each documentation block with the next AST declaration when only whitespace separates them, and collects `@typedef` declarations and their `@property` tags.
@@ -31,4 +41,4 @@ The extension contributes JSDoc tag completion inside documentation comments and
 
 ## Current limitations
 
-This is an initial implementation. Type propagation into JavaScript member completion, full Closure/TypeScript type syntax, overload resolution, and semantic type mismatch diagnostics are not yet implemented.
+This is an incremental checker, not a replacement for TypeScript. It does not yet perform full control-flow narrowing, generic inference, member/property validation, overload resolution, or complete Closure/TypeScript compatibility. Unsupported or unresolved types are intentionally treated as unknown to avoid misleading diagnostics.
