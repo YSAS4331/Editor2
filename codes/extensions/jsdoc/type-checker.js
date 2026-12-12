@@ -1,6 +1,13 @@
-const PRIMITIVES = new Set([
-  'string', 'number', 'boolean', 'bigint', 'symbol', 'null', 'undefined',
-  'object', 'Function', 'function', 'Array'
+const UNKNOWN = null;
+const ANY_NAMES = new Set(['*', 'any', 'unknown']);
+const PRIMITIVE_TYPES = new Set(['string', 'number', 'boolean', 'bigint', 'symbol', 'undefined', 'null']);
+const BUILTIN_TYPES = new Map([
+  ['String', 'string'], ['Number', 'number'], ['Boolean', 'boolean'],
+  ['BigInt', 'bigint'], ['Symbol', 'symbol'], ['Function', 'function'],
+  ['Array', 'array'], ['Object', 'object'], ['RegExp', 'RegExp'],
+  ['Date', 'Date'], ['Map', 'Map'], ['Set', 'Set'],
+  ['WeakMap', 'WeakMap'], ['WeakSet', 'WeakSet'], ['Promise', 'Promise'],
+  ['Error', 'Error']
 ]);
 
 const unwrap = node => {
@@ -12,81 +19,167 @@ const unwrap = node => {
 
 function inferExpression(node) {
   node = unwrap(node);
-  if (!node) return null;
+  if (!node) return UNKNOWN;
   switch (node.type) {
     case 'Literal':
-      if (node.regex) return 'RegExp';
-      if (node.bigint != null) return 'bigint';
-      if (node.value === null) return 'null';
-      return typeof node.value;
-    case 'StringLiteral': case 'TemplateLiteral': return 'string';
-    case 'NumericLiteral': return 'number';
-    case 'BooleanLiteral': return 'boolean';
-    case 'BigIntLiteral': return 'bigint';
-    case 'RegExpLiteral': return 'RegExp';
-    case 'ArrayExpression': return 'Array';
-    case 'ObjectExpression': case 'NewExpression': return 'object';
-    case 'FunctionExpression': case 'ArrowFunctionExpression': case 'FunctionDeclaration': return 'Function';
+      if (node.regex) return { kind: 'instance', name: 'RegExp' };
+      if (node.bigint != null) return { kind: 'primitive', name: 'bigint' };
+      if (node.value === null) return { kind: 'primitive', name: 'null' };
+      return { kind: 'primitive', name: typeof node.value };
+    case 'StringLiteral': case 'TemplateLiteral': return { kind: 'primitive', name: 'string' };
+    case 'NumericLiteral': return { kind: 'primitive', name: 'number' };
+    case 'BooleanLiteral': return { kind: 'primitive', name: 'boolean' };
+    case 'BigIntLiteral': return { kind: 'primitive', name: 'bigint' };
+    case 'RegExpLiteral': return { kind: 'instance', name: 'RegExp' };
+    case 'ArrayExpression':
+      return { kind: 'array', elements: (node.elements ?? []).map(inferExpression).filter(Boolean) };
+    case 'ObjectExpression':
+      return {
+        kind: 'object',
+        properties: (node.properties ?? []).filter(item => item.type !== 'SpreadElement').map(item => {
+          const key = item.key?.name ?? item.key?.value;
+          return key == null ? null : { name: String(key), type: inferExpression(item.value ?? item.argument) };
+        }).filter(Boolean)
+      };
+    case 'NewExpression': {
+      const name = node.callee?.name ?? node.callee?.property?.name;
+      return name ? { kind: 'instance', name } : { kind: 'object' };
+    }
+    case 'FunctionExpression': case 'ArrowFunctionExpression': case 'FunctionDeclaration':
+      return { kind: 'primitive', name: 'function' };
     case 'UnaryExpression':
-      if (node.operator === '!') return 'boolean';
-      if (node.operator === 'typeof') return 'string';
-      if (node.operator === 'void') return 'undefined';
-      if (node.operator === 'delete') return 'boolean';
-      if (['+', '-', '~'].includes(node.operator)) return node.operator === '+' && inferExpression(node.argument) === 'string' ? 'number' : 'number';
-      return null;
+      if (node.operator === '!') return { kind: 'primitive', name: 'boolean' };
+      if (node.operator === 'typeof') return { kind: 'primitive', name: 'string' };
+      if (node.operator === 'void') return { kind: 'primitive', name: 'undefined' };
+      if (node.operator === 'delete') return { kind: 'primitive', name: 'boolean' };
+      if (['+', '-', '~'].includes(node.operator)) return { kind: 'primitive', name: 'number' };
+      return UNKNOWN;
     case 'BinaryExpression':
-      if (['==', '!=', '===', '!==', '<', '<=', '>', '>=', 'in', 'instanceof'].includes(node.operator)) return 'boolean';
+      if (['==', '!=', '===', '!==', '<', '<=', '>', '>=', 'in', 'instanceof'].includes(node.operator)) {
+        return { kind: 'primitive', name: 'boolean' };
+      }
       if (node.operator === '+') {
         const left = inferExpression(node.left), right = inferExpression(node.right);
-        return left === 'string' || right === 'string' ? 'string' :
-          left && right ? 'number' : null;
+        if (left?.name === 'string' || right?.name === 'string') return { kind: 'primitive', name: 'string' };
+        if (left && right) return { kind: 'primitive', name: 'number' };
+        return UNKNOWN;
       }
-      if (['-', '*', '/', '%', '**', '|', '&', '^', '<<', '>>', '>>>'].includes(node.operator)) return 'number';
-      return null;
-    case 'LogicalExpression':
-      return inferExpression(node.left) === inferExpression(node.right)
-        ? inferExpression(node.left) : null;
-    case 'ConditionalExpression':
-      return inferExpression(node.consequent) === inferExpression(node.alternate)
-        ? inferExpression(node.consequent) : null;
-    case 'SequenceExpression':
-      return inferExpression(node.expressions?.at(-1));
-    case 'AwaitExpression': return null;
+      if (['-', '*', '/', '%', '**', '|', '&', '^', '<<', '>>', '>>>'].includes(node.operator)) {
+        return { kind: 'primitive', name: 'number' };
+      }
+      return UNKNOWN;
+    case 'LogicalExpression': case 'ConditionalExpression': {
+      const left = inferExpression(node.left ?? node.consequent);
+      const right = inferExpression(node.right ?? node.alternate);
+      return left && right && isActualCompatible(left, right) ? left : UNKNOWN;
+    }
+    case 'SequenceExpression': return inferExpression(node.expressions?.at(-1));
     case 'ChainExpression': return inferExpression(node.expression);
-    default: return null;
+    case 'AwaitExpression': return UNKNOWN;
+    default: return UNKNOWN;
   }
 }
 
-function declaredNames(type) {
-  if (!type) return null;
-  if (type.kind === 'union') {
-    const names = type.types.flatMap(item => declaredNames(item) ?? []);
-    return names.length ? names : null;
-  }
-  if (type.kind === 'nullable') {
-    const names = declaredNames(type.type);
-    return names ? [...names, 'null', 'undefined'] : null;
-  }
-  if (type.kind === 'nonNullable') return declaredNames(type.type);
-  if (type.kind === 'array') return ['Array'];
-  if (type.kind === 'function') return ['Function'];
-  if (type.kind === 'object') return ['object'];
-  if (type.kind !== 'name') return null;
-  const name = type.name;
-  if (['any', 'unknown', '*'].includes(name)) return null;
-  if (PRIMITIVES.has(name)) return [name === 'function' ? 'Function' : name];
-  // Unknown/user-defined names are intentionally not guessed.
+function formatType(type) {
+  if (!type) return 'unknown';
+  if (type.kind === 'name') return type.arguments?.length
+    ? `${type.name}<${type.arguments.map(formatType).join(', ')}>`
+    : type.name;
+  if (type.kind === 'union') return type.types.map(formatType).join(' | ');
+  if (type.kind === 'array') return `${formatType(type.element)}[]`;
+  if (type.kind === 'nullable') return `?${formatType(type.type)}`;
+  if (type.kind === 'nonNullable') return `!${formatType(type.type)}`;
+  if (type.kind === 'rest') return `...${formatType(type.type)}`;
+  if (type.kind === 'function') return 'Function';
+  if (type.kind === 'object') return 'object';
+  return 'unknown';
+}
+
+function actualName(actual) {
+  if (!actual) return 'unknown';
+  if (actual.kind === 'primitive') return actual.name;
+  if (actual.kind === 'array') return 'Array';
+  if (actual.kind === 'instance') return actual.name;
+  return 'object';
+}
+
+function resolveNamedType(type, typedefs, seen = new Set()) {
+  if (type?.kind !== 'name' || !typedefs?.has(type.name) || seen.has(type.name)) return null;
+  const definition = typedefs.get(type.name);
+  const nextSeen = new Set(seen).add(type.name);
+  if (definition.type) return { type: definition.type, seen: nextSeen };
+  if (definition.properties?.length) return {
+    type: { kind: 'object', properties: definition.properties },
+    seen: nextSeen
+  };
   return null;
 }
 
-function isCompatible(expected, actual) {
+function expectedMatchesActual(expected, actual, typedefs, seen = new Set()) {
   if (!expected || !actual) return true;
-  if (expected.kind === 'union') return expected.types.some(item => isCompatible(item, actual));
-  if (expected.kind === 'nullable') return actual === 'null' || actual === 'undefined' || isCompatible(expected.type, actual);
-  if (expected.kind === 'nonNullable') return actual !== 'null' && actual !== 'undefined' && isCompatible(expected.type, actual);
-  const names = declaredNames(expected);
-  return !names || names.includes(actual) ||
-    (names.includes('object') && ['Array', 'RegExp', 'Date', 'Map', 'Set', 'WeakMap', 'WeakSet'].includes(actual));
+  if (expected.kind === 'union') return expected.types.some(item =>
+    expectedMatchesActual(item, actual, typedefs, seen)
+  );
+  if (expected.kind === 'nullable') {
+    return actualName(actual) === 'null' || actualName(actual) === 'undefined' ||
+      expectedMatchesActual(expected.type, actual, typedefs, seen);
+  }
+  if (expected.kind === 'nonNullable') {
+    return actualName(actual) !== 'null' && actualName(actual) !== 'undefined' &&
+      expectedMatchesActual(expected.type, actual, typedefs, seen);
+  }
+  if (expected.kind === 'rest') return expectedMatchesActual(expected.type, actual, typedefs, seen);
+  if (expected.kind === 'array') {
+    if (actual.kind !== 'array') return false;
+    return actual.elements.every(item => expectedMatchesActual(expected.element, item, typedefs, seen));
+  }
+  if (expected.kind === 'function') return actual.kind === 'primitive' && actual.name === 'function';
+  if (expected.kind === 'object') {
+    if (actual.kind !== 'object') return false;
+    return expected.properties.every(property => {
+      const found = actual.properties.find(item => item.name === property.name);
+      return property.optional || Boolean(found) &&
+        expectedMatchesActual(property.type, found.type, typedefs, seen);
+    });
+  }
+  if (expected.kind !== 'name') return true;
+
+  const name = expected.name;
+  if (ANY_NAMES.has(name)) return true;
+  if (PRIMITIVE_TYPES.has(name)) {
+    return actual.kind === 'primitive' && actual.name === name;
+  }
+  if (name === 'object') return ['object', 'array', 'instance'].includes(actual.kind);
+  if (name === 'Function' || name === 'function') {
+    return actual.kind === 'primitive' && actual.name === 'function';
+  }
+  if (name === 'Array') {
+    if (actual.kind !== 'array') return false;
+    const elementType = expected.arguments?.[0];
+    return !elementType || actual.elements.every(item =>
+      expectedMatchesActual(elementType, item, typedefs, seen)
+    );
+  }
+  if (name === 'Object') return ['object', 'array', 'instance'].includes(actual.kind);
+
+  const builtin = BUILTIN_TYPES.get(name);
+  if (builtin) {
+    if (builtin === 'array') return actual.kind === 'array';
+    if (builtin === 'object') return ['object', 'array', 'instance'].includes(actual.kind);
+    if (builtin === 'function') return actual.kind === 'primitive' && actual.name === 'function';
+    if (PRIMITIVE_TYPES.has(builtin)) return actual.kind === 'primitive' && actual.name === builtin;
+    return actual.kind === 'instance' && actual.name === name;
+  }
+
+  const resolved = resolveNamedType(expected, typedefs, seen);
+  if (resolved) return expectedMatchesActual(resolved.type, actual, typedefs, resolved.seen);
+  // Unresolved external/ambient names are unknown, not an assumed mismatch.
+  return true;
+}
+
+function isActualCompatible(left, right) {
+  return left.kind === right.kind &&
+    (left.name == null || right.name == null || left.name === right.name);
 }
 
 function walk(node, visit, parent = null) {
@@ -103,6 +196,17 @@ function getDeclaredType(association) {
   return association?.doc?.tags?.find(tag => tag.name === 'type')?.type ?? null;
 }
 
+function createDiagnostic(expected, actual, value) {
+  return Object.freeze({
+    message: `Type '${actualName(actual)}' is not assignable to type '${formatType(expected)}'.`,
+    start: value?.start ?? 0,
+    end: value?.end ?? value?.start ?? 0,
+    severity: 'error',
+    code: 'jsdoc-type-mismatch',
+    source: 'JSDoc'
+  });
+}
+
 export function hasTypeCheckDirective(source) {
   const text = String(source ?? '').replace(/^\uFEFF/, '');
   const leading = text.match(/^(?:#![^\r\n]*(?:\r?\n|$)|\s|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*(?:\r?\n|$))*/)?.[0] ?? '';
@@ -110,7 +214,7 @@ export function hasTypeCheckDirective(source) {
   return /@ts-check\b/.test(leading);
 }
 
-export function checkJSDocTypes(source, ast, associations = [], symbols = []) {
+export function checkJSDocTypes(source, ast, associations = [], symbols = [], typedefs = new Map()) {
   source = String(source ?? '');
   if (!ast || !hasTypeCheckDirective(source)) return Object.freeze([]);
   const typedBindings = [];
@@ -124,54 +228,28 @@ export function checkJSDocTypes(source, ast, associations = [], symbols = []) {
       item.declaration?.end === target.id.end);
     typedBindings.push({ name: target.id.name, type: expected, declaration: target.id, symbol });
     const actual = inferExpression(target.init);
-    if (!actual || isCompatible(expected, actual)) continue;
-    const value = target.init;
-    diagnostics.push(Object.freeze({
-      message: `Type '${actual}' is not assignable to type '${association.doc.tags.find(tag => tag.name === 'type')?.type ? formatType(expected) : 'unknown'}'.`,
-      start: value?.start ?? target.id.start,
-      end: value?.end ?? target.id.end,
-      severity: 'error',
-      code: 'jsdoc-type-mismatch',
-      source: 'JSDoc'
-    }));
+    if (!actual || expectedMatchesActual(expected, actual, typedefs)) continue;
+    diagnostics.push(createDiagnostic(expected, actual, target.init ?? target.id));
   }
 
-  // Check subsequent direct assignments to variables with an explicit @type.
+  // Re-check writes only when the lexical analyzer identifies the same binding.
   walk(ast, node => {
     if (node.type !== 'AssignmentExpression' || node.operator !== '=' ||
         node.left?.type !== 'Identifier') return;
     const binding = typedBindings.find(item =>
       item.name === node.left.name &&
       item.symbol?.writes?.some(write =>
-        write?.start === node.left.start && write?.end === node.left.end
+        (write?.start === node.left.start && write?.end === node.left.end) ||
+        (write?.node?.start === node.left.start && write?.node?.end === node.left.end)
       )
     );
     if (!binding) return;
     const actual = inferExpression(node.right);
-    if (!actual || isCompatible(binding.type, actual)) return;
-    diagnostics.push(Object.freeze({
-      message: `Type '${actual}' is not assignable to type '${formatType(binding.type)}'.`,
-      start: node.right.start,
-      end: node.right.end,
-      severity: 'error',
-      code: 'jsdoc-type-mismatch',
-      source: 'JSDoc'
-    }));
+    if (!actual || expectedMatchesActual(binding.type, actual, typedefs)) return;
+    diagnostics.push(createDiagnostic(binding.type, actual, node.right));
   });
 
   return Object.freeze(diagnostics);
-}
-
-function formatType(type) {
-  if (!type) return 'unknown';
-  if (type.kind === 'name') return type.name;
-  if (type.kind === 'union') return type.types.map(formatType).join(' | ');
-  if (type.kind === 'array') return `${formatType(type.element)}[]`;
-  if (type.kind === 'nullable') return `?${formatType(type.type)}`;
-  if (type.kind === 'nonNullable') return `!${formatType(type.type)}`;
-  if (type.kind === 'function') return 'Function';
-  if (type.kind === 'object') return 'object';
-  return 'unknown';
 }
 
 export default checkJSDocTypes;
