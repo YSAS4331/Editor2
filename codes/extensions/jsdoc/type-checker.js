@@ -214,23 +214,97 @@ export function hasTypeCheckDirective(source) {
   return /@ts-check\b/.test(leading);
 }
 
+function functionNodeOf(target) {
+  return target?.type === 'VariableDeclarator' ? target.init : target;
+}
+
+function isFunctionNode(node) {
+  return ['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression'].includes(node?.type);
+}
+
+function parameterName(parameter) {
+  if (parameter?.type === 'RestElement') return parameterName(parameter.argument);
+  if (parameter?.type === 'AssignmentPattern') return parameterName(parameter.left);
+  return parameter?.type === 'Identifier' ? parameter.name : null;
+}
+
+function visitFunctionBody(node, visit, root = true) {
+  if (!node || typeof node !== 'object') return;
+  if (!root && isFunctionNode(node)) return;
+  if (typeof node.type === 'string') visit(node);
+  for (const [key, value] of Object.entries(node)) {
+    if (['type', 'start', 'end', 'loc', 'range', 'tokens', 'comments', 'embedded'].includes(key)) continue;
+    if (Array.isArray(value)) value.forEach(child => visitFunctionBody(child, visit, false));
+    else if (value && typeof value === 'object') visitFunctionBody(value, visit, false);
+  }
+}
+
+function getParameterType(doc, parameter) {
+  const name = parameterName(parameter);
+  return doc?.tags?.find(item =>
+    ['param', 'arg', 'argument'].includes(item.name) &&
+    (item.namePath === name || item.namePath?.split('.').at(-1) === name)
+  )?.type ?? null;
+}
+
 export function checkJSDocTypes(source, ast, associations = [], symbols = [], typedefs = new Map()) {
   source = String(source ?? '');
   if (!ast || !hasTypeCheckDirective(source)) return Object.freeze([]);
   const typedBindings = [];
+  const typedFunctions = [];
   const diagnostics = [];
 
   for (const association of associations) {
     const expected = getDeclaredType(association);
     const target = association.target;
-    if (!expected || target?.type !== 'VariableDeclarator' || target.id?.type !== 'Identifier') continue;
-    const symbol = symbols.find(item => item.declaration?.start === target.id.start &&
-      item.declaration?.end === target.id.end);
-    typedBindings.push({ name: target.id.name, type: expected, declaration: target.id, symbol });
-    const actual = inferExpression(target.init);
-    if (!actual || expectedMatchesActual(expected, actual, typedefs)) continue;
-    diagnostics.push(createDiagnostic(expected, actual, target.init ?? target.id));
+    if (expected && target?.type === 'VariableDeclarator' && target.id?.type === 'Identifier') {
+      const symbol = symbols.find(item => item.declaration?.start === target.id.start &&
+        item.declaration?.end === target.id.end);
+      typedBindings.push({ name: target.id.name, type: expected, declaration: target.id, symbol });
+      const actual = inferExpression(target.init);
+      if (actual && !expectedMatchesActual(expected, actual, typedefs)) {
+        diagnostics.push(createDiagnostic(expected, actual, target.init ?? target.id));
+      }
+    }
+
+    const fn = functionNodeOf(target);
+    if (!isFunctionNode(fn)) continue;
+    const parameters = (fn.params ?? []).map(parameter => ({
+      type: getParameterType(association.doc, parameter)
+    }));
+    const returnTag = association.doc?.tags?.find(item =>
+      ['returns', 'return'].includes(item.name)
+    );
+    if (parameters.some(item => item.type)) {
+      typedFunctions.push({ name: association.name, parameters });
+    }
+    if (returnTag?.type) {
+      visitFunctionBody(fn.body, node => {
+        if (node.type !== 'ReturnStatement') return;
+        const actual = node.argument
+          ? inferExpression(node.argument)
+          : { kind: 'primitive', name: 'undefined' };
+        if (actual && !expectedMatchesActual(returnTag.type, actual, typedefs)) {
+          diagnostics.push(createDiagnostic(returnTag.type, actual, node.argument ?? node));
+        }
+      });
+    }
   }
+
+  walk(ast, node => {
+    if (node.type !== 'CallExpression' || node.callee?.type !== 'Identifier') return;
+    const fn = typedFunctions.find(item => item.name === node.callee.name);
+    if (!fn) return;
+    for (let index = 0; index < Math.min(node.arguments?.length ?? 0, fn.parameters.length); index++) {
+      const expected = fn.parameters[index].type;
+      const argument = node.arguments[index];
+      if (!expected || argument?.type === 'SpreadElement') continue;
+      const actual = inferExpression(argument);
+      if (actual && !expectedMatchesActual(expected, actual, typedefs)) {
+        diagnostics.push(createDiagnostic(expected, actual, argument));
+      }
+    }
+  });
 
   // Re-check writes only when the lexical analyzer identifies the same binding.
   walk(ast, node => {
