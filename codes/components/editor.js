@@ -96,6 +96,7 @@ class Editor extends HTMLElement {
   #analysisSourceText = null;
   #diagnosticManager = new DiagnosticManager();
   #diagnosticSource = null;
+  #extensionDiagnostics = new Map();
   #loadId = 0;
   #connected = false;
   #maxHighlightLength = 100000;
@@ -409,6 +410,28 @@ class Editor extends HTMLElement {
   get renderedSource() { return this.#renderedHighlight?.source ?? null; }
   get diagnostics() { return this.#diagnosticManager.getDiagnostics(); }
   get diagnosticChanges() { return this.#diagnosticManager.getDiff(); }
+
+  setExtensionDiagnostics(extension, diagnostics = []) {
+    const name = String(extension ?? '').trim();
+    if (!name) throw new TypeError('extension name is required');
+    if (!Array.isArray(diagnostics)) throw new TypeError('diagnostics must be an array');
+    const source = this.value;
+    if (diagnostics.length) {
+      this.#extensionDiagnostics.set(name, Object.freeze({ source, items: Object.freeze(diagnostics.map(item => Object.freeze({
+        ...item,
+        message: String(item.message ?? ''),
+        start: Number.isFinite(item.start) ? item.start : 0,
+        end: Number.isFinite(item.end) ? item.end : (Number.isFinite(item.start) ? item.start : 0),
+        severity: item.severity ?? 'error',
+        code: item.code ?? 'extension-diagnostic',
+        source: item.source ?? name
+      }))) }));
+    } else {
+      this.#extensionDiagnostics.delete(name);
+    }
+    this.#render();
+    return true;
+  }
 
   #recordPerformance(stage, durationMs, details = {}) {
     this.#performanceStats = Object.freeze({
@@ -1219,12 +1242,16 @@ class Editor extends HTMLElement {
   }
 
   #getVisibleDiagnostics(source) {
-    if (this.#diagnosticSource !== source) return [];
-    const diagnostics = this.#diagnosticManager.getDiagnostics();
+    const diagnostics = [
+      ...(this.#diagnosticSource === source ? this.#diagnosticManager.getDiagnostics() : []),
+      ...[...this.#extensionDiagnostics.values()]
+        .filter(entry => entry.source === source)
+        .flatMap(entry => entry.items)
+    ];
     if (this.#editorSettings.showSyntaxError !== false) return diagnostics;
     return diagnostics.filter(item => {
       const origin = String(item.source ?? '').toLowerCase();
-      return origin.includes('semantic') || origin.includes('analy');
+      return origin.includes('semantic') || origin.includes('analy') || origin.includes('jsdoc');
     });
   }
 
@@ -1316,14 +1343,12 @@ class Editor extends HTMLElement {
     // Invalidate any asynchronous hover request as soon as the pointer moves.
     this.#hoverTooltipRequest++;
 
-    const diagnostic = this.#diagnosticSource === source
-      ? this.#diagnosticManager.getDiagnostics().find(item =>
+    const diagnostic = this.#getVisibleDiagnostics(source).find(item =>
           ['error', 'warning'].includes(String(item.severity).toLowerCase()) &&
           (item.start === item.end
             ? offset === item.start
             : item.start <= offset && offset < item.end)
-        )
-      : null;
+        );
     if (diagnostic) {
       const key = [diagnostic.source, diagnostic.code, diagnostic.severity,
         diagnostic.start, diagnostic.end, diagnostic.message].join(':');
