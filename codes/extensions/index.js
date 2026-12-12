@@ -415,6 +415,15 @@ export class Extensions {
       find: (...args) => decorations?.find(...args) ?? []
     });
 
+    const diagnosticsApi = Object.freeze({
+      replaceAll: items => {
+        if (!Array.isArray(items)) throw new TypeError('diagnostics must be an array');
+        return host?.setExtensionDiagnostics?.(name, items) ?? false;
+      },
+      clear: () => host?.setExtensionDiagnostics?.(name, []) ?? false
+    });
+    subscriptions.add(() => diagnosticsApi.clear());
+
     const markerApi = Object.freeze({
       get value() { return markers?.value ?? null; },
       get size() { return markers?.size ?? 0; },
@@ -466,6 +475,7 @@ export class Extensions {
       tooltip: tooltipApi,
       hover: this.#hoverApi,
       decorations: decorationApi,
+      diagnostics: diagnosticsApi,
       markers: markerApi,
       has: id => this.has(id),
       get: id => this.get(id),
