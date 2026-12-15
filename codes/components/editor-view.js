@@ -713,7 +713,15 @@ export class EditorView {
       let end = Math.max(anchor, active);
       let text = String(data ?? '');
       if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') text = '\n';
-      if (inputType === 'deleteContentBackward' && start === end && start > 0) {
+      if (inputType === 'deletePairedBackward' && start === end) {
+        const [open, close] = JSON.parse(String(data || '[]'));
+        if (typeof open === 'string' && typeof close === 'string' &&
+            source.slice(start - open.length, start) === open &&
+            source.slice(start, start + close.length) === close) {
+          start -= open.length;
+          end += close.length;
+        }
+      } else if (inputType === 'deleteContentBackward' && start === end && start > 0) {
         const previous = source.codePointAt(start - 1);
         start -= previous > 0xFFFF ? 2 : 1;
       }
@@ -908,6 +916,7 @@ export class EditorView {
       end: Math.max(anchor, active),
       cursor: active,
       selections,
+      primaryIndex: this.#core.selections.value.primaryIndex,
       focused: this.#root.activeElement === this.#textarea
     };
     const activeLine = this.#core.document.getPositionAt(active).line;
