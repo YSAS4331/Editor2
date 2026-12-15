@@ -2259,6 +2259,24 @@ class Editor extends HTMLElement {
   #handleKeydown(event) {
     if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
 
+    // Handle word deletion explicitly: browsers differ in whether Ctrl/Meta+Backspace
+    // emits deleteWordBackward or deleteContentBackward in beforeinput.
+    if (!this.#input.readOnly && !this.#input.disabled &&
+        this.#core.selections.size > 1 &&
+        (event.ctrlKey || event.metaKey) && !event.altKey &&
+        (event.key === 'Backspace' || event.key === 'Delete')) {
+      event.preventDefault();
+      this.#view.applyMultiCursorInput(
+        event.key === 'Backspace' ? 'deleteWordBackward' : 'deleteWordForward'
+      );
+      this.#syncFormValue();
+      this.#renderGutter();
+      this.#scheduleHighlight();
+      this.#emitInput(event.key === 'Backspace' ? 'deleteContentBackward' : 'deleteContentForward');
+      this.#render();
+      return;
+    }
+
     if (!this.#input.readOnly && !this.#input.disabled &&
         (event.ctrlKey || event.metaKey) && !event.altKey &&
         event.key.toLowerCase() === 'd') {
