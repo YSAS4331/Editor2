@@ -1865,6 +1865,85 @@ class Editor extends HTMLElement {
     return false;
   }
 
+  #applyMultiCursorIndentation(event) {
+    if (event.key !== 'Enter' || this.#core.selections.size < 2 ||
+        event.ctrlKey || event.altKey || event.metaKey) return false;
+
+    const source = this.#input.value;
+    const language = this.#getEditingLanguage(source, this.#input.selectionStart);
+    const config = language?.editor?.indent;
+    const unit = config?.insertSpaces === false
+      ? '\t'
+      : ' '.repeat(Math.max(1, Math.min(8, Number(config?.tabSize) || this.#tab.length || 2)));
+    const rules = Array.isArray(config?.rules) ? config.rules : [];
+    const increasePattern = config?.increase;
+    const decreasePattern = config?.decrease;
+
+    const getAdjustment = (side, text, context) => {
+      if (!config || config.enabled === false) return 0;
+      let amount = 0;
+      const pattern = side === 'increase' ? increasePattern : decreasePattern;
+      if (pattern instanceof RegExp && pattern.test(text)) amount++;
+      for (const rule of rules) {
+        let result = null;
+        if (rule.type === 'string') {
+          const marker = side === 'increase' ? rule.open : rule.close;
+          const matches = typeof marker === 'string' && (side === 'increase'
+            ? text.trimEnd().endsWith(marker)
+            : text.trimStart().startsWith(marker));
+          if (matches) result = { amount: rule.indent ?? 1 };
+        } else if (rule.type === 'function' && typeof rule.match === 'function') {
+          result = rule.match({ ...context, side });
+        }
+        if (!result) continue;
+        if (typeof result === 'number') amount += result;
+        else if (typeof result.amount === 'number') amount += result.amount;
+        else if (typeof result[side] === 'number') amount += result[side];
+      }
+      return Math.max(0, amount);
+    };
+
+    event.preventDefault();
+    this.#view.applyMultiCursorInput('insertText', ({ start, end }) => {
+      const lineStart = source.lastIndexOf('\n', start - 1) + 1;
+      const nextBreak = source.indexOf('\n', end);
+      const lineEnd = nextBreak < 0 ? source.length : nextBreak;
+      const line = source.slice(lineStart, lineEnd);
+      const leading = line.match(/^[\t ]*/)?.[0] ?? '';
+      const beforeLine = source.slice(lineStart, start);
+      const afterLine = source.slice(end, lineEnd);
+      const baseLevel = unit.length
+        ? Math.max(0, Math.floor(leading.length / unit.length))
+        : 0;
+      const context = {
+        action: 'enter', source, line, lineStart, lineEnd,
+        start, end, cursor: start, selection: source.slice(start, end),
+        before: source.slice(0, start), after: source.slice(end),
+        indent: leading, event, tokens: this.#getTokens(source) ?? [],
+        lexer: language?.lexer ?? this.#lexer
+      };
+      const increase = getAdjustment('increase', beforeLine, context);
+      const decrease = getAdjustment('decrease', afterLine, context);
+      const betweenPair = increase > 0 && decrease > 0;
+      const outerLevel = betweenPair ? baseLevel : Math.max(0, baseLevel - decrease);
+      const innerLevel = Math.max(0, outerLevel + increase);
+      const outerIndent = unit.repeat(outerLevel);
+      const innerIndent = unit.repeat(innerLevel);
+      if (betweenPair) return '\n' + innerIndent + '\n' + outerIndent;
+      return '\n' + unit.repeat(Math.max(0, baseLevel + increase - decrease));
+    });
+
+    this.#extensions.handleInput({ value: this.#input.value, event });
+    this.#syncFormValue();
+    this.#renderGutter();
+    this.#scheduleHighlight();
+    this.#scheduleCompletions();
+    this.#scheduleCallSignatureTooltip();
+    this.#emitInput('insertLineBreak');
+    this.#render();
+    return true;
+  }
+
   #applyIndentation(event) {
     const textarea = this.#input;
     const source = textarea.value;
@@ -2271,6 +2350,8 @@ class Editor extends HTMLElement {
       }
     }
 
+    if (!this.#input.readOnly && !this.#input.disabled &&
+        this.#applyMultiCursorIndentation(event)) return;
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyIndentation(event)) return;
 
     if (event.key !== 'Tab' && event.key !== 'Enter') return;
