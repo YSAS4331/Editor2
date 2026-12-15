@@ -1501,8 +1501,8 @@ class Editor extends HTMLElement {
         event.inputType === 'insertFromPaste'
           ? event.dataTransfer?.getData('text/plain') ?? event.data ?? ''
           : event.data ?? '';
-      if (!this.#view.applyMultiCursorInput(event.inputType, data)) return;
       event.preventDefault();
+      this.#view.applyMultiCursorInput(event.inputType, data);
       this.#emitInput(event.inputType);
       this.#render();
     });
