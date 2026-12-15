@@ -483,7 +483,8 @@ export class CanvasRenderer extends Renderer {
       lastVisible,
       visibleLines,
       viewLines,
-      selection: this.#model.selection ?? this.#selection
+      selection: this.#model.selection ?? this.#selection,
+      selections: this.#model.selection?.selections ?? this.#model.selections ?? [this.#model.selection ?? this.#selection]
     };
   }
 
@@ -557,9 +558,11 @@ export class CanvasRenderer extends Renderer {
     context.textBaseline = 'alphabetic';
 
     const source = this.#model.source;
-    const selection = layout.selection;
-    const selectionStart = Math.min(selection.start, selection.end);
-    const selectionEnd = Math.max(selection.start, selection.end);
+    const selections = layout.selections ?? [layout.selection];
+    const selectionRanges = selections.map(selection => ({
+      start: Math.min(selection.start, selection.end),
+      end: Math.max(selection.start, selection.end)
+    })).filter(selection => selection.end > selection.start);
     const selectionColor = layout.style.getPropertyValue('--one-selection').trim() ||
       'rgba(75,145,220,.28)';
     const viewLines = this.#model.viewModel?.viewLines ?? null;
@@ -596,7 +599,9 @@ export class CanvasRenderer extends Renderer {
           // The placeholder represents the entire hidden model interval. A
           // selection crossing any part of that interval highlights it as one
           // atomic view element.
-          if (selectionStart < element.modelEnd && selectionEnd > element.modelStart) {
+          if (selectionRanges.some(selection =>
+            selection.start < element.modelEnd && selection.end > element.modelStart
+          )) {
             context.fillStyle = selectionColor;
             context.fillRect(textX, top, Math.max(1, placeholderWidth), layout.lineHeight);
           }
@@ -616,9 +621,10 @@ export class CanvasRenderer extends Renderer {
         // Text elements can come from a different document line (the visible
         // closing suffix after a fold). Project their selection using the
         // element's current visual x, not the original document line's x.
-        const selectedFrom = Math.max(selectionStart, elementStart);
-        const selectedTo = Math.min(selectionEnd, elementEnd);
-        if (selectedTo > selectedFrom) {
+        for (const selection of selectionRanges) {
+          const selectedFrom = Math.max(selection.start, elementStart);
+          const selectedTo = Math.min(selection.end, elementEnd);
+          if (selectedTo <= selectedFrom) continue;
           const selectedX = this.#advanceTextX(
             context, source.slice(elementStart, selectedFrom), textX, layout
           );
@@ -1078,23 +1084,25 @@ export class CanvasRenderer extends Renderer {
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
 
-    const selection = this.#selection;
-    if (!this.#cursorVisible || !selection.focused) return;
+    const selections = layout.selections ?? [this.#selection];
+    if (!this.#cursorVisible || !this.#selection.focused) return;
 
-    const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
-    const position = this.#model.viewModel?.modelToView?.(cursor) ??
-      this.#model.viewModel?.convertModelOffsetToViewPosition?.(cursor);
-    if (!position) return;
-
-    const visualLine = position.line;
-    if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) return;
-    const x = this.#xAtViewPosition(position, layout);
-    if (x === null) return;
-    const y = this.#lineTop(visualLine, layout);
-    if (x < -2 || x > width + 2 || y + lineHeight < 0 || y > height) return;
-
-    context.fillStyle = layout.style.color || '#383a42';
-    context.fillRect(Math.round(x * ratio) / ratio + 0.5, y, 1.25, lineHeight);
+    selections.forEach((selection, index) => {
+      const cursor = Math.max(0, Math.min(this.#model.source.length, selection.cursor));
+      const position = this.#model.viewModel?.modelToView?.(cursor) ??
+        this.#model.viewModel?.convertModelOffsetToViewPosition?.(cursor);
+      if (!position) return;
+      const visualLine = position.line;
+      if (visualLine < layout.firstVisible || visualLine > layout.lastVisible) return;
+      const x = this.#xAtViewPosition(position, layout);
+      if (x === null) return;
+      const y = this.#lineTop(visualLine, layout);
+      if (x < -2 || x > width + 2 || y + lineHeight < 0 || y > height) return;
+      context.fillStyle = index === 0
+        ? (layout.style.color || '#383a42')
+        : (layout.style.getPropertyValue('--one-ident').trim() || '#4078f2');
+      context.fillRect(Math.round(x * ratio) / ratio + 0.5, y, 1.25, lineHeight);
+    });
   }
 }
 
