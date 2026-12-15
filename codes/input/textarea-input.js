@@ -17,6 +17,7 @@ export class TextAreaInput {
   #isComposing = false;
   #imeNavigationKey = false;
   #preserveMultiSelection = false;
+  #compositionSnapshot = null;
 
   constructor({ element, core } = {}) {
     if (!element || !core?.document || !core?.selections) {
@@ -28,6 +29,10 @@ export class TextAreaInput {
     element.addEventListener('compositionstart', () => {
       this.#isComposing = true;
       this.#preserveMultiSelection = this.#core.selections.size > 1;
+      this.#compositionSnapshot = {
+        value: this.#core.document.getText(),
+        selections: this.#core.selections.value
+      };
     });
     element.addEventListener('compositionend', () => { this.#isComposing = false; });
     element.addEventListener('keydown', event => {
@@ -73,6 +78,16 @@ export class TextAreaInput {
   get syncing() { return this.#syncing; }
   get isComposing() { return this.#isComposing; }
   get imeNavigationKey() { return this.#imeNavigationKey; }
+  get hasPendingComposition() { return this.#compositionSnapshot !== null; }
+
+  takeCompositionText() {
+    const snapshot = this.#compositionSnapshot;
+    this.#compositionSnapshot = null;
+    if (!snapshot) return null;
+    const edit = TextAreaState.diff(snapshot.value, this.#element.value);
+    this.#state.capture(this.#element);
+    return edit ? edit.text : null;
+  }
   consumeImeNavigationKey() {
     const value = this.#imeNavigationKey;
     this.#imeNavigationKey = false;
