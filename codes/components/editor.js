@@ -1514,6 +1514,9 @@ class Editor extends HTMLElement {
     });
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
+      // Keep provisional IME text in the native textarea. The Core document
+      // is updated once, at compositionend, across every active selection.
+      if (this.#input.hasPendingComposition) return;
       this.#extensions.handleInput({ value: this.#input.value, event });
       this.#view.syncFromTextarea({ deferRender: true });
       this.#syncFormValue();
@@ -1565,10 +1568,17 @@ class Editor extends HTMLElement {
       debug.log('IME Trace', 'compositionstart', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
     });
     this.#input.addEventListener('compositionend', () => {
-      this.#view.syncFromTextarea({ preserveSelections: true });
+      const committedText = this.#input.takeCompositionText();
+      if (committedText === null) {
+        this.#view.syncToTextarea();
+      } else {
+        this.#view.applyMultiCursorInput('insertText', committedText);
+      }
       this.#view.setComposing(false);
+      this.#syncFormValue();
+      this.#renderGutter();
       this.#render();
-      debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#input.imeNavigationKey });
+      debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#input.imeNavigationKey, committed: committedText !== null, selections: this.#core.selections.size });
       this.#scheduleHighlight();
       if (!this.#input.imeNavigationKey) this.#scheduleCompletions();
     });
