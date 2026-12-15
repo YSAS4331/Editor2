@@ -706,38 +706,62 @@ export class EditorView {
   applyMultiCursorInput(inputType, data = '') {
     const document = this.#core.document;
     const source = document.getText();
-    const selections = this.#core.selections.value.selections.map((selection, index) => {
+    const rawSelections = this.#core.selections.value.selections.map((selection, index) => {
       const anchor = document.getOffsetAt(selection.anchor);
       const active = document.getOffsetAt(selection.active);
       let start = Math.min(anchor, active);
       let end = Math.max(anchor, active);
       let text = String(data ?? '');
-      if (inputType === 'insertLineBreak') text = '\\n';
-      if (inputType === 'deleteContentBackward' && start === end && start > 0) start--;
-      if (inputType === 'deleteContentForward' && start === end && end < source.length) end++;
-      return { start, end, text, index };
+      if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') text = '\n';
+      if (inputType === 'deleteContentBackward' && start === end && start > 0) {
+        const previous = source.codePointAt(start - 1);
+        start -= previous > 0xFFFF ? 2 : 1;
+      }
+      if (inputType === 'deleteContentForward' && start === end && end < source.length) {
+        const next = source.codePointAt(end);
+        end += next > 0xFFFF ? 2 : 1;
+      }
+      return { start, end, text, indices: [index] };
     }).sort((a, b) => a.start - b.start || a.end - b.end);
-    for (let i = 1; i < selections.length; i++) {
-      if (selections[i].start < selections[i - 1].end ||
-          (selections[i].start === selections[i - 1].start &&
-           selections[i].end === selections[i - 1].end)) return false;
+
+    // Coalesce duplicate or overlapping selections instead of silently falling
+    // back to the browser's native single-cursor input.
+    const groups = [];
+    for (const item of rawSelections) {
+      const previous = groups.at(-1);
+      if (previous && (
+        item.start < previous.end ||
+        item.start === previous.start ||
+        (item.start === previous.end && item.start === item.end && previous.start === previous.end)
+      )) {
+        previous.end = Math.max(previous.end, item.end);
+        previous.indices.push(...item.indices);
+      } else {
+        groups.push({ ...item, indices: [...item.indices] });
+      }
     }
-    const edits = selections.map(item => ({
-      range: [item.start, item.end], text: item.text
-    }));
+
     const nextOffsets = new Map();
     let shift = 0;
-    for (const item of selections) {
-      nextOffsets.set(item.index, item.start + shift + item.text.length);
-      shift += item.text.length - (item.end - item.start);
+    for (const group of groups) {
+      const nextOffset = group.start + shift + group.text.length;
+      for (const index of group.indices) nextOffsets.set(index, nextOffset);
+      shift += group.text.length - (group.end - group.start);
     }
-    document.applyEdits(edits);
-    const next = this.#core.selections.value.selections.map((_, index) =>
-      Selection.cursor(document.getPositionAt(nextOffsets.get(index)))
+
+    document.applyEdits(groups.map(group => ({
+      range: [group.start, group.end],
+      text: group.text
+    })));
+
+    const current = this.#core.selections.value;
+    const next = current.selections.map((_, index) =>
+      Selection.cursor(document.getPositionAt(nextOffsets.get(index) ?? 0))
     );
-    this.#core.selections.set(new SelectionSet(
-      next, this.#core.selections.value.primaryIndex
-    ), 'multi-cursor-edit');
+    this.#core.selections.set(
+      new SelectionSet(next, current.primaryIndex),
+      'multi-cursor-edit'
+    );
     this.#input.syncToInput();
     this.#syncRenderSelection();
     this.renderGutter();
