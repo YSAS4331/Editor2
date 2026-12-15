@@ -739,7 +739,7 @@ export class EditorView {
           // Match the browser's word-delete intent instead of treating Ctrl+Backspace
           // as a one-code-point deletion.
           const before = source.slice(0, start);
-          const match = before.match(/[\\s\\p{L}\\p{N}_$]+$/u);
+          const match = before.match(/[\s\p{L}\p{N}_$]+$/u);
           start = match ? start - match[0].length : start - 1;
         } else {
           const previous = source.codePointAt(start - (start > 1 &&
@@ -754,7 +754,7 @@ export class EditorView {
       ) {
         if (inputType === 'deleteWordForward') {
           const after = source.slice(end);
-          const match = after.match(/^[\\s\\p{L}\\p{N}_$]+/u);
+          const match = after.match(/^[\s\p{L}\p{N}_$]+/u);
           end += match ? match[0].length : 1;
         } else {
           const next = source.codePointAt(end);
@@ -827,14 +827,14 @@ export class EditorView {
     const wordModifier = ctrl || (alt && !meta);
     const moveWordLeft = offset => {
       let next = offset;
-      while (next > 0 && /\\s/.test(source[next - 1])) next--;
-      while (next > 0 && /[\\p{L}\\p{N}_$]/u.test(source[next - 1])) next--;
+      while (next > 0 && /\s/.test(source[next - 1])) next--;
+      while (next > 0 && /[\p{L}\p{N}_$]/u.test(source[next - 1])) next--;
       return next;
     };
     const moveWordRight = offset => {
       let next = offset;
-      while (next < source.length && /[\\p{L}\\p{N}_$]/u.test(source[next])) next++;
-      while (next < source.length && /\\s/.test(source[next])) next++;
+      while (next < source.length && /[\p{L}\p{N}_$]/u.test(source[next])) next++;
+      while (next < source.length && /\s/.test(source[next])) next++;
       return next;
     };
     const moveCodePoint = (offset, direction) => {
