@@ -731,13 +731,35 @@ export class EditorView {
           start -= open.length;
           end += close.length;
         }
-      } else if (inputType === 'deleteContentBackward' && start === end && start > 0) {
-        const previous = source.codePointAt(start - 1);
-        start -= previous > 0xFFFF ? 2 : 1;
+      } else if (
+        (inputType === 'deleteContentBackward' || inputType === 'deleteWordBackward') &&
+        start === end && start > 0
+      ) {
+        if (inputType === 'deleteWordBackward') {
+          // Match the browser's word-delete intent instead of treating Ctrl+Backspace
+          // as a one-code-point deletion.
+          const before = source.slice(0, start);
+          const match = before.match(/[\\s\\p{L}\\p{N}_$]+$/u);
+          start = match ? start - match[0].length : start - 1;
+        } else {
+          const previous = source.codePointAt(start - (start > 1 &&
+            source.charCodeAt(start - 1) >= 0xDC00 &&
+            source.charCodeAt(start - 1) <= 0xDFFF ? 2 : 1));
+          start -= previous > 0xFFFF ? 2 : 1;
+        }
       }
-      if (inputType === 'deleteContentForward' && start === end && end < source.length) {
-        const next = source.codePointAt(end);
-        end += next > 0xFFFF ? 2 : 1;
+      if (
+        (inputType === 'deleteContentForward' || inputType === 'deleteWordForward') &&
+        start === end && end < source.length
+      ) {
+        if (inputType === 'deleteWordForward') {
+          const after = source.slice(end);
+          const match = after.match(/^[\\s\\p{L}\\p{N}_$]+/u);
+          end += match ? match[0].length : 1;
+        } else {
+          const next = source.codePointAt(end);
+          end += next > 0xFFFF ? 2 : 1;
+        }
       }
       return { start, end, text, cursorOffset, indices: [index] };
     }).sort((a, b) => a.start - b.start || a.end - b.end);
@@ -773,11 +795,22 @@ export class EditorView {
     })));
 
     const current = this.#core.selections.value;
-    const next = current.selections.map((_, index) =>
-      Selection.cursor(document.getPositionAt(nextOffsets.get(index) ?? 0))
-    );
+    const next = [];
+    const seen = new Map();
+    let primaryIndex = 0;
+    for (let index = 0; index < current.size; index++) {
+      const offset = nextOffsets.get(index) ?? 0;
+      const key = String(offset);
+      let targetIndex = seen.get(key);
+      if (targetIndex === undefined) {
+        targetIndex = next.length;
+        seen.set(key, targetIndex);
+        next.push(Selection.cursor(document.getPositionAt(offset)));
+      }
+      if (index === current.primaryIndex) primaryIndex = targetIndex;
+    }
     this.#core.selections.set(
-      new SelectionSet(next, current.primaryIndex),
+      new SelectionSet(next, primaryIndex),
       'multi-cursor-edit'
     );
     this.#input.syncToInput();
