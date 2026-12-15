@@ -1503,6 +1503,12 @@ class Editor extends HTMLElement {
           : event.data ?? '';
       event.preventDefault();
       this.#view.applyMultiCursorInput(event.inputType, data);
+      this.#extensions.handleInput({ value: this.#input.value, event });
+      this.#syncFormValue();
+      this.#renderGutter();
+      this.#scheduleHighlight();
+      this.#scheduleCompletions();
+      this.#scheduleCallSignatureTooltip();
       this.#emitInput(event.inputType);
       this.#render();
     });
@@ -1642,6 +1648,69 @@ class Editor extends HTMLElement {
       completion: embedded?.completion ?? base.completion,
       lexer: embedded?.lexer ?? base.lexer
     };
+  }
+
+  #applyMultiCursorAutoClosing(event) {
+    const source = this.#input.value;
+    const set = this.#core.selections.value;
+    const language = this.#getEditingLanguage(source, this.#input.selectionStart);
+    const rules = language?.editor?.pairs?.rules ?? [];
+    if (language?.editor?.pairs?.enabled === false || !rules.length) return false;
+
+    const literalRules = rules.filter(rule =>
+      rule?.type === 'string' &&
+      typeof rule.open === 'string' &&
+      typeof rule.close === 'string'
+    );
+    if (!literalRules.length) return false;
+
+    const offsets = set.selections.map(selection => ({
+      start: this.#core.document.getOffsetAt(selection.start),
+      end: this.#core.document.getOffsetAt(selection.end)
+    }));
+
+    if (event.key === 'Backspace' && offsets.every(({ start, end }) => start === end)) {
+      const paired = offsets.map(({ start }) => literalRules.find(rule =>
+        source.slice(start - rule.open.length, start) === rule.open &&
+        source.slice(start, start + rule.close.length) === rule.close
+      ));
+      if (paired.every(Boolean) && paired.every(rule =>
+        rule.open === paired[0].open && rule.close === paired[0].close
+      )) {
+        event.preventDefault();
+        this.#view.applyMultiCursorInput(
+          'deletePairedBackward', JSON.stringify([paired[0].open, paired[0].close])
+        );
+        this.#emitInput('deleteContentBackward');
+        this.#render();
+        this.#scheduleHighlight();
+        this.#scheduleCompletions();
+        return true;
+      }
+      return false;
+    }
+
+    if (event.key.length !== 1 || event.ctrlKey || event.metaKey || event.altKey) return false;
+
+    const skip = literalRules.find(rule => rule.close === event.key);
+    if (skip && offsets.every(({ start, end }) =>
+      start === end && source.startsWith(skip.close, start)
+    )) {
+      event.preventDefault();
+      this.#view.moveSelectionsByKey('ArrowRight');
+      return true;
+    }
+
+    const pair = literalRules.find(rule => rule.open === event.key);
+    if (!pair || !offsets.every(({ start, end }) => start === end)) return false;
+    event.preventDefault();
+    this.#view.applyMultiCursorInput('insertText', pair.open + pair.close);
+    this.#view.moveSelectionsByKey('ArrowLeft');
+    this.#emitInput('insertText');
+    this.#render();
+    this.#scheduleHighlight();
+    this.#scheduleCompletions();
+    return true;
   }
 
   #applyAutoClosing(event) {
@@ -2133,6 +2202,8 @@ class Editor extends HTMLElement {
       return;
     }
 
+    if (!this.#input.readOnly && !this.#input.disabled &&
+        this.#core.selections.size > 1 && this.#applyMultiCursorAutoClosing(event)) return;
     if (!this.#input.readOnly && !this.#input.disabled && this.#applyAutoClosing(event)) return;
 
     // A visible completion list owns Tab before extensions such as TabStops.
