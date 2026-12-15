@@ -652,9 +652,21 @@ export class EditorView {
     const document = this.#core.document;
     const source = document.getText();
     const primary = this.#core.selections.primary;
-    const start = document.getOffsetAt(primary.start);
-    const end = document.getOffsetAt(primary.end);
-    if (start === end) return false;
+    let start = document.getOffsetAt(primary.start);
+    let end = document.getOffsetAt(primary.end);
+    if (start === end) {
+      const word = this.#getWordRange(start);
+      if (!word || !Number.isInteger(word.start) ||
+          !Number.isInteger(word.end) || word.end <= word.start) return false;
+      this.#core.selections.setPrimary(new Selection(
+        document.getPositionAt(word.start),
+        document.getPositionAt(word.end)
+      ), 'select-occurrence');
+      this.#input.syncToInput();
+      this.#syncRenderSelection();
+      this.renderGutter();
+      return true;
+    }
     const needle = source.slice(start, end);
     if (!needle) return false;
     let match = source.indexOf(needle, end);
