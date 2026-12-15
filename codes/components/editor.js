@@ -1488,6 +1488,24 @@ class Editor extends HTMLElement {
   }
 
   #bindEvents() {
+    this.#input.addEventListener('beforeinput', event => {
+      if (this.#core.selections.size < 2 || this.#input.isComposing ||
+          event.isComposing || this.#input.readOnly || this.#input.disabled) return;
+      const supported = new Set([
+        'insertText', 'insertLineBreak', 'insertParagraph',
+        'deleteContentBackward', 'deleteContentForward', 'insertFromPaste'
+      ]);
+      if (!supported.has(event.inputType)) return;
+      const data = event.inputType === 'insertLineBreak' ||
+        event.inputType === 'insertParagraph' ? '\\n' :
+        event.inputType === 'insertFromPaste'
+          ? event.dataTransfer?.getData('text/plain') ?? event.data ?? ''
+          : event.data ?? '';
+      if (!this.#view.applyMultiCursorInput(event.inputType, data)) return;
+      event.preventDefault();
+      this.#emitInput(event.inputType);
+      this.#render();
+    });
     this.#input.addEventListener('input', event => {
       debug.log('IME Trace', 'input', { inputType: event.inputType, isComposing: event.isComposing, composing: this.#input.isComposing, imeNavigationKey: this.#input.imeNavigationKey, start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
       this.#extensions.handleInput({ value: this.#input.value, event });
@@ -2076,6 +2094,27 @@ class Editor extends HTMLElement {
 
   #handleKeydown(event) {
     if (event.isComposing || this.#input.isComposing || event.key === 'Process') return;
+
+    if (!this.#input.readOnly && !this.#input.disabled &&
+        (event.ctrlKey || event.metaKey) && !event.altKey &&
+        event.key.toLowerCase() === 'd') {
+      event.preventDefault();
+      this.#view.addNextOccurrence();
+      return;
+    }
+    if (!this.#input.readOnly && !this.#input.disabled &&
+        (event.ctrlKey || event.metaKey) && event.altKey &&
+        (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+      event.preventDefault();
+      this.#view.addCursorOnAdjacentLine(event.key === 'ArrowUp' ? -1 : 1);
+      return;
+    }
+    if (event.key === 'Escape' && this.#core.selections.size > 1) {
+      event.preventDefault();
+      this.#core.selections.clearToPrimary();
+      this.#view.syncToTextarea();
+      return;
+    }
 
     const isCommentShortcutKey = event.code === 'Slash' ||
       event.code === 'NumpadDivide' || event.key === '/' ||
