@@ -188,14 +188,9 @@ export class CanvasRenderer extends Renderer {
     this.#selection = { ...previous, ...selection };
     this.#model.selection = this.#selection;
     const layout = this.#createLayout();
-    if (this.#model.viewModel?.collapsedCount) {
-      this.#draw(layout);
-    } else {
-      const dirtyLines = new Set();
-      this.#addSelectionLines(dirtyLines, previous);
-      this.#addSelectionLines(dirtyLines, this.#selection);
-      this.#draw(layout, dirtyLines);
-    }
+    // Secondary selections can span lines independently of the primary
+    // selection. Redraw the full text layer when the selection set changes.
+    this.#draw(layout);
     this.#drawCursor(layout);
     this.#syncFoldControls(layout);
     if (previous.cursor !== this.#selection.cursor ||
