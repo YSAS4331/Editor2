@@ -711,7 +711,9 @@ export class EditorView {
       const active = document.getOffsetAt(selection.active);
       let start = Math.min(anchor, active);
       let end = Math.max(anchor, active);
-      let text = String(data ?? '');
+      let text = typeof data === 'function'
+        ? String(data({ selection, index, start, end, source }) ?? '')
+        : String(data ?? '');
       if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') text = '\n';
       if (inputType === 'deletePairedBackward') text = '';
       if (inputType === 'deletePairedBackward' && start === end) {
