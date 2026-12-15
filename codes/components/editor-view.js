@@ -721,7 +721,6 @@ export class EditorView {
         Number.isInteger(result.cursorOffset)
           ? Math.max(0, Math.min(text.length, result.cursorOffset))
           : text.length;
-      if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') text = '\n';
       if (inputType === 'deletePairedBackward') text = '';
       if (inputType === 'deletePairedBackward' && start === end) {
         const [open, close] = JSON.parse(String(data || '[]'));
