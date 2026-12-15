@@ -711,9 +711,16 @@ export class EditorView {
       const active = document.getOffsetAt(selection.active);
       let start = Math.min(anchor, active);
       let end = Math.max(anchor, active);
-      let text = typeof data === 'function'
-        ? String(data({ selection, index, start, end, source }) ?? '')
-        : String(data ?? '');
+      const result = typeof data === 'function'
+        ? data({ selection, index, start, end, source })
+        : data;
+      let text = result && typeof result === 'object' && !Array.isArray(result)
+        ? String(result.text ?? '')
+        : String(result ?? '');
+      let cursorOffset = result && typeof result === 'object' &&
+        Number.isInteger(result.cursorOffset)
+          ? Math.max(0, Math.min(text.length, result.cursorOffset))
+          : text.length;
       if (inputType === 'insertLineBreak' || inputType === 'insertParagraph') text = '\n';
       if (inputType === 'deletePairedBackward') text = '';
       if (inputType === 'deletePairedBackward' && start === end) {
@@ -732,7 +739,7 @@ export class EditorView {
         const next = source.codePointAt(end);
         end += next > 0xFFFF ? 2 : 1;
       }
-      return { start, end, text, indices: [index] };
+      return { start, end, text, cursorOffset, indices: [index] };
     }).sort((a, b) => a.start - b.start || a.end - b.end);
 
     // Coalesce duplicate or overlapping selections instead of silently falling
@@ -755,7 +762,7 @@ export class EditorView {
     const nextOffsets = new Map();
     let shift = 0;
     for (const group of groups) {
-      const nextOffset = group.start + shift + group.text.length;
+      const nextOffset = group.start + shift + Math.min(group.cursorOffset, group.text.length);
       for (const index of group.indices) nextOffsets.set(index, nextOffset);
       shift += group.text.length - (group.end - group.start);
     }
@@ -879,8 +886,8 @@ export class EditorView {
     return true;
   }
 
-  syncFromTextarea({ deferRender = false } = {}) {
-    this.#input.syncFromInput();
+  syncFromTextarea({ deferRender = false, preserveSelections = false } = {}) {
+    this.#input.syncFromInput({ preserveSelections });
     this.#syncRenderSelection(deferRender);
     return this;
   }
