@@ -1565,7 +1565,7 @@ class Editor extends HTMLElement {
       debug.log('IME Trace', 'compositionstart', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length });
     });
     this.#input.addEventListener('compositionend', () => {
-      this.#view.syncFromTextarea();
+      this.#view.syncFromTextarea({ preserveSelections: true });
       this.#view.setComposing(false);
       debug.log('IME Trace', 'compositionend', { start: this.#input.selectionStart, end: this.#input.selectionEnd, length: this.#input.value.length, imeNavigationKey: this.#input.imeNavigationKey });
       this.#scheduleHighlight();
@@ -1929,8 +1929,12 @@ class Editor extends HTMLElement {
       const innerLevel = Math.max(0, outerLevel + increase);
       const outerIndent = unit.repeat(outerLevel);
       const innerIndent = unit.repeat(innerLevel);
-      if (betweenPair) return '\n' + innerIndent + '\n' + outerIndent;
-      return '\n' + unit.repeat(Math.max(0, baseLevel + increase - decrease));
+      if (betweenPair) {
+        const text = '\n' + innerIndent + '\n' + outerIndent;
+        return { text, cursorOffset: 1 + innerIndent.length };
+      }
+      const text = '\n' + unit.repeat(Math.max(0, baseLevel + increase - decrease));
+      return { text, cursorOffset: text.length };
     });
 
     this.#extensions.handleInput({ value: this.#input.value, event });
