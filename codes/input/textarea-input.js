@@ -16,6 +16,7 @@ export class TextAreaInput {
   #syncing = false;
   #isComposing = false;
   #imeNavigationKey = false;
+  #preserveMultiSelection = false;
 
   constructor({ element, core } = {}) {
     if (!element || !core?.document || !core?.selections) {
@@ -24,7 +25,10 @@ export class TextAreaInput {
     this.#element = element;
     this.#core = core;
     this.#state = new TextAreaState(element);
-    element.addEventListener('compositionstart', () => { this.#isComposing = true; });
+    element.addEventListener('compositionstart', () => {
+      this.#isComposing = true;
+      this.#preserveMultiSelection = this.#core.selections.size > 1;
+    });
     element.addEventListener('compositionend', () => { this.#isComposing = false; });
     element.addEventListener('keydown', event => {
       if (this.#isComposing || event.isComposing || event.key === 'Process' || event.keyCode === 229) {
@@ -77,11 +81,12 @@ export class TextAreaInput {
 
   syncFromInput({ preserveSelections = false } = {}) {
     if (this.#syncing) return false;
+    const keepMultiSelection = preserveSelections || this.#isComposing || this.#preserveMultiSelection;
     const value = this.#element.value;
     const document = this.#core.document;
     const previous = document.getText();
     const edit = TextAreaState.diff(previous, value);
-    const previousSelections = preserveSelections
+    const previousSelections = keepMultiSelection
       ? this.#core.selections.value
       : null;
     const offsets = previousSelections?.selections.map(selection => ({
@@ -94,7 +99,7 @@ export class TextAreaInput {
       changed: Boolean(edit),
       selectionStart: this.#element.selectionStart,
       selectionEnd: this.#element.selectionEnd,
-      preserveSelections
+      preserveSelections: keepMultiSelection
     });
 
     if (edit) {
@@ -133,6 +138,9 @@ export class TextAreaInput {
       }
     } else {
       this.syncSelectionFromInput();
+    }
+    if (this.#preserveMultiSelection && !this.#isComposing && !preserveSelections) {
+      this.#preserveMultiSelection = false;
     }
     return true;
   }
