@@ -2168,6 +2168,17 @@ class Editor extends HTMLElement {
       }
     }
 
+    if (this.#core.selections.size > 1 &&
+        ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key) &&
+        !event.isComposing && !this.#input.isComposing) {
+      event.preventDefault();
+      this.#view.moveSelectionsByKey(event.key, {
+        shift: event.shiftKey, ctrl: event.ctrlKey,
+        meta: event.metaKey, alt: event.altKey
+      });
+      return;
+    }
+
     if ((event.ctrlKey || event.metaKey) && event.code === 'Space') {
       event.preventDefault();
       this.#updateCompletions(true);
