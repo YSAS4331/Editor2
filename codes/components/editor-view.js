@@ -6,6 +6,7 @@
  */
 import { TextAreaInput } from '../input/textarea-input.js';
 import { Selection } from '../core/selection.js';
+import { SelectionSet } from '../core/selection-set.js';
 import { EditorViewModel } from '../core/view-model.js';
 import { debug } from '../debug.js';
 import { rendererRegistry } from '../renderers/index.js';
@@ -385,6 +386,15 @@ export class EditorView {
 
       event.preventDefault();
       this.#textarea.focus({ preventScroll: true });
+      if (event.altKey) {
+        const position = this.#core.document.getPositionAt(hit.offset);
+        this.#core.selections.add(Selection.cursor(position));
+        this.#input.syncToInput();
+        this.#syncRenderSelection();
+        this.renderGutter();
+        return;
+      }
+      this.#core.selections.clearToPrimary();
       this.#pointerSelection = {
         pointerId: event.pointerId,
         anchor: hit.offset
@@ -627,6 +637,101 @@ export class EditorView {
     return this;
   }
 
+  addSelectionAtOffset(offset) {
+    const position = this.#core.document.getPositionAt(
+      Math.max(0, Math.min(this.#core.document.length, offset))
+    );
+    this.#core.selections.add(Selection.cursor(position));
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    this.renderGutter();
+    return this;
+  }
+
+  addNextOccurrence() {
+    const document = this.#core.document;
+    const source = document.getText();
+    const primary = this.#core.selections.primary;
+    const start = document.getOffsetAt(primary.start);
+    const end = document.getOffsetAt(primary.end);
+    if (start === end) return false;
+    const needle = source.slice(start, end);
+    if (!needle) return false;
+    let match = source.indexOf(needle, end);
+    if (match < 0) match = source.indexOf(needle, 0);
+    if (match < 0 || (match < end && match + needle.length > start)) return false;
+    this.#core.selections.add(new Selection(
+      document.getPositionAt(match),
+      document.getPositionAt(match + needle.length)
+    ), { primary: true });
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    this.renderGutter();
+    return true;
+  }
+
+  addCursorOnAdjacentLine(direction) {
+    const document = this.#core.document;
+    const primary = this.#core.selections.primary;
+    const active = document.getOffsetAt(primary.active);
+    const position = document.getPositionAt(active);
+    const line = position.line + Math.sign(direction);
+    if (line < 0 || line >= document.lineCount) return false;
+    const target = document.getOffsetAt({
+      line,
+      character: Math.min(position.character, document.getLine(line).length)
+    });
+    this.addSelectionAtOffset(target);
+    this.#core.selections.set(
+      this.#core.selections.value.withPrimary(this.#core.selections.size - 1),
+      'add-line-cursor'
+    );
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    return true;
+  }
+
+  applyMultiCursorInput(inputType, data = '') {
+    const document = this.#core.document;
+    const source = document.getText();
+    const selections = this.#core.selections.value.selections.map((selection, index) => {
+      const anchor = document.getOffsetAt(selection.anchor);
+      const active = document.getOffsetAt(selection.active);
+      let start = Math.min(anchor, active);
+      let end = Math.max(anchor, active);
+      let text = String(data ?? '');
+      if (inputType === 'insertLineBreak') text = '\\n';
+      if (inputType === 'deleteContentBackward' && start === end && start > 0) start--;
+      if (inputType === 'deleteContentForward' && start === end && end < source.length) end++;
+      return { start, end, text, index };
+    }).sort((a, b) => a.start - b.start || a.end - b.end);
+    for (let i = 1; i < selections.length; i++) {
+      if (selections[i].start < selections[i - 1].end ||
+          (selections[i].start === selections[i - 1].start &&
+           selections[i].end === selections[i - 1].end)) return false;
+    }
+    const edits = selections.map(item => ({
+      range: [item.start, item.end], text: item.text
+    }));
+    const nextOffsets = new Map();
+    let shift = 0;
+    for (const item of selections) {
+      nextOffsets.set(item.index, item.start + shift + item.text.length);
+      shift += item.text.length - (item.end - item.start);
+    }
+    document.applyEdits(edits);
+    const next = this.#core.selections.value.selections.map((_, index) =>
+      Selection.cursor(document.getPositionAt(nextOffsets.get(index)))
+    );
+    this.#core.selections.set(new SelectionSet(
+      next, this.#core.selections.value.primaryIndex
+    ), 'multi-cursor-edit');
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    this.renderGutter();
+    return true;
+  }
+
   syncFromTextarea({ deferRender = false } = {}) {
     this.#input.syncFromInput();
     this.#syncRenderSelection(deferRender);
@@ -653,10 +758,20 @@ export class EditorView {
     const selection = this.#core.selections.primary;
     const anchor = this.#core.document.getOffsetAt(selection.anchor);
     const active = this.#core.document.getOffsetAt(selection.active);
+    const selections = this.#core.selections.value.selections.map(item => {
+      const selectionAnchor = this.#core.document.getOffsetAt(item.anchor);
+      const selectionActive = this.#core.document.getOffsetAt(item.active);
+      return {
+        start: Math.min(selectionAnchor, selectionActive),
+        end: Math.max(selectionAnchor, selectionActive),
+        cursor: selectionActive
+      };
+    });
     const next = {
       start: Math.min(anchor, active),
       end: Math.max(anchor, active),
       cursor: active,
+      selections,
       focused: this.#root.activeElement === this.#textarea
     };
     const activeLine = this.#core.document.getPositionAt(active).line;
