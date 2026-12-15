@@ -1093,10 +1093,13 @@ export class CanvasRenderer extends Renderer {
       if (x === null) return;
       const y = this.#lineTop(visualLine, layout);
       if (x < -2 || x > width + 2 || y + lineHeight < 0 || y > height) return;
-      context.fillStyle = index === 0
+      const isPrimary = index === (layout.selection?.primaryIndex ?? 0);
+      context.globalAlpha = isPrimary ? 1 : 0.72;
+      context.fillStyle = isPrimary
         ? (layout.style.color || '#383a42')
-        : (layout.style.getPropertyValue('--one-ident').trim() || '#4078f2');
-      context.fillRect(Math.round(x * ratio) / ratio + 0.5, y, 1.25, lineHeight);
+        : (layout.style.getPropertyValue('--one-muted').trim() || '#858b96');
+      context.fillRect(Math.round(x * ratio) / ratio + 0.5, y, isPrimary ? 1.5 : 1.25, lineHeight);
+      context.globalAlpha = 1;
     });
   }
 }
