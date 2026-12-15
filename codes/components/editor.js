@@ -1493,7 +1493,8 @@ class Editor extends HTMLElement {
           event.isComposing || this.#input.readOnly || this.#input.disabled) return;
       const supported = new Set([
         'insertText', 'insertLineBreak', 'insertParagraph',
-        'deleteContentBackward', 'deleteContentForward', 'insertFromPaste'
+        'deleteContentBackward', 'deleteContentForward',
+        'deleteWordBackward', 'deleteWordForward', 'insertFromPaste'
       ]);
       if (!supported.has(event.inputType)) return;
       const data = event.inputType === 'insertLineBreak' ||
