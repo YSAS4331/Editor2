@@ -5,6 +5,7 @@
  * source of truth; this adapter translates browser input state to/from Core.
  */
 import { Selection } from '../core/selection.js';
+import { SelectionSet } from '../core/selection-set.js';
 import { TextAreaState } from './textarea-state.js';
 import { debug } from '../debug.js';
 
@@ -74,18 +75,26 @@ export class TextAreaInput {
     return value;
   }
 
-  syncFromInput() {
+  syncFromInput({ preserveSelections = false } = {}) {
     if (this.#syncing) return false;
     const value = this.#element.value;
     const document = this.#core.document;
     const previous = document.getText();
     const edit = TextAreaState.diff(previous, value);
+    const previousSelections = preserveSelections
+      ? this.#core.selections.value
+      : null;
+    const offsets = previousSelections?.selections.map(selection => ({
+      anchor: document.getOffsetAt(selection.anchor),
+      active: document.getOffsetAt(selection.active)
+    }));
 
     debug.log('TextAreaInput', 'input:sync-from', {
       length: value.length,
       changed: Boolean(edit),
       selectionStart: this.#element.selectionStart,
-      selectionEnd: this.#element.selectionEnd
+      selectionEnd: this.#element.selectionEnd,
+      preserveSelections
     });
 
     if (edit) {
@@ -98,21 +107,60 @@ export class TextAreaInput {
     }
 
     this.#state.capture(this.#element);
-    this.syncSelectionFromInput();
+    if (previousSelections?.size > 1) {
+      const delta = edit ? edit.text.length - (edit.end - edit.start) : 0;
+      const transform = offset => {
+        if (!edit || offset <= edit.start) return offset;
+        if (offset >= edit.end) return offset + delta;
+        return edit.start + edit.text.length;
+      };
+      const selections = previousSelections.selections.map((selection, index) => {
+        if (index === previousSelections.primaryIndex) return this.#getInputSelection();
+        const saved = offsets[index];
+        return new Selection(
+          document.getPositionAt(transform(saved.anchor)),
+          document.getPositionAt(transform(saved.active))
+        );
+      });
+      this.#syncing = true;
+      try {
+        this.#core.selections.set(
+          new SelectionSet(selections, previousSelections.primaryIndex),
+          'ime-preserve-multi-selection'
+        );
+      } finally {
+        this.#syncing = false;
+      }
+    } else {
+      this.syncSelectionFromInput();
+    }
     return true;
   }
 
-  syncSelectionFromInput() {
+  #getInputSelection() {
     const document = this.#core.document;
     const start = Math.min(this.#element.selectionStart, document.length);
     const end = Math.min(this.#element.selectionEnd, document.length);
     const backward = this.#element.selectionDirection === 'backward';
     const anchor = document.getPositionAt(backward ? end : start);
     const active = document.getPositionAt(backward ? start : end);
+    return new Selection(anchor, active);
+  }
 
+  syncSelectionFromInput({ preserveSelections = false } = {}) {
+    const document = this.#core.document;
+    const selection = this.#getInputSelection();
     this.#syncing = true;
     try {
-      this.#core.selections.setPrimary(new Selection(anchor, active), 'view');
+      if (preserveSelections && this.#core.selections.size > 1) {
+        const current = this.#core.selections.value;
+        this.#core.selections.set(
+          current.with(current.primaryIndex, selection),
+          'view-preserve-multi-selection'
+        );
+      } else {
+        this.#core.selections.setPrimary(selection, 'view');
+      }
     } finally {
       this.#syncing = false;
     }
