@@ -744,6 +744,106 @@ export class EditorView {
     return true;
   }
 
+  moveSelectionsByKey(key, { shift = false, ctrl = false, meta = false, alt = false } = {}) {
+    const set = this.#core.selections.value;
+    if (set.size < 2) return false;
+    const document = this.#core.document;
+    const source = document.getText();
+    const wordModifier = ctrl || (alt && !meta);
+    const moveWordLeft = offset => {
+      let next = offset;
+      while (next > 0 && /\\s/.test(source[next - 1])) next--;
+      while (next > 0 && /[\\p{L}\\p{N}_$]/u.test(source[next - 1])) next--;
+      return next;
+    };
+    const moveWordRight = offset => {
+      let next = offset;
+      while (next < source.length && /[\\p{L}\\p{N}_$]/u.test(source[next])) next++;
+      while (next < source.length && /\\s/.test(source[next])) next++;
+      return next;
+    };
+    const moveCodePoint = (offset, direction) => {
+      if (direction < 0) {
+        if (offset <= 0) return 0;
+        const current = source.charCodeAt(offset - 1);
+        return current >= 0xDC00 && current <= 0xDFFF &&
+          offset > 1 && source.charCodeAt(offset - 2) >= 0xD800 &&
+          source.charCodeAt(offset - 2) <= 0xDBFF ? offset - 2 : offset - 1;
+      }
+      if (offset >= source.length) return source.length;
+      const current = source.charCodeAt(offset);
+      return current >= 0xD800 && current <= 0xDBFF &&
+        offset + 1 < source.length && source.charCodeAt(offset + 1) >= 0xDC00 &&
+        source.charCodeAt(offset + 1) <= 0xDFFF ? offset + 2 : offset + 1;
+    };
+    const nextSelections = set.selections.map(selection => {
+      const anchor = document.getOffsetAt(selection.anchor);
+      const active = document.getOffsetAt(selection.active);
+      const start = Math.min(anchor, active);
+      const end = Math.max(anchor, active);
+      let target = active;
+
+      if (!shift && !selection.isEmpty && (key === 'ArrowLeft' || key === 'ArrowRight')) {
+        target = key === 'ArrowLeft' ? start : end;
+        return Selection.cursor(document.getPositionAt(target));
+      }
+
+      switch (key) {
+        case 'ArrowLeft':
+          target = wordModifier ? moveWordLeft(active) : moveCodePoint(active, -1);
+          break;
+        case 'ArrowRight':
+          target = wordModifier ? moveWordRight(active) : moveCodePoint(active, 1);
+          break;
+        case 'ArrowUp':
+        case 'ArrowDown': {
+          const position = document.getPositionAt(active);
+          const line = position.line + (key === 'ArrowUp' ? -1 : 1);
+          if (line < 0 || line >= document.lineCount) break;
+          target = document.getOffsetAt({
+            line,
+            character: Math.min(position.character, document.getLine(line).length)
+          });
+          break;
+        }
+        case 'Home': {
+          if (ctrl || meta) target = 0;
+          else {
+            const line = document.getPositionAt(active).line;
+            target = document.getOffsetAt({ line, character: 0 });
+          }
+          break;
+        }
+        case 'End': {
+          if (ctrl || meta) target = source.length;
+          else {
+            const line = document.getPositionAt(active).line;
+            target = document.getOffsetAt({
+              line, character: document.getLine(line).length
+            });
+          }
+          break;
+        }
+        default:
+          return selection;
+      }
+
+      const position = document.getPositionAt(target);
+      return shift
+        ? new Selection(selection.anchor, position)
+        : Selection.cursor(position);
+    });
+
+    this.#core.selections.set(
+      new SelectionSet(nextSelections, set.primaryIndex),
+      'multi-cursor-navigation'
+    );
+    this.#input.syncToInput();
+    this.#syncRenderSelection();
+    this.renderGutter();
+    return true;
+  }
+
   syncFromTextarea({ deferRender = false } = {}) {
     this.#input.syncFromInput();
     this.#syncRenderSelection(deferRender);
