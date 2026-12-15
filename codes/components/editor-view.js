@@ -216,10 +216,11 @@ const STYLE = `
       -webkit-text-fill-color: transparent;
       background: transparent;
     }
+    .surface.canvas-renderer.composing .highlight { visibility: hidden; }
     .surface.canvas-renderer.composing textarea {
-      color: transparent;
-      -webkit-text-fill-color: transparent;
-      caret-color: transparent;
+      color: var(--one-fg);
+      -webkit-text-fill-color: var(--one-fg);
+      caret-color: var(--one-fg);
     }
     .surface.canvas-renderer.composing textarea::selection {
       color: transparent;
