@@ -24,6 +24,7 @@ import { lexerRegistry } from '../lexers/registry.js';
 import { parserRegistry } from '../parsers/registry.js';
 import { ScopeAnalyzer } from '../analyzers/index.js';
 import { CompletionProvider } from '../completion/completion-provider.js';
+import { CompletionContextRegistry } from '../completion/context-registry.js';
 import { debug } from '../debug.js';
 import { applyAstHighlights } from '../highlighting/ast-highlighter.js';
 import { DiagnosticManager } from '../diagnostics/diagnostic-manager.js';
@@ -83,6 +84,7 @@ class Editor extends HTMLElement {
   #language = null;
   #preparedLanguages = new Map();
   #extensions;
+  #completionContexts;
   #lexer = null;
   #parser = null;
   #tokenCache = null;
@@ -115,6 +117,7 @@ class Editor extends HTMLElement {
 
     this.#core = new EditorCore();
     this.#extensions = new Extensions(this);
+    this.#completionContexts = new CompletionContextRegistry(() => this.#scheduleCompletions());
     this.#core.commands.register('history.undo', () => this.#core.history.undo());
     this.#core.commands.register('history.redo', () => this.#core.history.redo());
     this.#core.commands.register('editor.toggleComment', () => this.#toggleComment());
@@ -376,6 +379,7 @@ class Editor extends HTMLElement {
     if (changed) this.#render();
     return changed;
   }
+  get completion() { return this.#completionContexts; }
   get Extensions() { return this.#extensions; }
   get EnabledExtensions() { return this.#extensions.EnabledExtensions; }
   /**
@@ -588,6 +592,7 @@ class Editor extends HTMLElement {
     const context = {
       editor: this, lexer: this.#lexer, language: this.#language, extensions: this.#extensions,
       tokens, symbols, scopes, scopeDistance, memberIndex: analysis?.analysis?.memberIndex ?? null,
+      externalContexts: this.#completionContexts.getContexts(),
       analysis: analysis?.analysis ?? null, ast: analysis?.ast ?? null,
       source, position, limit, force
     };
