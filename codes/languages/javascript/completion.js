@@ -56,7 +56,7 @@ const getBindingInitializer = (symbol, symbols, symbolByName, visited = new Set(
 };
 
 export class JavaScriptCompletionProvider {
-  static complete({ lexer = null, language = null, tokens: providedTokens = null, symbols = [], scopeDistance = null, memberIndex = null, ast = null, source = '', position = source.length, limit = 30, force = false, extensions = null } = {}) {
+  static complete({ lexer = null, language = null, tokens: providedTokens = null, symbols = [], scopeDistance = null, memberIndex = null, externalContexts = [], ast = null, source = '', position = source.length, limit = 30, force = false, extensions = null } = {}) {
     // Delegate embedded-language completion through the active Lexer's
     // region contract. The provider and Editor do not know host-language syntax.
     const embeddedRegion = lexer?.getEmbeddedRegionAt?.(source, position);
@@ -142,6 +142,36 @@ export class JavaScriptCompletionProvider {
     const visibleSymbols = symbols.filter(symbol =>
       !(completionContext.insideClass && !completionContext.insideFunction && symbol.kind === 'param')
     );
+
+    // External contexts are supplied by the host application. The JavaScript
+    // provider consumes only its own language payload and keeps the current
+    // document's lexical scopes independent from external declarations.
+    const externalJavaScriptContexts = (externalContexts ?? [])
+      .map(context => ({ id: context?.id, data: context?.languages?.javascript }))
+      .filter(context => context.data && typeof context.data === 'object');
+    const externalSymbols = externalJavaScriptContexts.flatMap(context =>
+      Array.isArray(context.data.symbols) ? context.data.symbols : []
+    );
+    const externalMemberIndexes = externalJavaScriptContexts
+      .map(context => context.data.memberIndex ?? context.data.analysis?.memberIndex)
+      .filter(index => index && typeof index === 'object');
+    const resolvedMemberIndex = externalMemberIndexes.length
+      ? {
+          ...(memberIndex ?? {}),
+          classes: [
+            ...(memberIndex?.classes ?? []),
+            ...externalMemberIndexes.flatMap(index => index.classes ?? [])
+          ],
+          instances: Object.assign(
+            {},
+            ...externalMemberIndexes.map(index => index.instances ?? {}),
+            memberIndex?.instances ?? {}
+          )
+        }
+      : memberIndex;
+    // Current-document bindings are appended last so they shadow external
+    // declarations with the same name during receiver resolution.
+    const resolverSymbols = [...symbols, ...externalSymbols];
     const classDirectBody = completionContext.insideClass && !completionContext.insideFunction;
     const context = Object.freeze({
       source, before, position, prefix, tokens, significant, previous, ast, language, extensions,
@@ -151,7 +181,7 @@ export class JavaScriptCompletionProvider {
       symbols: visibleSymbols
     });
 
-    const symbolByName = new Map(symbols.map(symbol => [symbol.name, symbol]));
+    const symbolByName = new Map([...externalSymbols, ...symbols].map(symbol => [symbol.name, symbol]));
     const candidates = [];
     const priorities = language?.completion?.priorities ?? {};
     const lastSignificant = significant.at(-1);
@@ -170,7 +200,7 @@ export class JavaScriptCompletionProvider {
     if (dot) {
       const memberNames = [];
       const functionMembers = new Set();
-      const classInfo = name => memberIndex?.classes?.find(item => item.name === name) ?? null;
+      const classInfo = name => resolvedMemberIndex?.classes?.find(item => item.name === name) ?? null;
       const addClassMembers = (info, mode = 'instance', includeInherited = true, includeFields = true) => {
         const seen = new Set();
         let current = info;
@@ -207,7 +237,7 @@ export class JavaScriptCompletionProvider {
         }
       } else {
         const resolved = receiver
-          ? MemberResolver.resolve(ast, receiver, { memberIndex, symbols })
+          ? MemberResolver.resolve(ast, receiver, { memberIndex: resolvedMemberIndex, symbols: resolverSymbols })
           : null;
         if (resolved?.kind === 'object' || resolved?.kind === 'class-instance' || resolved?.kind === 'builtin') {
           for (const member of resolved.members ?? []) {
@@ -298,6 +328,22 @@ export class JavaScriptCompletionProvider {
             ? priorities.local ?? 110
             : (priorities.outerScope ?? 95) - (scopeDistance?.get(symbol.scopeId) ?? 1) * (priorities.scopeDistancePenalty ?? 3),
           _priority: 10
+        });
+      }
+      const localNames = new Set(symbols.map(symbol => symbol?.name).filter(Boolean));
+      for (const symbol of externalSymbols) {
+        if (!symbol?.name || localNames.has(symbol.name)) continue;
+        const initializer = getBindingInitializer(symbol, resolverSymbols, symbolByName);
+        const isFunction = ['function', 'function-name'].includes(symbol.kind) ||
+          ['FunctionExpression', 'ArrowFunctionExpression'].includes(initializer?.type);
+        const isClass = ['class', 'class-name'].includes(symbol.kind) ||
+          initializer?.type === 'ClassExpression';
+        candidates.push({
+          label: symbol.name, insertText: symbol.name,
+          kind: isFunction ? 'function' : isClass ? 'class' : 'variable',
+          detail: symbol.kind ?? 'External symbol',
+          priority: priorities.outerScope ?? 95,
+          _priority: 9
         });
       }
     }
