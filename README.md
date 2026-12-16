@@ -42,6 +42,36 @@ editor.type = 'module'; // JavaScript: 'script' | 'module'
 
 `type` は言語共通の指定方法で、値の意味は各言語の Lexer / Parser が解釈します。JavaScript では `module` にすると ES module の strict mode、`import` / `export` 宣言、top-level `await` などの解析ルールを適用します。JavaScript の既定値は `script` です。変更時は Lexer / Parser のキャッシュを破棄して再解析します。HTML 内の `<script type="module">` は自動的に `module` として解析し、通常の `<script>` は `script` として解析します。旧 `sourceType` プロパティも JavaScript 向けの互換 alias として利用できます。
 
+## External Completion Contexts
+
+外部から解析情報を登録し、各言語の既存 Completion Provider に渡せます。Editor2 はプロジェクトやファイル構成を管理せず、登録された情報を言語別 Provider に供給します。
+
+```js
+const editor = document.querySelector('com-editor');
+
+editor.completion.addContext('web-playground', {
+  javascript: {
+    symbols,
+    scopes,
+    memberIndex
+  },
+  html: {
+    // HTML-specific completion data
+  },
+  css: {
+    // CSS-specific completion data
+  }
+});
+
+// 同じ ID で再登録すると内容を更新
+editor.completion.addContext('web-playground', nextContext);
+
+// 登録解除
+editor.completion.removeContext('web-playground');
+```
+
+言語 ID ごとのデータ形式と解釈は各言語の Completion Provider が担当します。現時点の JavaScript Provider は外部 `symbols` と `memberIndex`（または `analysis.memberIndex`）を補完・メンバー解決に利用します。外部 `scopes` も言語別コンテキストとして Provider に渡されますが、現在の JavaScript 実装ではスコープを現在のファイルへ結合しません。外部シンボルは現在のファイルのローカル宣言にシャドーイングされます。
+
 ## Refresh API
 
 外部からテーマ・レイアウト・言語解析の更新を要求できます。
