@@ -14,7 +14,8 @@ export class HTMLCompletionProvider {
     source = '',
     position = source.length,
     limit = 30,
-    ast = null
+    ast = null,
+    externalContexts = []
   } = {}) {
     // Delegate script bodies to the JavaScript provider. It resolves the
     // embedded region, parses only its contents, and translates replacement
@@ -29,7 +30,8 @@ export class HTMLCompletionProvider {
         position,
         limit,
         ast,
-        extensions
+        extensions,
+        externalContexts
       });
     }
 
