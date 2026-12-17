@@ -5,7 +5,8 @@ const loaders = new Map([
   ['Emmet', () => import('./emmet/index.js')],
   ['TabStops', () => import('./tab-stops/index.js')],
   ['BracketPairColorizer', () => import('./bracket-pair-colorizer/index.js')],
-  ['JSDoc', () => import('./jsdoc/index.js')]
+  ['JSDoc', () => import('./jsdoc/index.js')],
+  ['UserSnippets', () => import('./user-snippets/index.js')]
 ]);
 
 export class Extensions {
