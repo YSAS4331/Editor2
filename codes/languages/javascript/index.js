@@ -17,6 +17,8 @@ export const JavaScriptLanguage = Object.freeze({
   parser: JavaScriptParser,
   hover: Object.freeze({ provide: provideJavaScriptHover }),
   extensions: Object.freeze({
+    TabStops: Object.freeze({ enabled: true }),
+    UserSnippets: Object.freeze({ enabled: true }),
     BracketPairColorizer: Object.freeze({ enabled: true }),
     JSDoc: Object.freeze({ enabled: true })
   }),
