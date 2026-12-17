@@ -927,7 +927,11 @@ class Editor extends HTMLElement {
       }
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#language = language;
-      await this.#extensions.configure(language.extensions ?? {});
+      const extensionConfig = {
+        ...(language.extensions ?? {}),
+        ...(this.#editorSettings.extensions ?? {})
+      };
+      await this.#extensions.configure(extensionConfig);
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#lexer = Lexer;
       this.#parser = Parser;
