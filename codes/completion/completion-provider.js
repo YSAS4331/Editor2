@@ -7,7 +7,7 @@
  */
 export class CompletionProvider {
   static complete(options = {}) {
-    const { language = null, lexer = null, source = '', position = source.length, limit = 30 } = options;
+    const { language = null, lexer = null, source = '', position = source.length, limit = 30, force = false } = options;
     const provider = language?.completion?.provider ?? lexer?.completionProvider ?? null;
     const empty = {
       items: Object.freeze([]),
