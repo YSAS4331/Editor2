@@ -18,7 +18,7 @@ export class CompletionProvider {
     };
     if (!provider || typeof provider.complete !== 'function') {
       const before = source.slice(0, position);
-      const prefix = before.match(/[\\w$-]+$/)?.[0] ?? '';
+      const prefix = before.match(/[\w$-]+$/)?.[0] ?? '';
       const context = { ...options, before, prefix };
       const rules = [
         ...(language?.completion?.rules ?? []),
