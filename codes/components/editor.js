@@ -928,6 +928,8 @@ class Editor extends HTMLElement {
       if (requestId !== this.#loadId || !this.#connected) return;
       this.#language = language;
       const extensionConfig = {
+        TabStops: { enabled: true },
+        UserSnippets: { enabled: true },
         ...(language.extensions ?? {}),
         ...(this.#editorSettings.extensions ?? {})
       };
