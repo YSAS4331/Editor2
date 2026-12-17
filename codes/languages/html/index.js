@@ -142,8 +142,6 @@ export const HTMLLanguage = Object.freeze({
   lexer: HTMLLexer,
   parser: HTMLParser,
   extensions: Object.freeze({
-    TabStops: Object.freeze({ enabled: true }),
-    UserSnippets: Object.freeze({ enabled: true }),
     Emmet: Object.freeze({
       enabled: true,
       options: (() => {
