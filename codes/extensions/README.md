@@ -305,7 +305,7 @@ The current implementation registers these built-in extensions:
 | `Emmet` | Emmet abbreviation completion and expansion. |
 | `TabStops` | Tab / Shift+Tab navigation through insertion-provided selection ranges. |
 | `BracketPairColorizer` | Colors matching bracket pairs using decorations; accepts a `colors` option and exposes `setColors(colors)`. |
-| `JSDoc` | Parses JSDoc blocks, associates documentation with JavaScript AST declarations, collects typedef metadata, and contributes tag completion. |
+| `JSDoc` | Parses JSDoc blocks, associates documentation with JavaScript AST declarations, collects typedef metadata, and contributes tag completion. |\n| `UserSnippets` | Provides language-scoped user snippets, including JavaScript inside HTML `<script>` elements, and expands tab stops. |
 
 Built-ins use the same extension host and lifecycle as third-party extensions.
 
@@ -348,3 +348,24 @@ Enable it with:
 await editor.Extensions.enable('com.example.change-counter');
 console.log(editor.Extensions.get('com.example.change-counter').count);
 ```
+
+
+## User snippets
+
+The built-in `UserSnippets` extension reads the `snippets` option as a VS Code-style language map:
+
+```js
+await editor.Extensions.enable('UserSnippets', {
+  snippets: {
+    javascript: {
+      'Console log': {
+        prefix: ['log', 'clog'],
+        body: ['console.log(${1:value});', '$0'],
+        description: 'Log output'
+      }
+    }
+  }
+});
+```
+
+Snippet bodies support numbered tab stops (`$1`, `$2`), default placeholders (`${1:value}`), choice placeholders (`${1|one,two|}`), and the final cursor position (`$0`). Enable `TabStops` alongside `UserSnippets` to navigate the inserted placeholders with Tab and Shift+Tab.
