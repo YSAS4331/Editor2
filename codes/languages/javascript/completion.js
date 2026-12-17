@@ -89,7 +89,9 @@ export class JavaScriptCompletionProvider {
           source: embeddedSource,
           position: embeddedPosition,
           limit,
-          force
+          force,
+          extensions,
+          externalContexts
         }) ?? { items: [], prefix: '', from: embeddedPosition, to: embeddedPosition, shouldShow: false };
         return Object.freeze({
           ...result,
