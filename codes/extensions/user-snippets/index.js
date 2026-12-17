@@ -98,7 +98,7 @@ export const UserSnippetsExtension = Object.freeze({
         match: ({ language, source, position, prefix = "" }) => {
           const languageId = language?.id;
           if (!languageId || !getSnippetEntries(snippets, languageId).length) return false;
-          const typed = prefix || source.slice(0, position).match(/[\\w$-]+$/)?.[0] || "";
+          const typed = prefix || source.slice(0, position).match(/[\w$-]+$/)?.[0] || "";
           if (!typed) return false;
           return getSnippetEntries(snippets, languageId)
             .some(entry => entry.prefix.toLocaleLowerCase().startsWith(typed.toLocaleLowerCase()));
@@ -106,7 +106,7 @@ export const UserSnippetsExtension = Object.freeze({
         items: ({ language, source, position, prefix = "" }) => {
           const languageId = language?.id;
           if (!languageId) return [];
-          const typed = prefix || source.slice(0, position).match(/[\\w$-]+$/)?.[0] || "";
+          const typed = prefix || source.slice(0, position).match(/[\w$-]+$/)?.[0] || "";
           return getSnippetEntries(snippets, languageId)
             .filter(entry => entry.prefix.toLocaleLowerCase().startsWith(typed.toLocaleLowerCase()))
             .map(entry => ({
