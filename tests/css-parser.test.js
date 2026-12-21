@@ -20,10 +20,9 @@ test('CSS declaration values expose nested component-value AST nodes', () => {
   const [declaration] = getDeclarations(ast);
 
   assert.equal(diagnostics.length, 0);
-  assert.equal(declaration.value, 'url("./img.png") center / calc(100% - 2px)');
-  assert.equal(declaration.valueAst.type, 'ComponentValueList');
+  assert.equal(declaration.value.type, 'ComponentValueList');
 
-  const [url, whitespace, center] = declaration.valueAst.children;
+  const [url, whitespace, center] = declaration.value.children;
   assert.equal(url.type, 'Function');
   assert.equal(url.name, 'url');
   assert.equal(url.children[0].type, 'String');
@@ -31,7 +30,7 @@ test('CSS declaration values expose nested component-value AST nodes', () => {
   assert.equal(whitespace.type, 'Whitespace');
   assert.equal(center.type, 'Ident');
 
-  const calc = declaration.valueAst.children.find(node => node.type === 'Function' && node.name === 'calc');
+  const calc = declaration.value.children.find(node => node.type === 'Function' && node.name === 'calc');
   assert.ok(calc);
   assert.ok(calc.children.some(node => node.type === 'Percentage'));
   assert.ok(calc.children.some(node => node.type === 'Dimension'));
@@ -42,12 +41,12 @@ test('CSS value AST nodes preserve absolute source ranges and raw text', () => {
   const source = 'a { color: rgb(1, 2, 3); }';
   const { ast } = CSSParser.parse(CSSLexer.tokenize(source), source);
   const [declaration] = getDeclarations(ast);
-  const fn = declaration.valueAst.children[0];
+  const fn = declaration.value.children[0];
 
   assert.equal(source.slice(fn.start, fn.end), fn.raw);
   assert.equal(fn.raw, 'rgb(1, 2, 3)');
-  assert.equal(fn.start, declaration.valueStart);
-  assert.equal(fn.end, declaration.valueEnd);
+  assert.equal(fn.start, declaration.value.start);
+  assert.equal(fn.end, declaration.value.end);
 });
 
 test('CSS value AST marks an unclosed function', () => {
