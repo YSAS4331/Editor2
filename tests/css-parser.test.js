@@ -53,7 +53,7 @@ test('CSS value AST marks an unclosed function', () => {
   const source = 'a { background: url("image.png"; }';
   const { ast } = CSSParser.parse(CSSLexer.tokenize(source), source);
   const [declaration] = getDeclarations(ast);
-  const fn = declaration.valueAst.children[0];
+  const fn = declaration.value.children[0];
 
   assert.equal(fn.type, 'Function');
   assert.equal(fn.closed, false);
