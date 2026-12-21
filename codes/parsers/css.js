@@ -348,8 +348,8 @@ export class CSSParser extends Parser {
             { code: 'css-missing-value' }
           ));
           append({
-            type: 'Declaration', property, value,
-            valueAst: parseCSSValue(source, valueStart, valueEnd),
+            type: 'Declaration', property,
+            value: parseCSSValue(source, valueStart, valueEnd),
             important: Boolean(importantMatch),
             start, propertyStart, propertyEnd, colon,
             valueStart, valueEnd, end: segmentEnd
